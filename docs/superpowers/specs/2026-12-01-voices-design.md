@@ -1,6 +1,6 @@
 # Deeko Box, piece 2: the voices (design)
 
-Date: 2026-12-01. Status: draft, for the user's approval.
+Date: 2026-12-01. Status: approved by the user 2026-12-01.
 
 This adds the twelve voices to the engine of piece 1
 (`2026-12-01-engine-skeleton-design.md`). Everything in that document still holds unless this
