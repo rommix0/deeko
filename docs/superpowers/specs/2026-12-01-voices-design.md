@@ -379,6 +379,21 @@ cymbal2 sounds too quiet. everything else sounds good."
   or spectrum (loudness against its own peak), not its gain; its strike over body already
   matches (+21.9 / +21.8 dB), so the cause is still to be found.
 
+### Round 5, 2026-12-02: options for the hi-hat and CYMBAL 1
+
+The references' centroids were pulled down by hum; above 1 kHz they are 11.1k / 9.7k. The
+real gap is shape: ours piled up at the tank (12-17 kHz) and lacked 1-6 kHz. Three options
+per voice, two values each: A, the tank into the midrange (dark); B, the tank above hearing
+with a larger noise coupling cap (broadband, 4-5 % above 16 kHz); C, a lossy coil (between).
+CYMBAL 2's body level was raised within tolerance (loudness -31.3 against -31.1 dB re
+peak). The user: "none of them. B has a click that shouldn't be there, and the high frequency
+content is gone when it should be there."
+
+- Read as: B's top end is the right kind (broadband, not round 4's peak at the tank), but
+  B adds a click on the strike; A and C lose the high end. Next: B's top end without the
+  click, with the click traced to its cause in the circuit.
+- CYMBAL 2: not commented on this round.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
