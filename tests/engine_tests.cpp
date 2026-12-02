@@ -112,6 +112,21 @@ TEST(test_circuit_rc_step)
     CHECK_NEAR(c.value("R1"), 1000.0, 1e-9, "value() reads a part");
 }
 
+// A 10 V step charges 100 nF through a diode within one sample, then the diode turns off. The cap can't rise above
+// the source (less the diode's drop): under the trapezoidal rule the charging current was carried into the next
+// sample and doubled it (about 18 V); Circuit solves a source step's sample and the next by backward Euler.
+TEST(test_circuit_step_no_trapezoidal_doubling)
+{
+    Circuit c;
+    CHECK(c.load("V1 in 0 0\nD1 in a\nC1 a 0 100n\nR1 a 0 500k\n"), "load");
+    c.reset();
+    c.setSource(c.source("V1"), 10.0);
+    double top = 0;
+    for (int i = 0; i < 100; ++i) { c.step(); top = std::max(top, c.v(c.node("a"))); }
+    std::printf("     diode-C step: the cap peaks at %.3f V from a 10 V step\n", top);
+    CHECK(top < 10.0 && top > 9.0, "the cap charges to the source less a diode drop, no higher");
+}
+
 TEST(test_circuit_diode_dc)
 {
     Circuit c;
@@ -651,22 +666,22 @@ TEST(test_sn7474_truth_table)
 namespace {
 struct ClockPeriod { double mean = -1, shortest = 0, longest = 0; }; // ms; mean -1: it doesn't oscillate
 
-// CK period over 8 periods (rising crossings) after 100 ms of settling.
-ClockPeriod clockPeriod(double rot)
+// CK period over n periods (rising crossings, 8 by default) after 100 ms of settling.
+ClockPeriod clockPeriod(double rot, int n = 8)
 {
     Clock k;
     k.setSpeed(rot);
     ClockPeriod p;
     if (!k.prepare()) return p;
     std::vector<double> rises;
-    const long long settle = (long long)(0.1 * kSimRate), limit = (long long)(6.0 * kSimRate);
-    for (long long n = 0; n < limit && rises.size() < 9; ++n)
-        if (k.step() && k.ck() && n >= settle) rises.push_back(n - 1 + k.edgeFrac());
-    if (rises.size() < 9) return p;
+    const long long settle = (long long)(0.1 * kSimRate), limit = (long long)(std::max(6.0, 0.1 + 0.4 * (n + 1)) * kSimRate);
+    for (long long t = 0; t < limit && (int)rises.size() < n + 1; ++t)
+        if (k.step() && k.ck() && t >= settle) rises.push_back(t - 1 + k.edgeFrac());
+    if ((int)rises.size() < n + 1) return p;
     const double ms = 1e3 / kSimRate;
-    p.mean = (rises[8] - rises[0]) / 8 * ms;
+    p.mean = (rises[(size_t)n] - rises[0]) / n * ms;
     p.shortest = p.longest = (rises[1] - rises[0]) * ms;
-    for (int i = 2; i < 9; ++i) {
+    for (int i = 2; i <= n; ++i) {
         p.shortest = std::min(p.shortest, (rises[i] - rises[i - 1]) * ms);
         p.longest = std::max(p.longest, (rises[i] - rises[i - 1]) * ms);
     }
@@ -1067,8 +1082,12 @@ const Speed& speed164()
 TEST(test_machine_plays_a_pattern)
 {
     const Speed s = speed164();
-    std::printf("     machine: SPEED %.6f gives %.4f ms a step\n", s.rot, s.ms);
-    const double sr = 48000, period = s.ms * 1e-3 * sr; // host samples a step
+    // The grid's period over 256 clock periods. Single periods jitter by about one sim sample (0.0104 ms), so a mean
+    // over n of them is good to about 0.0104 / n ms a step, or 0.3 / n ms over the 30 steps checked: speed164()'s 8
+    // periods left about +-1.9 host samples at 48 kHz, more than the 1-sample tolerance; 256 leave about 0.06.
+    const double ms = clockPeriod(s.rot, 256).mean;
+    std::printf("     machine: SPEED %.6f gives %.4f ms a step (%.4f over 8 periods)\n", s.rot, ms, s.ms);
+    const double sr = 48000, period = ms * 1e-3 * sr; // host samples a step
     const Render r = renderPattern(sr, 512, 0.3 + 33 * s.ms * 1e-3, s.rot);
     CHECK(!r.fired.empty(), "something fired");
     if (r.fired.empty()) return;
@@ -1218,10 +1237,13 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (the three metals' netlists): unselected, they sit at rest under the pattern, and their outputs
 // carry a round-off residue (their leak at rest is under -250 dB re 1 V); with their outputs held at 0 the old hash
 // comes back. Output peak 0.181 unchanged. Was 0x703e268d9ee92c58 / 0x288ed5dfffb36951.
+// Re-pinned 2026-12-02 (the solver: backward Euler on a source step's sample and the next): the clock's power-up and
+// every trigger edge into the voices now take two backward-Euler samples, so the sounding BASS DRUM's strike and the
+// clock's start move slightly. Output peak 0.181 unchanged. Was 0x40423cf4edd1e55e / 0xf58e271a01623237.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x40423cf4edd1e55eull;
+constexpr uint64_t kGoldenMachine = 0xf989bb1df3444721ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xf58e271a01623237ull;
+constexpr uint64_t kGoldenMachine = 0xc2a389f5e4d5e415ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

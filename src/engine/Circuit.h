@@ -90,7 +90,8 @@ private:
     struct Bjt { std::string name; int c, b, e; double s; double is = 1e-14, bf = 200, br = 4, vbe = 0, vbc = 0, bfOv = -1, vc = 0, ef = 1, er = 1,
                  kbe = std::numeric_limits<double>::quiet_NaN(), keBe = 0, kbc = std::numeric_limits<double>::quiet_NaN(), keBc = 0; };
     // An I source (amps) has no equation row (row -1).
-    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false; };
+    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false;
+                 long long moved = -2; };          // the step() count at which it last moved by more than kHeld
     // An inductor's equation row: v(a) - v(b) - req i = rhs; req = 2L/h (trapezoidal) or L/h (backward Euler), 0 at DC.
     struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; std::string warp; double k = 1; };   // k: prewarp factor on l
     struct Inv { std::string name; int in, src; double vdd, vth, vinPrev = 0; bool high = true; };
@@ -127,6 +128,8 @@ private:
     std::vector<double> xDc, jDc, full;        // the last DC solution and its junctions; source stepping's targets
     bool haveDc = false;
     bool havePrev = false;
+    int beLeft = 0;                            // samples still to solve by backward Euler after a source step
+    long long nStep = 0;                       // step() calls since load
     std::vector<char> flipped;                 // gates already switched in the current edge
     double ampA0 = 1e5, ampGbw = 3e6, ampLo = 0.7, ampHi = 5.3;
     double vcritQ = 0, vcritD = 0;

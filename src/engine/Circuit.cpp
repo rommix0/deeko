@@ -14,6 +14,8 @@ constexpr int kMaxIter = 60;      // Newton iterations per solve (the snare's no
 constexpr double kTol = 1e-6;     // volts
 constexpr int kSubDepth = 4;      // halvings of a failed sample: a regenerative flip lands within h / 16
 constexpr int kJumpSteps = 400;   // pseudo-transient steps for one flip
+constexpr double kStepVolts = 1.0; // setSource: a jump over this from a held level is a step (backward Euler)
+constexpr double kHeld = 1e-3;     // setSource: a source that moved no more than this in a sample held still
 constexpr double kITol = 1e-9;    // amps: a junction current this close to its linearisation needs no second solve
 
 std::string lower(std::string s)
@@ -901,6 +903,8 @@ void Circuit::restart()
 void Circuit::reset()
 {
     havePrev = false;
+    beLeft = 0;
+    for (auto& s : src) s.moved = nStep - 2; // held: a step set after reset (the clock's power-up) is one
     for (auto& s : src) if (s.blep) { s.v = s.level; s.corr = 0; }   // a NOISE source starts at its set level
     for (auto& g : inv) { g.high = true; src[g.src].v = src[g.src].level = g.vdd; }
     // Op-amps start mid-rail: from 0 V their limiter would start saturated, with no slope for Newton to follow.
@@ -948,10 +952,12 @@ void Circuit::reset()
 void Circuit::step()
 {
     const bool predicted = predict();
+    const bool useBe = beLeft > 0;            // a source step (setSource): this sample and the next by backward Euler
+    if (useBe) --beLeft;
     if (inv.empty()) {
         // Newton from the prediction; if that fails, from the sample's start (where the reference starts); if
         // that fails too (a regenerative flip, say), the sample in backward-Euler sub-steps (subStep).
-        setH(h, false);
+        setH(h, useBe);
         bool ok = solve(false, kMaxIter);
         if (!ok && predicted) { restart(); ok = solve(false, kMaxIter); }
         if (ok) capUpdate();
@@ -964,14 +970,14 @@ void Circuit::step()
         double left = 1.0;                       // part of the sample still to solve
         for (int event = 0; event <= (int)inv.size() + 1; ++event) {
             saveState();
-            setH(h * left, false);
+            setH(h * left, useBe);
             if (!solve(false, kMaxIter)) ++nCap;
             double f;
             const int gi = firstCrossing(f);
             if (gi < 0 || event == (int)inv.size() + 1) { capUpdate(); break; }
             f = std::clamp(f, 1e-4, 1 - 1e-4);
             restoreState();
-            setH(h * left * (1 - f), false);
+            setH(h * left * (1 - f), useBe);
             if (!solve(false, kMaxIter)) ++nCap;
             capUpdate();
             for (auto& g : inv) g.vinPrev = v(g.in);
@@ -1002,6 +1008,7 @@ void Circuit::step()
         for (auto& g : inv) g.vinPrev = v(g.in);
     }
     for (auto& s : src) if (s.blep) { s.v = s.level + s.corr; s.corr = 0; }
+    ++nStep;
 }
 
 // Band-limited sources run one sample late: s.v is the ideal level one sample ago plus its polyBLEP residual.
@@ -1011,7 +1018,25 @@ void Circuit::setSource(int idx, double volts, double frac)
 {
     if (idx < 0 || idx >= (int)src.size()) return;
     auto& s = src[idx];
-    if (!s.blep) { if (std::fabs(volts - s.v) > 1.0) havePrev = false; s.v = volts; return; }
+    if (!s.blep) {
+        // A step, as SPICE puts a breakpoint at a source's corner: a V or TRIG source that held still (moved no more
+        // than kHeld in the sample before) jumping by more than kStepVolts, or any such jump while one is being
+        // solved (an edge spread over samples). A capacitor charged through a junction within one sample keeps, under
+        // the trapezoidal rule, the charging current as history after the junction turns off, and the next sample
+        // doubles its voltage (a metal's envelope: 9.5 V became 17.9 V). Backward Euler carries no current over, so
+        // the sample of the step and the next one use it. Audio-rate motion doesn't count: the noise line moves
+        // millivolts, the roll's speed is a resistance, and a voice output feeding Output moves every sample, so it
+        // isn't held (a band-limited signal that moved under 1 mV in one sample and over 1 V in the next is a
+        // near-exact straddle of a loud high peak; then two samples of Output's two capacitors run backward Euler).
+        const double d = volts - s.v;
+        if (std::fabs(d) > kStepVolts) {
+            havePrev = false;
+            if (s.moved + 1 < nStep || beLeft > 0) beLeft = 2;
+        }
+        if (std::fabs(d) > kHeld) s.moved = nStep;
+        s.v = volts;
+        return;
+    }
     const double d = volts - s.level;
     if (d == 0) return;
     s.v += d * frac * frac / 2;
