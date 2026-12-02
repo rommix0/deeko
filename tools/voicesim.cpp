@@ -1,5 +1,5 @@
 // voicesim: renders one voice's netlist alone, for voicecheck (compare / bands / tune) against the recordings.
-//   voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1> ...] [--speed R] [--gate-ms M] [--raw]
+//   voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1> ...] [noise:...] [--speed R] [--gate-ms M] [--raw]
 // voice: a netlist name (bassdrum block1 timbale1 block2 clave triangle charleston timbale2 snare cymbal2 cymbal1
 // rollingdrum). name=value overrides a part (parseValue's units: 25e-3, 4.7k). trim:<Name>=pos sets a trimmer drawn as
 // <Name>a / <Name>b: a = (1-pos)*R, b = pos*R, R the drawn a+b (pos clamped to
@@ -7,7 +7,8 @@
 // reaches the Rolling Drum's RDW901 only). The trigger line is driven as Triggers would: 12 V while high, 0.05 V
 // while low, selected throughout (VoiceBlock turns that into RTRIG's resistance), high from 10 ms for --gate-ms
 // (default: the step line's high time at that SPEED, see kGateMs); a Noise block at its default level feeds the
-// voices that use one.
+// voices that use one. noise:level=<A RMS> sets its level, noise:<Part>=value overrides a part of noise.cir and
+// noise:trim:<Name>=pos sets one of its trimmers (noise:trim:RT663=pos), as for the voice.
 // Writes a 44.1 kHz mono 32-bit float WAV (through the engine's Resampler, latency removed): the voice's
 // out + (RMIX / RMIX2) * out2, each with its rest level taken off (out2 reaches the mix through 100 k, out through its
 // own RMIX, so the weight follows the netlist), normalised to -1 dBFS peak unless --raw (then volts). The output is
@@ -93,7 +94,7 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 int main(int argc, char** argv)
 {
     if (argc < 4)
-        return fail("usage: voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1, clamped to 0.001..0.999>] [--speed R] [--gate-ms M] [--raw]");
+        return fail("usage: voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1, clamped to 0.001..0.999>] [noise:level=A] [noise:<Part>=value] [noise:trim:<Name>=pos] [--speed R] [--gate-ms M] [--raw]");
     int vi = -1;
     for (int v = 0; v < kVoices; ++v) if (std::string(kNetlist[v]) == argv[1]) vi = v;
     if (vi < 0) return fail(std::string("unknown voice ") + argv[1]);
@@ -104,7 +105,9 @@ int main(int argc, char** argv)
 
     double speed = 0.904572, gateMs = kGateMs;
     bool raw = false;
-    std::vector<PartOverride> ov;
+    std::vector<PartOverride> ov, nov;
+    double noiseLevel = kNoiseLevel;
+    const std::string noiseText(circuitText("noise"));
     for (int i = 4; i < argc; ++i) {
         const std::string a = argv[i];
         double v = 0;
@@ -119,16 +122,21 @@ int main(int argc, char** argv)
         if (eq == std::string::npos || eq == 0) return fail("unknown argument " + a);
         std::string name = a.substr(0, eq);
         if (!parseValue(a.substr(eq + 1), v)) return fail("bad value in " + a);
+        const bool toNoise = name.rfind("noise:", 0) == 0;
+        if (toNoise) name = name.substr(6);
+        if (toNoise && name == "level") { if (v < 0) return fail("noise:level must be >= 0"); noiseLevel = v; continue; }
+        const std::string& src = toNoise ? noiseText : text;
+        std::vector<PartOverride>& dst = toNoise ? nov : ov;
         if (name.rfind("trim:", 0) == 0) {
             name = name.substr(5);
             double ra = 0, rb = 0;
             if (v < 0 || v > 1) return fail("trim position must be 0..1: " + a);
             v = std::clamp(v, 1e-3, 1 - 1e-3);
-            if (!partValue(text, name + "a", ra) || !partValue(text, name + "b", rb))
-                return fail("no trimmer " + name + "a / " + name + "b in " + argv[1]);
-            ov.push_back({ name + "a", (1 - v) * (ra + rb) });
-            ov.push_back({ name + "b", v * (ra + rb) });
-        } else ov.push_back({ name, v });
+            if (!partValue(src, name + "a", ra) || !partValue(src, name + "b", rb))
+                return fail("no trimmer " + name + "a / " + name + "b in " + (toNoise ? "noise" : argv[1]));
+            dst.push_back({ name + "a", (1 - v) * (ra + rb) });
+            dst.push_back({ name + "b", v * (ra + rb) });
+        } else dst.push_back({ name, v });
     }
 
     VoiceBlock vb;
@@ -137,8 +145,8 @@ int main(int argc, char** argv)
     vb.setSpeed(taperA(speed));
     Noise noise;
     if (vb.usesNoise()) {
-        if (!noise.prepare(&err)) return fail("noise: " + err);
-        noise.setLevel(kNoiseLevel);
+        if (!noise.prepare(&err, 1, nov)) return fail("noise: " + err);
+        noise.setLevel(noiseLevel);
     }
 
     double w2 = 0;  // out2's weight: RMIX / RMIX2 (0 without out2)

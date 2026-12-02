@@ -4,9 +4,9 @@
 
 namespace deeko {
 
-bool Noise::prepare(std::string* err, uint64_t seed)
+bool Noise::prepare(std::string* err, uint64_t seed, const std::vector<PartOverride>& ov)
 {
-    if (!c.load(circuitText("noise"), kSimRate, {}, err)) return false;
+    if (!c.load(circuitText("noise"), kSimRate, ov, err)) return false;
     src = c.source("INZ");
     out = c.node("noise");
     gen.seed(seed);

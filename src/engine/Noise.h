@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "Circuit.h"
 
@@ -45,8 +46,9 @@ constexpr double kNoiseLevel = 1e-8;
 
 class Noise {
 public:
-    // Loads circuits/noise.cir at kSimRate. Allocates. false if it doesn't load or its DC point doesn't converge.
-    bool prepare(std::string* err = nullptr, uint64_t seed = 1);
+    // Loads circuits/noise.cir at kSimRate (ov: part overrides, for voicesim). Allocates. false if it doesn't load or
+    // its DC point doesn't converge.
+    bool prepare(std::string* err = nullptr, uint64_t seed = 1, const std::vector<PartOverride>& ov = {});
     void setLevel(double amps) { level = amps; } // RMS of the junction's noise current (a tuning value)
     void step();                               // one sample
     double volts() const { return c.v(out); }  // Rt663's wiper: the noise line to the voices
