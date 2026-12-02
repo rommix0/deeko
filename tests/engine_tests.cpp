@@ -327,6 +327,28 @@ TEST(test_circuit_set_resistance)
     CHECK(c.checkAssembly(), "sparse assembly equals the full one");
 }
 
+// Nodes touched only by V sources (va, vb) still get a planned diagonal: jump()'s pseudo-step conductance stamps
+// every node's. The clock's flips go through jump(), so its CK edges must land on the same samples with or
+// without the extra sources.
+TEST(test_circuit_vsource_only_node_diagonal)
+{
+    const std::string clock(circuitText("clock"));
+    Circuit plain, extra;
+    CHECK(plain.load(clock), "load clock");
+    CHECK(extra.load(clock + "VA va 0 1\nVB vb va 2\n"), "load clock + V-only nodes");
+    CHECK(extra.hasPlan(), "sparse path");
+    const int ck = plain.node("ck"), vb = extra.node("vb");
+    int same = 0, n = (int)(0.5 * kSimRate);
+    for (int i = 0; i < n; ++i) {
+        plain.step();
+        extra.step();
+        same += std::fabs(plain.v(ck) - extra.v(ck)) < 1e-6;
+    }
+    CHECK(same == n, std::to_string(n - same) + " samples where CK differs");
+    CHECK_NEAR(extra.v(vb), 3.0, 1e-9, "VB on VA");
+    CHECK(extra.checkAssembly(), "sparse assembly equals the full one");
+}
+
 // ---------------------------------------------------------------- Pots
 
 TEST(test_pot_tapers)

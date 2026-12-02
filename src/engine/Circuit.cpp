@@ -446,6 +446,9 @@ void Circuit::buildSparse()
         mark(na - 1, na - 1); mark(nb - 1, nb - 1);
         if (na > 0 && nb > 0) { mark(na - 1, nb - 1); mark(nb - 1, na - 1); }
     };
+    // Every node's diagonal: jump()'s pseudo-step conductance stamps it, even on a node only sources touch. (g0's
+    // gmin already puts it there; this keeps it planned without relying on that.)
+    for (int i = 0; i < (int)nodeNames.size() - 1; ++i) mark(i, i);
     for (auto& r : res) markPair(r.a, r.b);       // setResistance() writes these entries
     for (auto& cp : cap) markPair(cp.a, cp.b);
     for (auto& l : ind) mark(l.row, l.row);
