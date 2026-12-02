@@ -329,6 +329,25 @@ voice's pitch, because the recordings' hum had lengthened the broadband ones. Th
 pitches, re-measured: BLOCK 1 621 Hz, BLOCK 2 1158 Hz (not 570 and 1130). The user: "All
 accepted." The six ringers are done.
 
+### Round 3, 2026-12-02: the three metals, untuned
+
+Drawn values, trimmers at mid-track, noise at the starting level (1e-8 A RMS), which
+overdrives the VCAs (out peaks 8.2 / 5.6 / 3.1 V). Found while building: the noise enters at
+each VCA diode's anode, not the base; R666 and R735 lie across the cymbals' tanks; CYMBAL 2's
+output has a divider (R734, R733). The user: "hi-hat and cymbal1 are too hissy (high
+frequencies are too loud). cymbal2 ain't even close with both high frequencies being too loud
+and decay being way too short."
+
+- Hiss, all three. Causes to look at, in order: the noise level (the VCAs are overdriven, and
+  clipping spreads energy upward); the transistors' junction capacitances, which the solver
+  leaves out (they would roll off the noise generator's and the VCAs' top end); then
+  tolerances.
+- CYMBAL 2's decay: at most 46 ms to -40 dB with its trimmer at 1M, against 288 ms recorded.
+  C670 47n and R731 1M are the same on the drawing and the board, and there's no other
+  discharge path. Since the user hears it as wrong, it gets a by-ear departure, like the
+  CLAVE's.
+- The user didn't mention CYMBAL 1's or the hi-hat's length.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
