@@ -1,4 +1,4 @@
-// Sequencer tests: counter, decoder, time signature, START/STOP and HOLD as wired on page 3.
+// Sequencer tests: counter, decoder, time signature, START/STOP and HOLD as wired on page 3; step memory (page 4).
 #include <bit>
 #include <cstdint>
 #include <string>
@@ -117,4 +117,100 @@ TEST(test_counter_shorter_timesig_mid_bar)
     t.clock(true);
     CHECK(t.step() == 0, "x10: 14 resets as it is counted");
     for (int i = 0; i < 16; ++i) CHECK(period(t) == (1u << (i % 10)), "x10 after the change, period " + std::to_string(i));
+}
+
+// Step memory (block 400). A step button sets its cell when released (the CK rising edge); only CANCEL clears.
+namespace {
+void press(StepMemory& m, int row, int step)
+{
+    m.button(row, step, true);
+    m.button(row, step, false);
+}
+
+int cellsSet(const StepMemory& m)
+{
+    int n = 0;
+    for (int r = 0; r < 6; ++r) n += std::popcount(m.lamps(r, 0xFFFF));
+    return n;
+}
+} // namespace
+
+TEST(test_memory_button)
+{
+    StepMemory m;
+    CHECK(cellsSet(m) == 0, "power-up: all clear");
+    m.button(2, 9, true);
+    CHECK(cellsSet(m) == 0, "held: CK low, nothing latched yet");
+    m.button(2, 9, false);
+    CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "release sets exactly row C step 10");
+    CHECK(m.lamps(2, 1u << 9) == (1u << 9) && m.lamps(2, 1u << 8) == 0, "the lamp lights only with its step line high");
+    CHECK(m.lamps(2, 0) == 0, "no step line, no lamp");
+    press(m, 2, 9);
+    CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "a second press leaves it set (D is the button, not Q-bar)");
+    for (int r = 0; r < 6; ++r)
+        for (int k = 0; k < 16; ++k) press(m, r, k);
+    CHECK(cellsSet(m) == 96, "every button sets its own cell");
+}
+
+TEST(test_memory_cancel)
+{
+    StepMemory m;
+    for (int r = 0; r < 6; ++r) {
+        press(m, r, r);
+        press(m, r, 15 - r);
+    }
+    m.cancelRow(2);
+    for (int r = 0; r < 6; ++r)
+        CHECK(m.lamps(r, 0xFFFF) == (r == 2 ? 0 : (1u << r) | (1u << (15 - r))), "cancelRow(2), row " + std::to_string(r));
+    m.button(4, 7, true); // held through CANCEL: CLR wins, then the release still clocks the cell
+    m.cancelRow(4);
+    CHECK(m.lamps(4, 0xFFFF) == 0, "row E cancelled with a button held");
+    m.button(4, 7, false);
+    CHECK(m.lamps(4, 0xFFFF) == (1u << 7), "released after CANCEL: set");
+    m.cancelAll();
+    CHECK(cellsSet(m) == 0, "GENERAL CANCEL clears all six rows");
+}
+
+TEST(test_memory_row_lines)
+{
+    StepMemory m;
+    press(m, 0, 3);
+    press(m, 4, 3);
+    CHECK(m.rowLines(1u << 3) == 0b010001, "step 4 fires rows A and E");
+    CHECK(m.rowLines(1u << 4) == 0, "step 5 fires nothing");
+    CHECK(m.rowLines(0) == 0, "no step line");
+    press(m, 5, 0);
+    CHECK(m.rowLines(0xFFFF) == 0b110001, "HOLD (all lines high): every row with a cell set is high");
+    m.cardWrite(1, 3, true);
+    CHECK(m.rowLines(1u << 3) == 0b010011, "card bit 1 sets row B step 4");
+    m.cardWrite(0, 3, false);
+    CHECK(m.rowLines(1u << 3) == 0b010010, "card bit 0 clears row A step 4");
+}
+
+TEST(test_memory_press_on_current_step)
+{
+    // Step 4's line is high while the button is pressed and released: the cell sets on release and the row line
+    // goes high then, once; pressing again doesn't drop it.
+    StepMemory m;
+    const uint16_t lines = 1u << 3;
+    int rises = 0;
+    bool prev = m.rowLines(lines) & 2;
+    const auto look = [&] {
+        const bool now = m.rowLines(lines) & 2;
+        rises += now && !prev;
+        prev = now;
+        return now;
+    };
+    m.button(1, 3, true);
+    CHECK(!look(), "pressed: not set yet");
+    m.button(1, 3, false);
+    CHECK(look(), "released: set, row B high");
+    for (int i = 0; i < 3; ++i) {
+        m.button(1, 3, true);
+        look();
+        m.button(1, 3, false);
+        look();
+    }
+    CHECK(prev && rises == 1, "row B rose " + std::to_string(rises) + " times");
+    CHECK((m.rowLines(lines) & ~2) == 0, "other rows untouched");
 }

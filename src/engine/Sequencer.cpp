@@ -58,4 +58,56 @@ uint16_t StepCounter::stepLines() const
     return (uint16_t)~sn74154(ci101.q, g, g); // a selected (low) output turns its driver off, so its line goes high
 }
 
+StepMemory::StepMemory()
+{
+    for (auto& row : cell)
+        for (auto& c : row) c.set(true, false, true, false); // power-up: cleared, CK resting high
+}
+
+void StepMemory::button(int row, int step, bool down)
+{
+    const uint16_t bit = uint16_t(1u << step);
+    held[row] = down ? held[row] | bit : held[row] & ~bit;
+    // Pressed: CK grounded, D on +3 V. Released: CK rises as the right pole leaves ground while D is still high
+    // (left pole still on R402, or between contacts); D only drops when R401 meets ground again, after the edge.
+    cell[row][step].set(!down, true, true, true);
+}
+
+void StepMemory::clear(int row)
+{
+    for (int k = 0; k < 16; ++k) {
+        cell[row][k].set(ck(row, k), false, true, false);
+        cell[row][k].set(ck(row, k), false, true, true);
+    }
+}
+
+void StepMemory::cancelRow(int row) { clear(row); }
+
+void StepMemory::cancelAll()
+{
+    for (int r = 0; r < 6; ++r) clear(r);
+}
+
+void StepMemory::cardWrite(int row, int step, bool bit)
+{
+    const bool d = bit || !ck(row, step); // a held button keeps D high
+    cell[row][step].set(false, d, true, true);
+    cell[row][step].set(ck(row, step), d, true, true);
+}
+
+uint16_t StepMemory::lamps(int row, uint16_t stepLines) const
+{
+    uint16_t q = 0;
+    for (int k = 0; k < 16; ++k) q |= uint16_t(cell[row][k].q) << k;
+    return q & stepLines;
+}
+
+uint8_t StepMemory::rowLines(uint16_t stepLines) const
+{
+    uint8_t out = 0;
+    for (int r = 0; r < 6; ++r)
+        if (lamps(r, stepLines)) out |= uint8_t(1u << r);
+    return out;
+}
+
 } // namespace deeko
