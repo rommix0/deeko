@@ -17,7 +17,7 @@ constexpr double kSimRate = 96000.0;
 // doesn't parse. Netlists and the tools share it.
 bool parseValue(const std::string& t, double& v);
 
-// Replaces one part's value at load: R ohms, C farads, Q betaF, D saturation current, INV threshold volts.
+// Replaces one part's value at load: R ohms, C farads, L henries, Q betaF, D saturation current, INV threshold volts.
 struct PartOverride { std::string name; double value; };
 
 // A small modified-nodal-analysis circuit solver for the voicing board's blocks.
@@ -25,9 +25,11 @@ struct PartOverride { std::string name; double value; };
 // f p n u k meg (a bare 'm' is rejected: on a schematic "2.2M" means mega, in SPICE it means milli).
 //   R<name> a b value            resistor
 //   C<name> a b value            capacitor (trapezoidal)
+//   L<name> a b value            inductor (trapezoidal; a short at DC)
 //   D<name> anode cathode [D]    diode (Shockley)
 //   Q<name> c b e NPN|PNP [bf=<beta>]   transistor (Ebers-Moll); bf overrides the model's for this one
 //   V<name> plus minus volts     DC source; setSource() changes it
+//   I<name> a b amps             current source, pushing amps from a through itself into b; setSource() changes it
 //   X<name> inp inn out OPAMP    op-amp half: gain a0, one pole at gbw/a0, output held inside [vlo, vhi]
 //   .model NPN|PNP|D|OPAMP key=value ...   model parameters (is bf br | is n | a0 gbw vlo vhi)
 //   TRIG <name> plus minus idleVolts       CPU trigger line: a V source the block drives (0 V while pulsed)
@@ -46,11 +48,14 @@ public:
     void step();                               // one sample
     double v(int node) const { return node > 0 ? x[node - 1] : 0.0; }
     int node(std::string_view name) const;     // -1 if absent
-    int source(std::string_view name) const;   // V, TRIG or NOISE element; -1 if absent
-    // New value. For a NOISE source, frac (0-1) says the step happened that fraction of a sample before
-    // the next step's time; V and TRIG sources change at once.
+    int source(std::string_view name) const;   // V, I, TRIG or NOISE element; -1 if absent
+    // New value (amps for an I source). For a NOISE source, frac (0-1) says the step happened that fraction of
+    // a sample before the next step's time; V, I and TRIG sources change at once.
     void setSource(int idx, double volts, double frac = 0.0);
     double value(std::string_view part) const; // after overrides; NaN if absent
+    int resistor(std::string_view name) const; // -1 if absent
+    // A resistor's new value (ohms > 0), from the next step() on. No allocation.
+    void setResistance(int idx, double ohms);
     int sourceCount() const { return (int)src.size(); }
     double sourceValue(int idx) const { return src[idx].v; }
     bool dcConverged() const { return dcOk; }
@@ -81,7 +86,10 @@ private:
                  kv = std::numeric_limits<double>::quiet_NaN(), ke = 0; };
     struct Bjt { std::string name; int c, b, e; double s; double is = 1e-14, bf = 200, br = 4, vbe = 0, vbc = 0, bfOv = -1, vc = 0, ef = 1, er = 1,
                  kbe = std::numeric_limits<double>::quiet_NaN(), keBe = 0, kbc = std::numeric_limits<double>::quiet_NaN(), keBc = 0; };
-    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; };
+    // An I source (amps) has no equation row (row -1).
+    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false; };
+    // An inductor's equation row: v(a) - v(b) - req i = rhs; req = 2L/h (trapezoidal) or L/h (backward Euler), 0 at DC.
+    struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; };
     struct Inv { std::string name; int in, src; double vdd, vth, vinPrev = 0; bool high = true; };
     struct Amp { std::string name; int inp, inn, out, p, row; double vpLin = 0; };
 
@@ -96,13 +104,13 @@ private:
     double h = 1.0 / kSimRate;
     std::vector<std::string> nodeNames { "0" };
     std::vector<Res> res; std::vector<Cap> cap; std::vector<Dio> dio; std::vector<Bjt> bjt;
-    std::vector<Src> src; std::vector<Amp> amp; std::vector<Inv> inv;
+    std::vector<Src> src; std::vector<Amp> amp; std::vector<Inv> inv; std::vector<Ind> ind;
     bool invUpdate(bool atReset);          // true if a gate flipped
     void flip(Inv& g);
     int firstCrossing(double& frac) const;
     void setH(double hh, bool backward);
     void buildStampBase();                     // the planned entries' constant part at the current step size
-    bool be = false;                           // capacitors use backward Euler (the sub-step after an edge)
+    bool be = false;                           // capacitors and inductors use backward Euler (the sub-step after an edge)
     void capUpdate();
     bool subStep(double hh, int depth);
     void saveState();
@@ -131,9 +139,10 @@ private:
     std::vector<LEnt> lEnt;
     std::vector<int> resetOff;
     std::vector<double> resetVal, ys, pinv;   // pinv: each pivot's reciprocal
-    // The planned entries' constant part for transient steps: resetVal (g0) plus every capacitor's conductance at
-    // the current step size and rule. Rebuilt only when those change. capIdx: per capacitor, the planned-entry
-    // index of (a,a), (b,b), (a,b), (b,a), or -1 where a terminal is ground.
+    // The planned entries' constant part for transient steps: resetVal (g0) plus every capacitor's conductance and
+    // inductor's -req at the current step size and rule. Rebuilt only when those (or a resistance) change. capIdx:
+    // per capacitor, the planned-entry index of (a,a), (b,b), (a,b), (b,a), or -1 where a terminal is ground;
+    // indIdx: per inductor, the index of (row,row).
     const Kernel* kernel = nullptr;
     bool useKernel = true;
     std::vector<double> stampBase, lu;
@@ -141,7 +150,7 @@ private:
     // lu indices of each device's matrix entries, -1 where a terminal is ground: diodes (a,a) (k,k) (a,k) (k,a);
     // transistors [row c,b,e][column b,c,e]; op-amps (row, out) (row, pole).
     std::vector<int> dioIdx, bjtIdx, ampIdx;
-    std::vector<int> capIdx;
+    std::vector<int> capIdx, indIdx;
     double stampH = -1;
     bool stampBe = false;
     bool dcOk = false;

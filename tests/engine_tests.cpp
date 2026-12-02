@@ -81,6 +81,10 @@ TEST(test_circuit_parse_error)
     CHECK(!e.load("R1 a 0 1k\n", kSimRate, { { "R9", 1.0 } }, &err), "override of a missing part rejected: " + err);
     Circuit f;
     CHECK(f.load("Q1 c b 0 NPN bf=450\nR1 c 0 1k\nR2 b 0 1k\n") && std::fabs(f.value("Q1") - 450) < 1e-9, "per-transistor bf");
+    Circuit g;
+    CHECK(!g.load("R1 a 0 1k\nL1 a 0\n", kSimRate, {}, &err) && err.find("line 2") != std::string::npos, "L without a value rejected: " + err);
+    Circuit h;
+    CHECK(!h.load("I1 a\n", kSimRate, {}, &err) && err.find("line 1") != std::string::npos, "I with one node rejected: " + err);
 }
 
 // V 0 -> 1 V at t = 0 into 1k / 1u: v(1 ms) = 1 - e^-1. At kUnitRate: at 96 kHz the step's half-sample offset
@@ -236,6 +240,88 @@ TEST(test_trig_idle_and_pulse)
     c.setSource(c.source("T1"), 0.0);
     c.step();
     CHECK_NEAR(c.v(c.node("t")), 0.0, 1e-9, "pulse reads 0 V on the next step");
+}
+
+// A parallel RLC rung by a one-sample current pulse: rings at 1 / (2 pi sqrt(L C)), envelope decays with tau = 2 R C.
+// On both solver paths (sparse planned, dense reference).
+TEST(test_circuit_lc_ring)
+{
+    for (const bool ref : { false, true }) {
+        Circuit c;
+        // L1 is 100 mH, written 0.1 (a bare m is rejected).
+        CHECK(c.load("I1 0 a 0\nL1 a 0 0.1\nC1 a 0 100n\nR1 a 0 100k\n"), "load");
+        CHECK(ref || c.hasPlan(), "sparse plan built");
+        c.setReference(ref);
+        c.reset();
+        const int src = c.source("I1"), out = c.node("a");
+        std::vector<double> y;
+        for (int i = 0; i < (int)(0.2 * kSimRate); ++i) {
+            c.setSource(src, i == 0 ? 1e-3 : 0.0);
+            c.step();
+            y.push_back(c.v(out));
+        }
+        CHECK(c.checkAssembly(), "sparse assembly equals the full one");
+        CHECK(ref || c.factorisations() == c.iterations(), "sparse path never fell back to dense");
+        // Zero crossings (interpolated) and half-cycle peaks over the first 0.1 s.
+        std::vector<double> zc;
+        double sx = 0, sy = 0, sxx = 0, sxy = 0, pk = 0;
+        int pkAt = 0, n = 0;
+        for (int i = 1; i < (int)(0.1 * kSimRate); ++i) {
+            if (std::fabs(y[i]) > pk) { pk = std::fabs(y[i]); pkAt = i; }
+            if ((y[i - 1] < 0) != (y[i] < 0)) {
+                zc.push_back(i - 1 + y[i - 1] / (y[i - 1] - y[i]));
+                if (zc.size() > 1) { const double t = pkAt / kSimRate, l = std::log(pk); sx += t; sy += l; sxx += t * t; sxy += t * l; ++n; }
+                pk = 0;
+            }
+        }
+        CHECK(zc.size() > 100, "rings (" + std::to_string(zc.size()) + " zero crossings)");
+        if (zc.size() < 2 || n < 2) continue;
+        const double f = (zc.size() - 1) / 2.0 / ((zc.back() - zc.front()) / kSimRate), fWant = 1 / (2 * kPi * std::sqrt(0.1 * 100e-9));
+        const double tau = -1 / ((n * sxy - sx * sy) / (n * sxx - sx * sx)), tauWant = 2 * 100e3 * 100e-9;
+        std::printf("     lc ring (%s): %.2f Hz (closed form %.2f), tau %.3f ms (%.3f)\n", ref ? "dense" : "sparse", f, fWant, tau * 1e3, tauWant * 1e3);
+        CHECK_NEAR(f, fWant, 0.005 * fWant, "frequency within 0.5%");
+        CHECK_NEAR(tau, tauWant, 0.05 * tauWant, "decay within 5%");
+    }
+}
+
+// DC: an inductor is a short.
+TEST(test_circuit_inductor_dc)
+{
+    Circuit c;
+    CHECK(c.load("V1 a 0 5\nR1 a b 1k\nL1 b 0 0.01\n"), "load");   // 10 mH
+    c.reset();
+    CHECK(c.dcConverged(), "DC converged");
+    CHECK_NEAR(c.v(c.node("b")), 0.0, 1e-6, "no volts across the inductor");
+}
+
+// The closed forms below include the solver's 1e-12 S from every node to ground (a few nV here).
+constexpr double kGminTest = 1e-12;
+
+TEST(test_circuit_current_source)
+{
+    Circuit c;
+    CHECK(c.load("I1 0 a 2e-3\nR1 a 0 1k\n"), "load");   // 2 mA (a bare m is rejected)
+    c.reset();
+    CHECK_NEAR(c.v(c.node("a")), 2e-3 / (1e-3 + kGminTest), 1e-9, "2 mA into 1k");
+    c.setSource(c.source("I1"), 1e-3);
+    c.step();
+    CHECK_NEAR(c.v(c.node("a")), 1e-3 / (1e-3 + kGminTest), 1e-9, "1 mA on the next step");
+}
+
+TEST(test_circuit_set_resistance)
+{
+    Circuit c;
+    CHECK(c.load("V1 a 0 10\nR1 a b 1k\nR2 b 0 1k\n"), "load");
+    c.reset();
+    CHECK_NEAR(c.v(c.node("b")), 10 * 1e-3 / (2e-3 + kGminTest), 1e-9, "divider at 5 V");
+    CHECK(c.resistor("R9") == -1, "absent resistor is -1");
+    const int r2 = c.resistor("R2");
+    const long long before = g_news;
+    c.setResistance(r2, 3e3);
+    c.step();
+    CHECK(g_news == before, "no allocation in setResistance or step");
+    CHECK_NEAR(c.v(c.node("b")), 10 * 1e-3 / (1e-3 + 1 / 3e3 + kGminTest), 1e-9, "divider at 7.5 V after R2 = 3k");
+    CHECK(c.checkAssembly(), "sparse assembly equals the full one");
 }
 
 // ---------------------------------------------------------------- Resampler

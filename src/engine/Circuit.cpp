@@ -96,10 +96,36 @@ double Circuit::value(std::string_view part) const
 {
     for (auto& r : res) if (r.name == part) return r.r;
     for (auto& c : cap) if (c.name == part) return c.c;
+    for (auto& l : ind) if (l.name == part) return l.l;
     for (auto& q : bjt) if (q.name == part) return q.bf;
     for (auto& d : dio) if (d.name == part) return d.is;
     for (auto& g : inv) if (g.name == part) return g.vth;
     return std::numeric_limits<double>::quiet_NaN();
+}
+
+int Circuit::resistor(std::string_view name) const
+{
+    for (size_t i = 0; i < res.size(); ++i) if (res[i].name == name) return (int)i;
+    return -1;
+}
+
+// The conductance change goes into g0 and, at the same planned entries, into resetVal (the same additions, so the
+// two assemblies stay equal); the stamp base is rebuilt by the next step's setH().
+void Circuit::setResistance(int idx, double ohms)
+{
+    if (idx < 0 || idx >= (int)res.size() || !(ohms > 0)) return;
+    auto& r = res[idx];
+    const double dg = 1.0 / ohms - 1.0 / r.r;
+    r.r = ohms;
+    auto add = [&](int row, int c, double d) {
+        const size_t o = (size_t)row * m + c;
+        g0[o] += d;
+        if (sparseOk) resetVal[(size_t)idxOfOff[o]] += d;
+    };
+    if (r.a > 0) add(r.a - 1, r.a - 1, dg);
+    if (r.b > 0) add(r.b - 1, r.b - 1, dg);
+    if (r.a > 0 && r.b > 0) { add(r.a - 1, r.b - 1, -dg); add(r.b - 1, r.a - 1, -dg); }
+    stampH = -1;
 }
 
 bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOverride>& ov, std::string* err)
@@ -172,10 +198,16 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
         }
         const char kind = (char)std::toupper((unsigned char)t[0][0]);
         switch (kind) {
-        case 'R': case 'C':
+        case 'R': case 'C': case 'L':
             if (t.size() != 4 || !parseValue(t[3], val) || val <= 0) return fail(lineNo, "expected " + std::string(1, kind) + "<name> a b value");
             if (kind == 'R') res.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
-            else cap.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
+            else if (kind == 'C') cap.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
+            else ind.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val });
+            break;
+        case 'I':
+            if (t.size() != 4 || !parseValue(t[3], val)) return fail(lineNo, "expected I<name> a b amps");
+            src.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val });
+            src.back().amps = true;
             break;
         case 'D':
             if ((t.size() != 3 && t.size() != 4) || (t.size() == 4 && t[3] != "D")) return fail(lineNo, "expected D<name> anode cathode [D]");
@@ -207,6 +239,7 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
         bool found = false;
         for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
         for (auto& c : cap) if (c.name == o.name) { c.c = o.value; found = true; }
+        for (auto& l : ind) if (l.name == o.name) { l.l = o.value; found = true; }
         for (auto& q : bjt) if (q.name == o.name) { q.bf = o.value; found = true; }
         for (auto& d : dio) if (d.name == o.name) { d.is = o.value; found = true; }
         for (auto& g : inv) if (g.name == o.name) { g.vth = o.value; found = true; }
@@ -222,11 +255,13 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
 
     const int nNodes = (int)nodeNames.size() - 1;
     m = nNodes;
-    for (auto& s : src) s.row = m++;
+    for (auto& s : src) if (!s.amps) s.row = m++;
     for (auto& p : amp) p.row = m++;
+    for (auto& l : ind) l.row = m++;
     for (auto& c : cap) c.geq = 2 * c.c / h;
+    for (auto& l : ind) l.req = 2 * l.l / h;
 
-    // Constant part: resistors, gmin, source incidence, op-amp gain stages.
+    // Constant part: resistors, gmin, source and inductor incidence, op-amp gain stages.
     g0.assign((size_t)m * m, 0.0);
     auto at = [&](int r, int c) -> double& { return g0[(size_t)r * m + c]; };
     auto stampG = [&](int na, int nb, double g) {
@@ -236,10 +271,12 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
     };
     for (int i = 0; i < nNodes; ++i) at(i, i) += kGmin;
     for (auto& r : res) stampG(r.a, r.b, 1.0 / r.r);
-    for (auto& s : src) {
-        if (s.p > 0) { at(s.p - 1, s.row) += 1; at(s.row, s.p - 1) += 1; }
-        if (s.m > 0) { at(s.m - 1, s.row) -= 1; at(s.row, s.m - 1) -= 1; }
-    }
+    auto stampBranch = [&](int p, int mm, int row) {   // branch current from p through the element into mm
+        if (p > 0) { at(p - 1, row) += 1; at(row, p - 1) += 1; }
+        if (mm > 0) { at(mm - 1, row) -= 1; at(row, mm - 1) -= 1; }
+    };
+    for (auto& s : src) if (!s.amps) stampBranch(s.p, s.m, s.row);
+    for (auto& l : ind) stampBranch(l.a, l.b, l.row);
     for (auto& p : amp) {
         if (p.inp > 0) at(p.p - 1, p.inp - 1) -= ampA0;
         if (p.inn > 0) at(p.p - 1, p.inn - 1) += ampA0;
@@ -273,7 +310,11 @@ void Circuit::assemble(bool dc, bool sparse)
         const size_t o = (size_t)r * m + c;
         return sparse ? lu[(size_t)idxOfOff[o]] : a[o];
     };
-    for (auto& s : src) b[s.row] = s.v;
+    for (auto& s : src) {
+        if (!s.amps) { b[s.row] = s.v; continue; }
+        if (s.p > 0) b[s.p - 1] -= s.v;
+        if (s.m > 0) b[s.m - 1] += s.v;
+    }
     if (!dc) {
         for (auto& c : cap) {
             const double ieq = be ? c.geq * c.v : c.geq * c.v + c.i;
@@ -283,6 +324,12 @@ void Circuit::assemble(bool dc, bool sparse)
             if (c.a > 0) at(c.a - 1, c.a - 1) += c.geq;
             if (c.b > 0) at(c.b - 1, c.b - 1) += c.geq;
             if (c.a > 0 && c.b > 0) { at(c.a - 1, c.b - 1) -= c.geq; at(c.b - 1, c.a - 1) -= c.geq; }
+        }
+        // Inductors: v_n - req i_n = -req i_prev - v_prev (trapezoidal), -req i_prev (backward Euler). At DC the
+        // row reads v(a) - v(b) = 0.
+        for (auto& l : ind) {
+            b[l.row] = be ? -l.req * l.i : -l.req * l.i - l.v;
+            if (!fast) at(l.row, l.row) -= l.req;
         }
     }
     // Diodes, linearised at their (limited) junction voltages.
@@ -394,7 +441,9 @@ void Circuit::buildSparse()
         mark(na - 1, na - 1); mark(nb - 1, nb - 1);
         if (na > 0 && nb > 0) { mark(na - 1, nb - 1); mark(nb - 1, na - 1); }
     };
+    for (auto& r : res) markPair(r.a, r.b);       // setResistance() writes these entries
     for (auto& cp : cap) markPair(cp.a, cp.b);
+    for (auto& l : ind) mark(l.row, l.row);
     for (auto& d : dio) markPair(d.a, d.k);
     for (auto& q : bjt) for (int r : { q.c, q.b, q.e }) for (int cc : { q.c, q.b, q.e }) if (r > 0 && cc > 0) mark(r - 1, cc - 1);
     for (auto& p : amp) { if (p.out > 0) mark(p.row, p.out - 1); mark(p.row, p.p - 1); }
@@ -408,8 +457,11 @@ void Circuit::buildSparse()
         swapped[nodeRow] = swapped[eqRow] = 1;
         return true;
     };
-    for (auto& s : src) if (!pairRows(s.p > 0 ? s.p - 1 : s.m - 1, s.row)) return;
+    for (auto& s : src) if (!s.amps && !pairRows(s.p > 0 ? s.p - 1 : s.m - 1, s.row)) return;
     for (auto& p : amp) if (!pairRows(p.out - 1, p.row)) return;
+    // An inductor's row pairs with a free terminal's; unpaired, its own pivot is -req (zero at DC: the dense
+    // fallback solves those).
+    for (auto& l : ind) if (!pairRows(l.a - 1, l.row)) pairRows(l.b - 1, l.row);
     // Logical matrix M(r, c) = a[phys[r] * m + c]; its diagonal is structurally nonzero.
     auto pm = [&](int r, int c) { return pat[(size_t)phys[r] * m + c] != 0; };
     for (int i = 0; i < m; ++i) if (!pm(i, i)) return;
@@ -485,6 +537,8 @@ void Circuit::buildSparse()
         const int nd[3] = { bjt[k].c, bjt[k].b, bjt[k].e }, by[3] = { bjt[k].b, bjt[k].c, bjt[k].e };
         for (int t = 0; t < 3; ++t) for (int j = 0; j < 3; ++j) bjtIdx[9 * k + 3 * t + j] = ix(nd[t] - 1, by[j] - 1);
     }
+    indIdx.assign(ind.size(), -1);
+    for (size_t k = 0; k < ind.size(); ++k) indIdx[k] = ix(ind[k].row, ind[k].row);
     ampIdx.assign(amp.size() * 2, -1);
     for (size_t k = 0; k < amp.size(); ++k) { ampIdx[2 * k] = ix(amp[k].row, amp[k].out - 1); ampIdx[2 * k + 1] = ix(amp[k].row, amp[k].p - 1); }
     stampBase.assign(resetOff.size(), 0.0);
@@ -631,6 +685,7 @@ void Circuit::setH(double hh, bool backward)
 {
     be = backward;
     for (auto& c : cap) c.geq = (be ? 1 : 2) * c.c / hh;
+    for (auto& l : ind) l.req = (be ? 1 : 2) * l.l / hh;
     if (sparseOk && (hh != stampH || backward != stampBe)) {
         stampH = hh;
         stampBe = backward;
@@ -640,7 +695,8 @@ void Circuit::setH(double hh, bool backward)
 
 void Circuit::buildStampBase()
 {
-    // Same order of additions as the full assembly (g0, then each capacitor in turn), so the sums are identical.
+    // Same order of additions as the full assembly (g0, then each capacitor, then each inductor's own (row,row)),
+    // so the sums are identical.
     stampBase = resetVal;
     for (size_t k = 0; k < cap.size(); ++k) {
         const double g = cap[k].geq;
@@ -650,6 +706,7 @@ void Circuit::buildStampBase()
         if (ix[2] >= 0) stampBase[(size_t)ix[2]] -= g;
         if (ix[3] >= 0) stampBase[(size_t)ix[3]] -= g;
     }
+    for (size_t k = 0; k < ind.size(); ++k) stampBase[(size_t)indIdx[k]] -= ind[k].req;
 }
 
 uint64_t Circuit::planSignature() const
@@ -745,6 +802,7 @@ void Circuit::capUpdate()
         c.i = be ? c.geq * (vn - c.v) : c.geq * (vn - c.v) - c.i;
         c.v = vn;
     }
+    for (auto& l : ind) { l.i = x[l.row]; l.v = v(l.a) - v(l.b); }
 }
 
 void Circuit::saveState()
@@ -822,6 +880,7 @@ void Circuit::reset()
     for (int pass = 0; pass < 2 * (int)inv.size() + 1; ++pass) { invUpdate(true); solve(true, 200); }
     for (auto& g : inv) g.vinPrev = v(g.in);
     for (auto& c : cap) { c.v = v(c.a) - v(c.b); c.i = 0; }
+    for (auto& l : ind) { l.i = x[l.row]; l.v = 0; }
     if (dcOk) {
         xDc = x;
         for (size_t i = 0; i < dio.size(); ++i) jDc[i] = dio[i].vd;
@@ -883,6 +942,7 @@ void Circuit::step()
                 restoreState();
             }
             for (auto& c : cap) c.i = c.geq * (v(c.a) - v(c.b) - c.v);
+            for (auto& l : ind) l.v = v(l.a) - v(l.b);   // the current holds; the voltage jumps
             restoreState();
             left *= f;
             havePrev = false;
