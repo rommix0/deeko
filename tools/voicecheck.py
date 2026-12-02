@@ -76,16 +76,23 @@ def strip_bands(x, bands):
     return np.fft.irfft(X, len(x))
 
 
+WHINE = [[3300, 3550], [6650, 6950]]  # Hz: the real unit's whines, the only bins the background is taken from
+
+
 def subtract_background(x, bg):
-    """Spectral subtraction: bg's power spectrum (Hann window, scaled so a steady tone reads the same height as in
-    x's unwindowed FFT) off x's, x's phase kept. ponytail: coherent scaling over-subtracts broadband noise; fine for
-    the whines this is for, a Welch estimate if it ever has to clean noise."""
+    """Spectral subtraction inside the WHINE bands only: bg's power spectrum (Hann window, scaled so a steady tone
+    reads the same height as in x's unwindowed FFT) off x's, x's phase kept; every other bin is left alone (the
+    tone scaling would over-subtract broadband noise by ~11 dB)."""
     n = 1 << int(np.ceil(np.log2(len(x))))
     w = np.hanning(len(bg))
-    X = np.fft.rfft(x, n)
+    X, f = np.fft.rfft(x, n), np.fft.rfftfreq(n, 1 / SR)
     pb = np.abs(np.fft.rfft(bg * w, n)) ** 2 * (len(x) / w.sum()) ** 2
     p = np.abs(X) ** 2
-    return np.fft.irfft(X * np.sqrt(np.maximum(p - pb, 0) / (p + 1e-30)), n)[: len(x)]
+    gain = np.sqrt(np.maximum(p - pb, 0) / (p + 1e-30))
+    inband = np.zeros(len(f), bool)
+    for lo, hi in WHINE:
+        inband |= (f >= lo) & (f <= hi)
+    return np.fft.irfft(X * np.where(inband, gain, 1.0), n)[: len(x)]
 
 
 def prepare(x, v, bg=None):
@@ -95,18 +102,30 @@ def prepare(x, v, bg=None):
     return strip_bands(x, v["exclude"]) if v.get("exclude") else x
 
 
+def background_window(cfg, v, hit):
+    """The 50 ms of source recording ending 1 ms before the reference hit's onset (its time_s in index.csv)."""
+    import csv
+    with open(os.path.join(cfg["ref_dir"], "index.csv"), newline="") as f:
+        t = next((float(r["time_s"]) for r in csv.DictReader(f) if r["file"].replace("\\", "/") == v["ref"]), None)
+    if t is None:
+        sys.exit(f"background: {v['ref']} is not in {cfg['ref_dir']}/index.csv")
+    src = read(os.path.join(cfg["ref_dir"], "..", "audio", SOURCE), resample=True)
+    src = src / np.abs(src).max()  # the hit files are cut from the recording normalised to its peak
+    end = int(round(t * SR)) - MS  # the hit file starts 1 ms before its onset
+    if end - 50 * MS < 0:
+        sys.exit(f"background: {v['ref']} starts at {t} s, under 50 ms into the recording")
+    bg = src[end - 50 * MS:end]
+    rms = lambda y: float(np.sqrt(np.mean(y * y)))  # noqa: E731
+    if rms(bg) >= rms(hit):
+        print(f"WARNING: background of {v['ref']} (rms {rms(bg):.4g}) is not below the hit's ({rms(hit):.4g})",
+              file=sys.stderr)
+    return bg
+
+
 def load_ref(cfg, v):
     """The reference hit, cleaned up as its config says."""
-    x, bg = read(v["path"]), None
-    if v.get("background"):
-        import csv
-        with open(os.path.join(cfg["ref_dir"], "index.csv"), newline="") as f:
-            t = next(float(r["time_s"]) for r in csv.DictReader(f) if r["file"].replace("\\", "/") == v["ref"])
-        src = read(os.path.join(cfg["ref_dir"], "..", "audio", SOURCE), resample=True)
-        src = src / np.abs(src).max()  # the hit files are cut from the recording normalised to its peak
-        end = int(round(t * SR)) - MS  # the hit file starts 1 ms before its onset
-        bg = src[end - 50 * MS:end]
-    return prepare(x, v, bg)
+    x = read(v["path"])
+    return prepare(x, v, background_window(cfg, v, x) if v.get("background") else None)
 
 
 def load_ours(path, v):
@@ -496,6 +515,36 @@ def cmd_selftest(_cfg, _args):
     dd = band_dist(measure(from_onset(prepare(seg, bgv, bg)), bgv["band"]), measure(from_onset(a80), bgv["band"]))
     d0 = band_dist(measure(from_onset(seg), bgv["band"]), measure(from_onset(a80), bgv["band"]))
     assert dd < d0 / 2, f"background-subtracted hit is closer to the clean hit ({dd:.2f}, was {d0:.2f})"
+    # broadband noise under a hit is not touched by the background step (only the whine bands are)
+    nz = np.random.default_rng(1).standard_normal(len(rec) - SR // 2 + MS) * 0.05
+    seg2, bgn = a80[:len(nz)].copy(), rec[SR // 2 - MS - 50 * MS:SR // 2 - MS]
+    seg2 = np.concatenate([seg2, np.zeros(len(nz) - len(seg2))]) + nz
+    def outside(y):
+        X = np.abs(np.fft.rfft(y, 1 << 16)) ** 2
+        f = np.fft.rfftfreq(1 << 16, 1 / SR)
+        return 10 * np.log10(X[(f > 500) & (f < 3000)].sum())
+    dn = outside(subtract_background(seg2, bgn)) - outside(seg2)
+    assert abs(dn) < 0.5, f"noise outside the whine bands changed by {dn:.2f} dB"
+
+    # background_window: the 50 ms before the onset, from a synthetic index.csv and source WAV
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "hits", "x")), os.makedirs(os.path.join(d, "audio"))
+        s2 = np.zeros(3 * SR)
+        onset = 2.0
+        o = int(onset * SR)
+        s2[o - MS - 50 * MS:o - MS] = 0.25        # the window that must be found
+        s2[o:o + 441] = 1.0                       # the hit (peak sets the normalisation)
+        wavfile.write(os.path.join(d, "audio", SOURCE), SR, np.round(s2 * 30000).astype(np.int16))
+        with open(os.path.join(d, "hits", "index.csv"), "w") as f:
+            f.write(f"voice,file,time_s\nx,x/a.wav,{onset}\n")
+        c2 = {"ref_dir": os.path.join(d, "hits")}
+        w = background_window(c2, {"ref": "x/a.wav"}, np.ones(441))
+        assert len(w) == 50 * MS and np.allclose(w, 0.25, atol=1e-3), "window on the 50 ms before the onset"
+        try:
+            background_window(c2, {"ref": "x/missing.wav"}, np.ones(441))
+            raise AssertionError("a ref missing from index.csv must exit")
+        except SystemExit:
+            pass
     print("SELFTEST OK")
 
 

@@ -2,13 +2,15 @@
 //   voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1> ...] [--speed R] [--gate-ms M] [--raw]
 // voice: a netlist name (bassdrum block1 timbale1 block2 clave triangle charleston timbale2 snare cymbal2 cymbal1
 // rollingdrum). name=value overrides a part (parseValue's units: 25e-3, 4.7k). trim:<Name>=pos sets a trimmer drawn as
-// <Name>a / <Name>b: a = (1-pos)*R, b = pos*R, R the drawn a+b. --speed: the SPEED rotation 0-1 (default 0.904572;
+// <Name>a / <Name>b: a = (1-pos)*R, b = pos*R, R the drawn a+b (pos clamped to
+// 0.001..0.999 so neither half is 0 ohms). --speed: the SPEED rotation 0-1 (default 0.904572;
 // reaches the Rolling Drum's RDW901 only). The trigger line is driven as Triggers would: 12 V while high, 0.05 V
 // while low, selected throughout (VoiceBlock turns that into RTRIG's resistance), high from 10 ms for --gate-ms
 // (default: the step line's high time at that SPEED, see kGateMs); a Noise block at its default level feeds the
 // voices that use one.
 // Writes a 44.1 kHz mono 32-bit float WAV (through the engine's Resampler, latency removed): the voice's
-// out + out2, each with its rest level taken off, normalised to -1 dBFS peak unless --raw (then volts).
+// out + (RMIX / RMIX2) * out2, each with its rest level taken off (out2 reaches the mix through 100 k, out through its
+// own RMIX, so the weight follows the netlist), normalised to -1 dBFS peak unless --raw (then volts).
 // Prints `peak_volts capHits`. Exit 1 on bad arguments, an unknown voice, a voice with no netlist, a failed load or
 // a failed write.
 // Windows: build/Release/voicesim.exe; Linux: build/voicesim (or ~/deekobox-build/voicesim in the WSL build).
@@ -89,7 +91,7 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 int main(int argc, char** argv)
 {
     if (argc < 4)
-        return fail("usage: voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos>] [--speed R] [--gate-ms M] [--raw]");
+        return fail("usage: voicesim <voice> <seconds> <out.wav> [name=value ...] [trim:<Name>=<pos 0-1, clamped to 0.001..0.999>] [--speed R] [--gate-ms M] [--raw]");
     int vi = -1;
     for (int v = 0; v < kVoices; ++v) if (std::string(kNetlist[v]) == argv[1]) vi = v;
     if (vi < 0) return fail(std::string("unknown voice ") + argv[1]);
@@ -119,6 +121,7 @@ int main(int argc, char** argv)
             name = name.substr(5);
             double ra = 0, rb = 0;
             if (v < 0 || v > 1) return fail("trim position must be 0..1: " + a);
+            v = std::clamp(v, 1e-3, 1 - 1e-3);
             if (!partValue(text, name + "a", ra) || !partValue(text, name + "b", rb))
                 return fail("no trimmer " + name + "a / " + name + "b in " + argv[1]);
             ov.push_back({ name + "a", (1 - v) * (ra + rb) });
@@ -136,6 +139,8 @@ int main(int argc, char** argv)
         noise.setLevel(kNoiseLevel);
     }
 
+    double w2 = 0;  // out2's weight: RMIX / RMIX2 (0 without out2)
+    if (vb.circuit().value("RMIX2") > 0) w2 = vb.circuit().value("RMIX") / vb.circuit().value("RMIX2");
     const int sr = 44100;
     Resampler rs;
     rs.prepare(sr);
@@ -149,7 +154,7 @@ int main(int argc, char** argv)
         vb.step();
         if (t == on - 1) { rest1 = vb.out(); rest2 = vb.out2(); }
         ++t;
-        return (float)((vb.out() - rest1) + (vb.out2() - rest2));
+        return (float)((vb.out() - rest1) + w2 * (vb.out2() - rest2));
     };
     const int lat = rs.latencyHost(), n = (int)std::llround(seconds * sr);
     std::vector<float> out;
