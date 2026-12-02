@@ -22,7 +22,7 @@ R107 e3 b5 22k            ; R107 22K, into Tr105's base
 Q104 b5 b4 0 NPN          ; Tr104
 C103 b4 0 0.22u           ; C103 0,22
 R108 b4 stop 10k          ; R108 10K, to the START/STOP contact
-RSTOP vcc stop 1e9        ; START/STOP contact (open: running; the switch is the sequencer's)
+RSTOP vcc stop 1e9        ; START/STOP contact (open: running; nothing switches it: STOP is modelled logically in StepCounter::ckGated(), and C103's START/STOP delay is not modelled)
 * Tr105/Tr106: square it into CK and -CK.
 Q105 ck b5 0 NPN          ; Tr105
 R109 vcc ck 1k            ; R109 1K; CK drives the SN74154's G1/G2

@@ -167,6 +167,8 @@
 
 ### Task 7: Step memory (impulse selectors block 400)
 
+> Note: Rulings 16/18 (`lamps(row, stepLines)`, `cardWrite(step, cLines)`) and 19 (block 500 = cascaded inverters, `triggers.cir`) superseded the signatures and text below.
+
 **Files:**
 - Modify: `src/engine/Sequencer.h`, `src/engine/Sequencer.cpp`
 - Test: `tests/sequencer_tests.cpp`
@@ -187,6 +189,8 @@
 ---
 
 ### Task 8: Trigger amplifiers, select switches, noise source, output stage
+
+> Note: Rulings 16/18 (`lamps(row, stepLines)`, `cardWrite(step, cLines)`) and 19 (block 500 = cascaded inverters, `triggers.cir`) superseded the signatures and text below.
 
 **Files:**
 - Create: `src/engine/circuits/triggers.cir` (six Schmitt stages, one netlist), `src/engine/circuits/noise.cir`, `src/engine/circuits/output.cir`

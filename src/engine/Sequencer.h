@@ -16,10 +16,10 @@ public:
     StepCounter() { update(); }
     void setTimeSig(int n);         // 16 15 12 10 9 6 5: presses that button (the bank releases the others)
     void setRunning(bool run);      // START (true) / STOP (false); starts stopped
-    void setHold(bool hold);        // HOLD: opens the drivers' emitter rail (hexagon 3)
+    void setHold(bool hold);        // HOLD: opens the drivers' emitter rail (hexagon 3); stepLines() is then 0xFFFF in every state, stopped included
     void clock(bool ck);            // the CK level, each time it changes
     int step() const { return running ? ci101.q : -1; } // 0-15, -1 when stopped
-    uint16_t stepLines() const;     // bit k = step line A(k+1) high
+    uint16_t stepLines() const;     // bit k = step line A(k+1) high; 0xFFFF under HOLD, even when stopped
 
 private:
     bool ckGated() const { return running ? ck : true; } // Tr104: STOP holds CK high
@@ -39,7 +39,7 @@ private:
 // - CLR: the row's bus, R481 to +3 V, pulled to ground by the row's CANCEL or GENERAL CANCEL SW-909 (triangle D).
 // - Q drives R407 into the node that D404 clamps to the step line A, so the node is high only when Q and A are both
 //   high. It lights the lamp through Tr401 (+12 V) and drives the row line through D407 (a diode-OR).
-// Row r's line is E(r+1), the Tr50x Schmitt stage that drives select pair r+1 (row A -> E1 -> BASS DRUM/BLOCK 1).
+// Row r's line is E(r+1), the Tr50x trigger stage (two cascaded inverters, block 500) that drives select pair r+1 (row A -> E1 -> BASS DRUM/BLOCK 1).
 class StepMemory {
 public:
     StepMemory();
