@@ -1,5 +1,5 @@
 // The whole machine in one process() call: clock -> counter -> step memory -> trigger amplifiers and select
-// switches -> (voices, piece 2) -> output stage, with the noise generator running beside them. No JUCE.
+// switches -> voices -> output stage, with the noise generator running beside them. No JUCE.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -11,6 +11,7 @@
 #include "Resampler.h"
 #include "Sequencer.h"
 #include "Triggers.h"
+#include "Voices.h"
 
 namespace deeko {
 
@@ -43,7 +44,7 @@ public:
     bool prepare(double hostSr, std::string* err = nullptr);
     void setControls(const Controls& c);
     // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
-    // [0, n-1]). main: the mono output, its DC removed; silence until piece 2 adds the voices.
+    // [0, n-1]). main: the mono output, its DC removed.
     void process(float* main, int n, const PanelEvent* ev, int nEv);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
     uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
@@ -52,6 +53,7 @@ public:
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
+    long long voiceCapHits() const { return voices.capHits(); }
 
 private:
     void apply(const Controls& c, bool all);
@@ -62,6 +64,7 @@ private:
     StepMemory memory;
     Triggers triggers;
     Noise noise;
+    Voices voices;
     Output output;
     Resampler rs;
     Controls ctl;

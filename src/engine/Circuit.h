@@ -58,6 +58,7 @@ public:
     int resistor(std::string_view name) const; // -1 if absent
     // A resistor's new value (ohms > 0), from the next step() on. No allocation.
     void setResistance(int idx, double ohms);
+    double resistance(int idx) const { return res[idx].r; } // the current value
     int sourceCount() const { return (int)src.size(); }
     double sourceValue(int idx) const { return src[idx].v; }
     bool dcConverged() const { return dcOk; }

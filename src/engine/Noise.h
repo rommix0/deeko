@@ -40,6 +40,9 @@ private:
     bool haveSpare = false;
 };
 
+// The junction's noise current Machine starts with (A RMS): piece 1's noise DC test value. Task 7 tunes it.
+constexpr double kNoiseLevel = 1e-8;
+
 class Noise {
 public:
     // Loads circuits/noise.cir at kSimRate. Allocates. false if it doesn't load or its DC point doesn't converge.

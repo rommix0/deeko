@@ -34,7 +34,7 @@ void Triggers::setSelect(int pair, bool upper, bool lower)
 
 double Triggers::voiceVolts(Voice v) const
 {
-    return sel[kPairOf[v]][kLowerOf[v]] ? c.v(line[kPairOf[v]]) : 0.0;
+    return selected(v) ? lineVolts(v) : 0.0;
 }
 
 void Triggers::step()

@@ -1206,11 +1206,13 @@ TEST(test_machine_reprepare_keeps_state)
 // FNV-1a hash of the output's float bytes, then each trigger's host sample (int64) and voice (int32). Captured on
 // the first green run (2026-12-01); any change to the circuits, the logic or their order shows up here.
 // The maths libraries may round differently, so the value is pinned per platform; GCC x64 (Linux) captured
-// 2026-12-01 and came out the same as MSVC x64.
+// 2026-12-01 and came out the same as MSVC x64. Re-pinned 2026-12-01 (piece 2, voice slots): R651 and R743 in
+// output.cir change the silent output's round-off residue (peak 7.7e-13 -> 1.6e-12 V); without those two lines the
+// voice wiring leaves the old 0x848648df2e641bdc. Both platforms again agree.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x848648df2e641bdcull;
+constexpr uint64_t kGoldenMachine = 0x27828e2fe8294ee9ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x848648df2e641bdcull;
+constexpr uint64_t kGoldenMachine = 0x27828e2fe8294ee9ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

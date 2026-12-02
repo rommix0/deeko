@@ -1,7 +1,8 @@
 * Output stage (page 2). Each voice drives its mixing resistor into its row's level pot wiper; the pot's top runs
 * through the row's switched jack (no plug: its break contact) onto the preamp bus, its bottom to ground. Then
 * the preamplifier Tr634 and the Volume pot Dw608, whose wiper goes through the AMPLIFIER OUTPUT jack's break
-* contact (no plug) to the headphone amplifier's input R801/R802. Voice outputs are V sources (Output::setVoice).
+* contact (no plug) to the headphone amplifier's input R801/R802. Voice outputs are V sources (Output::setVoice,
+* and setVoice2 for the SNARE's and ROLLING DRUM's second outputs).
 VCC vcc 0 12              ; +12 V
 * Row pair 1: BASS DRUM / BLOCK 1 into DW902.
 VBD vbd 0 0               ; BASS DRUM output (voice slot)
@@ -34,6 +35,8 @@ RDW905b w4 0 12.5k        ; DW905: wiper to ground
 * Row pair 5: SNARE / CYMBAL 2 into DW906.
 VSN vsn 0 0               ; SNARE output (voice slot)
 R650 vsn w5 47k           ; R650 47K
+VSN2 vsn2 0 0             ; SNARE second output (voice slot)
+R651 vsn2 w5 100k         ; R651 100K
 VCY2 vcy2 0 0             ; CYMBAL 2 output (voice slot)
 R736 vcy2 w5 47k          ; R736 47K
 RDW906a bus w5 12.5k      ; DW906 25K: bus end to the wiper (setPot's top)
@@ -43,6 +46,8 @@ VCY1 vcy1 0 0             ; CYMBAL 1 output (voice slot)
 R661 vcy1 w6 68k          ; R661 68K
 VRD vrd 0 0               ; ROLLING DRUM output (voice slot)
 R742 vrd w6 47k           ; R742 47K
+VRD2 vrd2 0 0             ; ROLLING DRUM second output (voice slot)
+R743 vrd2 w6 100k         ; R743 100K
 RDW907a bus w6 12.5k      ; DW907 25K: bus end to the wiper (setPot's top)
 RDW907b w6 0 12.5k        ; DW907: wiper to ground
 * Preamplifier.

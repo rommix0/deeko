@@ -9,7 +9,13 @@ bool Machine::prepare(double hostSr, std::string* err)
 {
     // The parts keep their own pot and switch settings across a load; apply() fills them in the first time.
     apply(ctl, true);
-    if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !output.prepare(err)) return false;
+    if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !voices.prepare(err)) return false;
+    noise.setLevel(kNoiseLevel);
+    for (int v = 0; v < kVoices; ++v) {        // the voices' rest outputs, in place for the output's DC point
+        output.setVoice((Voice)v, voices[(Voice)v].out());
+        output.setVoice2((Voice)v, voices[(Voice)v].out2());
+    }
+    if (!output.prepare(err)) return false;
     dc = output.out();
     rs.prepare(hostSr);
     counter.clock(clock.ck());
@@ -22,7 +28,10 @@ void Machine::setControls(const Controls& c) { apply(c, false); }
 // Only what changed, so a host sending the same controls every block leaves the circuits untouched.
 void Machine::apply(const Controls& c, bool all)
 {
-    if (all || c.speed != ctl.speed) clock.setSpeed(c.speed);
+    if (all || c.speed != ctl.speed) {
+        clock.setSpeed(c.speed);
+        voices[RollingDrum].setSpeed(clock.speedHalf()); // the ganged half, Dw901/1
+    }
     if (all || c.volume != ctl.volume) output.setVolume(c.volume);
     for (int p = 0; p < 6; ++p) {
         if (all || c.rowLevel[p] != ctl.rowLevel[p]) output.setRowLevel(p, c.rowLevel[p]);
@@ -58,8 +67,17 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
             triggers.step();
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)
                 fired[(size_t)nFired++] = { i, (Voice)std::countr_zero(up) };
-            noise.step();
-            output.step();              // the voice inputs stay at 0 V until piece 2
+            for (int v = 0; v < kVoices; ++v)
+                voices[(Voice)v].setTrigger(triggers.lineVolts((Voice)v), triggers.selected((Voice)v));
+            if (!voices.noiseAsleep()) noise.step(); // after setTrigger, which wakes them
+            for (int v = 0; v < kVoices; ++v) {
+                VoiceBlock& b = voices[(Voice)v];
+                b.setNoise(noise.volts());
+                b.step();
+                output.setVoice((Voice)v, b.out());
+                output.setVoice2((Voice)v, b.out2());
+            }
+            output.step();
             rs.push((float)(output.out() - dc));
         }
         main[i] = rs.pop();

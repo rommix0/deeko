@@ -23,6 +23,8 @@ public:
     void step();                               // one sample
     // The select switch's output: the trigger line while pressed, 0 V while released (the voice input is left open).
     double voiceVolts(Voice v) const;
+    double lineVolts(Voice v) const { return c.v(line[kPairOf[v]]); } // the pair's trigger line, whatever the switch
+    bool selected(Voice v) const { return sel[kPairOf[v]][kLowerOf[v]]; }
     uint16_t rose() const { return up; }       // bit v: voice v's trigger crossed 6 V upward in the last step
     const Circuit& circuit() const { return c; }
 
