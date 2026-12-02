@@ -72,7 +72,7 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
             if (!voices.noiseAsleep()) noise.step(); // after setTrigger, which wakes them
             for (int v = 0; v < kVoices; ++v) {
                 VoiceBlock& b = voices[(Voice)v];
-                b.setNoise(noise.volts());
+                b.setNoise(noise.ac());
                 b.step();
                 output.setVoice((Voice)v, b.out());
                 output.setVoice2((Voice)v, b.out2());

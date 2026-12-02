@@ -1,4 +1,5 @@
-// Voice slot tests: the trigger and noise inputs, sleep, and the output stage's second inputs; the six ringers.
+// Voice slot tests: the trigger and noise inputs, sleep, and the output stage's second inputs; the six ringers; the
+// three metals and the loaded noise line.
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -8,6 +9,7 @@
 #include "harness.h"
 #include "Circuits.h"
 #include "Machine.h"
+#include "Noise.h"
 #include "Output.h"
 #include "Voices.h"
 using namespace deeko;
@@ -451,5 +453,246 @@ TEST(test_ringers_pitch)
         CHECK(std::isfinite(hz) && std::fabs(hz / g.recordedHz - 1) < 0.01, name + ": within 1% of the recording");
         CHECK(lateDb < -60, name + ": 60 dB below its peak 1 s after its strike (doesn't free-run)");
         CHECK(caps == 0, name + ": no cap hits");
+    }
+}
+
+// ---- The three metals, as drawn (Task 6) ----
+
+namespace {
+struct Metal { Voice v; const char* vca; const char* follower; const char* l; const char* rl; const char* c; };
+constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621" },
+                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636" },
+                              { Cymbal2, "Tr621", "Tr620", "L605", "RL605", "C672" } };
+
+// A metal alone with the noise line running (Noise at kNoiseLevel, stepped every sample so two runs see the same
+// noise), driven as voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then
+// low. out - rest (rest: the sample before `on`). asleepAt: the first sample it slept at after the strike, or -1.
+struct MetalRun { std::vector<double> y; int asleepAt = -1; bool asleepAtRest = false; long long caps = 0; };
+MetalRun metalAlone(Voice v, double secs, int on, int len)
+{
+    MetalRun r;
+    VoiceBlock b;
+    Noise nz;
+    std::string err;
+    if (!b.prepare(circuitText(kNetlist[v]), {}, &err) || !nz.prepare(&err)) {
+        CHECK(false, std::string(kNetlist[v]) + ": " + err);
+        return r;
+    }
+    nz.setLevel(kNoiseLevel);
+    const int n = samples(secs);
+    r.y.resize((size_t)n);
+    double rest = 0;
+    for (int i = 0; i < n; ++i) {
+        b.setTrigger(i >= on && (len < 0 || i < on + len) ? 12 : 0.05, true);
+        nz.step();
+        b.setNoise(nz.ac());
+        b.step();
+        if (i == on - 1) { rest = b.out(); r.asleepAtRest = b.asleep(); }
+        if (i > on && r.asleepAt < 0 && b.asleep()) r.asleepAt = i;
+        r.y[(size_t)i] = b.out();
+    }
+    for (double& s : r.y) s -= rest;
+    r.caps = b.circuit().capHits();
+    return r;
+}
+
+double rms(const std::vector<double>& y, int from, int to)
+{
+    double s = 0;
+    for (int i = from; i < to; ++i) s += y[(size_t)i] * y[(size_t)i];
+    return std::sqrt(s / std::max(1, to - from));
+}
+
+// Amplitude of y's component at hz over [from, to): one Hann-windowed DFT bin, amplitude-corrected.
+double toneAmp(const std::vector<double>& y, int from, int to, double hz)
+{
+    double re = 0, im = 0, w = 0;
+    for (int i = from; i < to; ++i) {
+        const double h = 0.5 - 0.5 * std::cos(2 * kPi * (i - from) / (to - from)), ph = 2 * kPi * hz * i / kSimRate;
+        re += h * y[(size_t)i] * std::cos(ph);
+        im += h * y[(size_t)i] * std::sin(ph);
+        w += h;
+    }
+    return 2 * std::sqrt(re * re + im * im) / w;
+}
+
+double db(double v) { return 20 * std::log10(v + 1e-30); }
+
+// The metal's out at rest, never sleeping (its Circuit stepped directly): selected, line low (RTRIG kLowOhms, 0.05 V),
+// the noise line running, for secs; less its mean.
+std::vector<double> metalAtRest(Voice v, double secs)
+{
+    Circuit c;
+    Noise nz;
+    std::string err;
+    if (!c.load(circuitText(kNetlist[v]), kSimRate, {}, &err) || !nz.prepare(&err)) {
+        CHECK(false, std::string(kNetlist[v]) + ": " + err);
+        return {};
+    }
+    nz.setLevel(kNoiseLevel);
+    c.setResistance(c.resistor("RTRIG"), kLowOhms);
+    c.setSource(c.source("VTRIG"), 0.05);
+    c.reset();
+    const int vn = c.source("VNOISE"), out = c.node("out");
+    std::vector<double> y((size_t)samples(secs));
+    double mean = 0;
+    for (double& s : y) {
+        nz.step();
+        c.setSource(vn, nz.ac());
+        c.step();
+        mean += s = c.v(out);
+    }
+    mean /= (double)y.size();
+    for (double& s : y) s -= mean;
+    return y;
+}
+}
+
+// Each metal at its DC point (switch released, as prepare solves it): the follower and the VCA cut off.
+TEST(test_metals_dc_op)
+{
+    for (const Metal& g : kMetals) {
+        VoiceBlock b;
+        std::string err;
+        CHECK(b.prepare(circuitText(kNetlist[g.v]), {}, &err), std::string(kNetlist[g.v]) + ": " + err);
+        const Circuit& c = b.circuit();
+        const double vb = c.v(c.node("b")), vc = c.v(c.node("c")), fb = c.v(c.node("fb")), fe = c.v(c.node("fe")),
+                     env = c.v(c.node("env"));
+        std::printf("     %-10s %s Vbe %.4f V, Vc %.3f V; %s Vbe %.4f V; envelope %.4f V; out %.3g V\n", kNetlist[g.v],
+                    g.vca, vb, vc, g.follower, fb - fe, env, b.out());
+        CHECK(vb > -0.1 && vb < 0.5, std::string(kNetlist[g.v]) + ": the VCA cut off (Vbe < 0.5 V)");
+        CHECK(fb - fe > -0.1 && fb - fe < 0.5, std::string(kNetlist[g.v]) + ": the follower cut off");
+        CHECK(vc > 11.9 && vc <= 12, std::string(kNetlist[g.v]) + ": the collector at the rail through the coil");
+    }
+}
+
+// Each metal through the machine: its switch pressed, its row's step 1 set, SPEED 0.904572. Its trigger fires and
+// the output strikes, from quiet, within 2 ms of the audio that trigger starts.
+TEST(test_metals_fire)
+{
+    for (const Metal& g : kMetals) {
+        const std::string name = kNetlist[g.v];
+        const MachineRun r = runMachine(kPairOf[g.v], { g.v }, 0.5), base = runMachine(kPairOf[g.v], {}, 0.5);
+        const long long at = firstFired(r, g.v);
+        CHECK(at > 2400, name + " fires");
+        if (at <= 2400) continue;
+        auto voice = [&](long long i) { return (double)r.out[(size_t)i] - base.out[(size_t)i]; };
+        const long long a = at + r.latency;
+        double before = 0, hit = 0;
+        for (long long i = a - 2400; i < a; ++i) before = std::max(before, std::fabs(voice(i)));
+        for (long long i = a; i < a + 96; ++i) hit = std::max(hit, std::fabs(voice(i)));   // 2 ms
+        std::printf("     %-10s fired at %.2f ms; its output peaks at %.3g in the 50 ms before, %.3g in the 2 ms after\n",
+                    name.c_str(), at * 1e3 / 48000, before, hit);
+        CHECK(hit > 1e-3 && hit > 10 * before, name + " strikes within 2 ms, from quiet");
+        CHECK(r.caps == 0, name + ": no cap hits");
+    }
+}
+
+// Each tank alone (its L, series RL and C, values from the netlist, the coil prewarped as there), let go from a DC
+// current through the coil, rings within 0.5% of its drawn 1/(2 pi sqrt(LC)): rising zero crossings over 20 periods
+// from 1 ms.
+TEST(test_tanks_resonance)
+{
+    for (const Metal& g : kMetals) {
+        Circuit v;
+        std::string err;
+        CHECK(v.load(circuitText(kNetlist[g.v]), kSimRate, {}, &err), err);
+        const double l = v.value(g.l), rl = v.value(g.rl), c = v.value(g.c);
+        const double f0 = 1 / (2 * kPi * std::sqrt(l * c));
+        char net[256];
+        std::snprintf(net, sizeof net, "I1 0 a 1e-3\nR1 a 0 1e9\n%s a m %.9g warp=%s\n%s m 0 %.9g\n%s a 0 %.9g\n", g.l, l,
+                      g.c, g.rl, rl, g.c, c);
+        Circuit t;
+        CHECK(t.load(net, kSimRate, {}, &err), err);
+        t.reset();
+        t.setSource(t.source("I1"), 0);
+        std::vector<double> y((size_t)samples(0.01));
+        for (double& s : y) { t.step(); s = t.v(t.node("a")); }
+        const double hz = ringHz(y, f0 / 4, samples(0.001), 20);   // from 1 ms: past the high-pass's own start
+        std::printf("     %-10s %s %.4g H, %s %.4g F, %s %.0f ohms: drawn %.1f Hz, rings at %.1f Hz (%+.3f%%)\n",
+                    kNetlist[g.v], g.l, l, g.c, c, g.rl, rl, f0, hz, (hz / f0 - 1) * 100);
+        CHECK(std::isfinite(hz) && std::fabs(hz / f0 - 1) < 0.005, std::string(kNetlist[g.v]) + ": within 0.5%");
+    }
+}
+
+// The noise line loaded by the five noise voices' input paths (noise.cir's "; load:" lines): the load is
+// capacitively coupled, so the DC point doesn't move (piece 1's test_noise_dc_op values hold); the noise line's level
+// drops a little (reported, against the unloaded generator driven by the same noise).
+TEST(test_noise_loaded_dc_op)
+{
+    const std::string loaded(circuitText("noise"));
+    std::string bare;
+    int loads = 0;
+    for (size_t p = 0; p < loaded.size();) {
+        const size_t e = std::min(loaded.find('\n', p), loaded.size());
+        const std::string line = loaded.substr(p, e + 1 - p);
+        if (line.find("; load:") == std::string::npos) bare += line; else ++loads;
+        p = e + 1;
+    }
+    for (const char* v : { "CHARLESTON", "SNARE", "CYMBAL 1", "CYMBAL 2", "ROLLING DRUM" })
+        CHECK(loaded.find(std::string("; load: ") + v) != std::string::npos, std::string("a load from ") + v);
+    Circuit a, b;
+    std::string err;
+    CHECK(a.load(loaded, kSimRate, {}, &err), err);
+    CHECK(b.load(bare, kSimRate, {}, &err), err);
+    a.reset();
+    b.reset();
+    CHECK(a.dcConverged() && b.dcConverged(), "DC operating points");
+    double dmax = 0;
+    for (const char* n : { "nj", "c612", "e611", "noise" }) dmax = std::max(dmax, std::fabs(a.v(a.node(n)) - b.v(b.node(n))));
+    const int na = a.node("noise"), nb = b.node("noise");
+    const double dca = a.v(na), dcb = b.v(nb);
+    // The same drive into both, Noise's way (INZ = level x a unit Gaussian); 0.5 s after 0.1 s.
+    GaussNoise g;
+    g.seed(1);
+    const int ia = a.source("INZ"), ib = b.source("INZ");
+    double sa = 0, sb = 0;
+    for (int i = 0; i < samples(0.6); ++i) {
+        const double x = kNoiseLevel * g.next();
+        a.setSource(ia, x);
+        b.setSource(ib, x);
+        a.step();
+        b.step();
+        if (i >= samples(0.1)) { sa += std::pow(a.v(na) - dca, 2); sb += std::pow(b.v(nb) - dcb, 2); }
+    }
+    const double ratio = std::sqrt(sa / sb), m = samples(0.5);
+    std::printf("     noise: %d load lines; DC shift %.3g V (noise line %.4f V); %.3f mV rms loaded, %.3f unloaded (%+.2f dB)\n",
+                loads, dmax, dca, 1e3 * std::sqrt(sa / m), 1e3 * std::sqrt(sb / m), db(ratio));
+    CHECK(loads == 20, "four parts for each of the five voices");
+    CHECK(dmax < 1e-6, "the load doesn't move the DC point");
+    CHECK(ratio > 0.9 && ratio < 1.0, "the load lowers the noise line a little");
+}
+
+// Report (round 1 figures, not targets): each metal's leak at rest and its level at 3.4 and 6.8 kHz (the recordings'
+// whines; CYMBAL 2's tank is drawn at 6.8 kHz), whether it sleeps after its strike, and its falling edge (the run with
+// the step line's usual high time minus the same run with the line held high: what the falling edge adds).
+TEST(test_metals_report)
+{
+    const int on = samples(0.5), len = (int)std::lround(kGateMs * 1e-3 * kSimRate);
+    for (const Metal& g : kMetals) {
+        const std::string name = kNetlist[g.v];
+        const MetalRun a = metalAlone(g.v, 4.5, on, len), h = metalAlone(g.v, 4.5, on, -1);
+        if (a.y.empty() || h.y.empty()) continue;
+        // At rest, 0.1-0.5 s of metalAtRest (VoiceBlock would hold out once asleep).
+        const std::vector<double> q = metalAtRest(g.v, 0.5);
+        if (q.empty()) continue;
+        const int r0 = samples(0.1), r1 = samples(0.5), fall = on + len;
+        const double leak = rms(q, r0, r1), t34 = toneAmp(q, r0, r1, 3400), t68 = toneAmp(q, r0, r1, 6800);
+        const double strike = rms(a.y, on, on + samples(0.02));
+        double peak = 0;
+        for (double s : a.y) peak = std::max(peak, std::fabs(s));
+        std::vector<double> d(a.y.size());
+        for (size_t i = 0; i < d.size(); ++i) d[i] = a.y[i] - h.y[i];
+        const double edge = rms(d, fall, fall + samples(0.02));
+        const std::string sleep = a.asleepAt < 0 ? "awake 4 s after its strike"
+            : "asleep " + std::to_string((int)std::lround((a.asleepAt - on) * 1e3 / kSimRate)) + " ms after its strike";
+        std::printf("     %-10s rest: leak %.0f dB re 1 V rms, 3.4 kHz %.0f dB, 6.8 kHz %.0f dB; strike %.3g V rms (peak %.3g V)\n",
+                    name.c_str(), db(leak), db(t34), db(t68), strike, peak);
+        std::printf("     %-10s falling edge adds %.0f dB re the strike (20 ms each); %s at rest; %s\n", name.c_str(),
+                    db(edge / strike), a.asleepAtRest ? "asleep" : "awake", sleep.c_str());
+        CHECK(std::isfinite(leak) && leak < 1e-3, name + ": leak at rest finite and under -60 dB");
+        CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
+        CHECK(std::isfinite(edge), name + ": falling edge measured");
+        CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
     }
 }

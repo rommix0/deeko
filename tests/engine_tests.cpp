@@ -1215,10 +1215,13 @@ TEST(test_machine_reprepare_keeps_state)
 // 0.352); with R627 at 0.11 it is silent until struck (peak 0.194). Was 0x66d1b58b260c8d12 / 0xae12904ff5eb7889.
 // Re-pinned 2026-12-02 (the ringers tuned to the solo runs, round 2: trimmers and twin-T parts, the CLAVE's R631):
 // output peak 0.194 -> 0.181. Was 0x7324ad4c05318747 / 0xf55e78729fdfdcae.
+// Re-pinned 2026-12-02 (the three metals' netlists): unselected, they sit at rest under the pattern, and their outputs
+// carry a round-off residue (their leak at rest is under -250 dB re 1 V); with their outputs held at 0 the old hash
+// comes back. Output peak 0.181 unchanged. Was 0x703e268d9ee92c58 / 0x288ed5dfffb36951.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x703e268d9ee92c58ull;
+constexpr uint64_t kGoldenMachine = 0x40423cf4edd1e55eull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x288ed5dfffb36951ull;
+constexpr uint64_t kGoldenMachine = 0xf58e271a01623237ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

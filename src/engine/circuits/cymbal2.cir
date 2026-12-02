@@ -1,0 +1,35 @@
+* CYMBAL 2 (page 2), Tr620 / Tr621. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* Topology: the CHARLESTON's (charleston.cir). The select switch's line through C669 into d (R727 to ground), D618 into
+* the follower Tr620's base fb (R728 to ground); its emitter fe (R729 to ground) charges the envelope C670 through
+* D619, and the trimmer R731 discharges it. The envelope reaches the VCA Tr621's base b through R730 and D620 (R732
+* to ground); the noise line comes in through C671 at n, between R730 and D620. Tr621's collector load is the tank
+* L605 || C672 || R735 to +12 V (R735 not in the spec). Output: C673, then R734 to o, R733 from o to ground, and the
+* mixing resistor R736 from o (spec: "a 1 nF capacitor to the mixing resistor"; the divider is extra).
+* Board (page 11): R728 printed 47K (the drawing 470K: kept); the coupling cap printed C649 47nF; R736 printed R763.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+VNOISE nz 0 0             ; the noise line (Rt663's wiper), its rest level taken off (VoiceBlock::setNoise)
+C669 tin d 47n  ; reading: one cap labelled both "C669 0,047" and "C649 47nF" (C649 on the board); 47 nF either way
+R727 d 0 47k  ; R727 47K, d to ground
+D618 d fb D  ; D618 D525A (1N4148 on the board)
+R728 fb 0 470k  ; reading: R728 470K on the drawing, 47K on the board (the other two metals have 47K here)
+Q620 vcc fb fe NPN bf=600  ; Tr620 BC173C, emitter follower; beta 600 picked from the C grade (420-800)
+R729 fe 0 10k  ; R729 10K, the follower's emitter load
+D619 fe env D  ; D619 D525A
+C670 env 0 47n  ; C670 47nF, the envelope
+R731a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+R731b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail (mid-track)
+R730 env n 470k  ; R730 470K
+C671 nz n 6.8n  ; C671 6,8n, from the noise line
+D620 n b D  ; D620 D525A
+R732 b 0 470k  ; R732 470K
+Q621 c b 0 NPN bf=600  ; Tr621 BC173C, the VCA; beta 600 picked from the C grade (420-800)
+R735 vcc c 22k  ; R735 22K, across the tank
+L605 vcc cl 250e-3 warp=C672  ; L605 250mH, prewarped against C672
+RL605 cl c 150  ; reading: L605's series resistance, not drawn; 10-200 ohms, 150 picked for a 250 mH coil
+C672 vcc c 2.2n  ; C672 2,2n
+C673 c o 1n  ; C673 1n
+R734 o out 47k  ; R734 47K
+R733 out 0 47k  ; R733 47K
+RMIX out 0 47k  ; R736 47K, mixing resistor (output.cir has the same)

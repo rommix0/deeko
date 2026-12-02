@@ -152,7 +152,7 @@ int main(int argc, char** argv)
     auto sample = [&]() {
         const double line = (t >= on && t < off) ? 12.0 : 0.05;  // the impedance rule lives in VoiceBlock
         vb.setTrigger(line, true);
-        if (vb.usesNoise()) { noise.step(); vb.setNoise(noise.volts()); }
+        if (vb.usesNoise()) { noise.step(); vb.setNoise(noise.ac()); }
         vb.step();
         if (t < on) { rest1 = vb.out(); rest2 = vb.out2(); }  // silent up to the edge, then relative to its last level
         ++t;

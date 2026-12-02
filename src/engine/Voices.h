@@ -37,7 +37,7 @@ public:
     // A new resistance (select, or the line crossing 6 V) wakes the block, and so does the line moving more than
     // 0.1 V while selected; a released voice ignores its partner's edges.
     void setTrigger(double lineVolts, bool selected);
-    void setNoise(double volts);               // ignored without VNOISE
+    void setNoise(double volts);               // VNOISE: the noise line less its DC point (Noise::ac()); ignored without it
     // RDW901a/b (Clock::speedHalf()); a new value wakes the block. Ignored without them; kept across prepare.
     void setSpeed(double trackFraction);
     // One sample. Once out and out2 have each stayed inside a 1e-4 V band (max - min) for 50 ms, whatever their

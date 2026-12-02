@@ -1,0 +1,32 @@
+* CYMBAL 1 (page 2), Tr609 / Tr610. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* Topology: the CHARLESTON's (charleston.cir). The select switch's line through C633 into d (R660 to ground), D610 into
+* the follower Tr609's base fb (R661 to ground); its emitter fe (R662 to ground) charges the envelope C634 through
+* D611, and the trimmer Rt644 discharges it. The envelope reaches the VCA Tr610's base b through R663 and D612 (R645
+* to ground); the noise line comes in through C635 at n, between R663 and D612. Tr610's collector load is the tank
+* L603 || C636 || R666 to +12 V (R666 not in the spec); C637 takes it to the mixing resistor R661 68K.
+* Board (page 11): every value as drawn.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+VNOISE nz 0 0             ; the noise line (Rt663's wiper), its rest level taken off (VoiceBlock::setNoise)
+C633 tin d 47n  ; C633 47nF, coupling cap from the trigger line (SW915)
+R660 d 0 47k  ; R660 47K, d to ground
+D610 d fb D  ; D610 D525A (1N4148 on the board)
+R661 fb 0 47k  ; R661 47K, the follower's base to ground (the drawing reuses R661 for the 68K mixing resistor: RMIX)
+Q609 vcc fb fe NPN bf=600  ; Tr609 BC173C, emitter follower; beta 600 picked from the C grade (420-800)
+R662 fe 0 10k  ; R662 10K, the follower's emitter load
+D611 fe env D  ; D611 D525A
+C634 env 0 220n  ; C634 220nF, the envelope
+Rt644a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+Rt644b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail (mid-track)
+R663 env n 1meg  ; R663 1M
+C635 nz n 3.3n  ; C635 "0,0033" (3.3 nF; 3,3nF on the board), from the noise line
+D612 n b D  ; D612 D525A
+R645 b 0 470k  ; R645 470K
+Q610 c b 0 NPN bf=600  ; Tr610 BC173C, the VCA; beta 600 picked from the C grade (420-800)
+R666 vcc c 33k  ; R666 33K, across the tank
+L603 vcc cl 56e-3 warp=C636  ; L603 56mH, prewarped against C636
+RL603 cl c 60  ; reading: L603's series resistance, not drawn; 10-200 ohms, 60 picked for a 56 mH coil
+C636 vcc c 2.2n  ; C636 2,2nF
+C637 c out 1n  ; C637 1nF, to the mixing resistor
+RMIX out 0 68k  ; R661 68K, mixing resistor (output.cir has the same)

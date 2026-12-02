@@ -12,6 +12,7 @@ bool Noise::prepare(std::string* err, uint64_t seed)
     gen.seed(seed);
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "noise: DC operating point did not converge"; return false; }
+    rest = c.v(out);
     return true;
 }
 

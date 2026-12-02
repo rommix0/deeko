@@ -50,13 +50,16 @@ public:
     void setLevel(double amps) { level = amps; } // RMS of the junction's noise current (a tuning value)
     void step();                               // one sample
     double volts() const { return c.v(out); }  // Rt663's wiper: the noise line to the voices
+    // The noise line less its DC point (prepare's): what VoiceBlock::setNoise takes, as the voices' coupling caps block
+    // the DC and their DC points are solved with VNOISE at 0.
+    double ac() const { return c.v(out) - rest; }
     const Circuit& circuit() const { return c; }
 
 private:
     Circuit c;
     GaussNoise gen;
     int src = -1, out = -1;
-    double level = 0;
+    double level = 0, rest = 0;
 };
 
 } // namespace deeko

@@ -1,0 +1,32 @@
+* CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* Topology (the same in all three metals): the select switch's line through C618 into d (R634 to ground), D604 into the
+* base fb of the emitter follower Tr604 (R635 to ground); its emitter fe (R636 to ground) charges the envelope C619
+* through D605, and the trimmer R637 discharges it (the decay). The envelope reaches the VCA Tr605's base b through
+* R368 and D606 (R635b to ground); the noise line comes in through C620 at n, between R368 and D606, not at the base
+* (spec: "base"). Tr605's emitter is grounded; its collector load is the tank L601 || C621 to +12 V. C622 takes the
+* tank to the mixing resistor R640. No resistor across this tank (CYMBAL 1 and 2 have one).
+* Board (page 11): C621 printed 2,2nF (the drawing 3,3nF: kept); R368 printed R668 680K.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+VNOISE nz 0 0             ; the noise line (Rt663's wiper), its rest level taken off (VoiceBlock::setNoise)
+C618 tin d 47n  ; C618 47nF, coupling cap from the trigger line (SW913)
+R634 d 0 47k  ; R634 47K, d to ground
+D604 d fb D  ; D604 D525A (1N4148 on the board)
+R635 fb 0 47k  ; R635 47K, the follower's base to ground
+Q604 vcc fb fe NPN bf=600  ; Tr604 BC173C, emitter follower; beta 600 picked from the C grade (420-800)
+R636 fe 0 10k  ; R636 10K, the follower's emitter load
+D605 fe env D  ; D605 D525A
+C619 env 0 100n  ; C619 100nF, the envelope
+R637a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+R637b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail (mid-track)
+R368 env n 680k  ; reading: R368 680K on the drawing (out of the 600 series), R668 680K on the board
+C620 nz n 3.3n  ; C620 3,3nF, from the noise line
+D606 n b D  ; D606 D525A
+R635b b 0 470k  ; reading: the drawing numbers it R635 too (R635 is also the 47K); the board prints both as R635
+Q605 c b 0 NPN bf=600  ; Tr605 BC173C, the VCA; beta 600 picked from the C grade (420-800)
+L601 vcc cl 25e-3 warp=C621  ; L601 25mH, prewarped against C621
+RL601 cl c 30  ; reading: L601's series resistance, not drawn; 10-200 ohms, 30 picked for a 25 mH coil
+C621 vcc c 3.3n  ; C621 3,3nF (the board prints 2,2nF)
+C622 c out 1n  ; C622 1n, to the mixing resistor
+RMIX out 0 47k  ; R640 47K, mixing resistor (output.cir has the same)
