@@ -239,7 +239,17 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
 
     for (auto& q : bjt) { const auto& md = q.s > 0 ? npn : pnp; q.is = md.is; q.bf = q.bfOv > 0 ? q.bfOv : md.bf; q.br = md.br; }
     for (auto& d : dio) { d.is = dm.is; d.n = dm.n; }
-    // Prewarp from the drawn values, before overrides: the trapezoidal rule rings an LC at (fs/pi) atan(pi f0 / fs).
+    for (const auto& o : ov) {
+        bool found = false;
+        for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
+        for (auto& c : cap) if (c.name == o.name) { c.c = o.value; found = true; }
+        for (auto& l : ind) if (l.name == o.name) { l.l = o.value; found = true; }
+        for (auto& q : bjt) if (q.name == o.name) { q.bf = o.value; found = true; }
+        for (auto& d : dio) if (d.name == o.name) { d.is = o.value; found = true; }
+        for (auto& g : inv) if (g.name == o.name) { g.vth = o.value; found = true; }
+        if (!found) { if (err) *err = "override " + o.name + ": no such part"; return false; }
+    }
+    // Prewarp from the values in use (after overrides), so a tuned tank still rings at 1/(2 pi sqrt(LC)): the trapezoidal rule rings an LC at (fs/pi) atan(pi f0 / fs).
     {
         size_t w = 0;
         for (auto& l : ind) {
@@ -252,16 +262,6 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
             l.k = (f0 / fw) * (f0 / fw);
             ++w;
         }
-    }
-    for (const auto& o : ov) {
-        bool found = false;
-        for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
-        for (auto& c : cap) if (c.name == o.name) { c.c = o.value; found = true; }
-        for (auto& l : ind) if (l.name == o.name) { l.l = o.value; found = true; }
-        for (auto& q : bjt) if (q.name == o.name) { q.bf = o.value; found = true; }
-        for (auto& d : dio) if (d.name == o.name) { d.is = o.value; found = true; }
-        for (auto& g : inv) if (g.name == o.name) { g.vth = o.value; found = true; }
-        if (!found) { if (err) *err = "override " + o.name + ": no such part"; return false; }
     }
     for (auto& d : dio) d.vc = d.n * kVt * std::log(d.n * kVt / (1.41421356 * d.is));   // pnjlim's critical voltages
     for (auto& q : bjt) q.vc = kVt * std::log(kVt / (1.41421356 * q.is));

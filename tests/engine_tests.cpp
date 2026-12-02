@@ -337,9 +337,10 @@ TEST(test_circuit_prewarp_keeps_override)
 {
     const double want = 1 / (2 * kPi * std::sqrt(25e-3 * 3.3e-9)) / std::sqrt(1.1);
     const double f = tankRing("L1 a 0 25e-3 warp=C1", { { "L1", 27.5e-3 } });
-    // The factor is fixed at the drawn f0, so at a lower f0 the rule pulls less and it rings 0.94% high: (fs/pi) atan(pi f0' / sqrt(1.1) / fs).
-    CHECK_NEAR(f, want, 0.015 * want, "overridden coil rings near its own frequency");
-    CHECK(f > want, "and slightly above it, as the fixed factor predicts");
+    CHECK_NEAR(f, want, 0.005 * want, "overridden coil rings at its own frequency");
+    const double wantC = 1 / (2 * kPi * std::sqrt(25e-3 * 3.63e-9));
+    const double fc = tankRing("L1 a 0 25e-3 warp=C1", { { "C1", 3.63e-9 } });
+    CHECK_NEAR(fc, wantC, 0.005 * wantC, "overridden capacitor: rings at its own frequency");
     Circuit c;
     CHECK(c.load("L1 a 0 25e-3 warp=C1\nC1 a 0 3.3n\n", kSimRate, { { "L1", 27.5e-3 } }), "load");
     CHECK_NEAR(c.value("L1"), 27.5e-3, 1e-12, "value() stays unwarped");

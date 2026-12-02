@@ -194,8 +194,10 @@ comment.
   14.3 kHz at 13.4 kHz (-6%), the 6.8 kHz tanks 1.6% flat. That's a numerical error, not the
   circuit, so each coil is **prewarped**: its L is scaled by (f0/f0')², with
   f0' = (fs/π)·tan(π·f0/fs) and f0 its tank's drawn resonance, so the simulated tank rings at
-  the drawn frequency (CHARLESTON's L × 0.79). The factor is applied by the loader from the
-  netlist's drawn values, is not a tuning move, and doesn't count against the coil's tolerance.
+  the drawn frequency (CHARLESTON's L × 0.79). The loader computes the factor from the L and C
+  values in use, after any tuning override, so a tuned tank still rings at its analog
+  frequency; it is not a tuning move and doesn't count against the coil's tolerance (revised
+  during Task 1: a factor fixed at the drawn values left a tuned tank 1% off).
   (Designer's call after the builder check. Rejected: running the metals at 192 kHz, which
   doubles their CPU for the same result.)
 - **Output:** each voice's netlist ends at its own side of its mixing resistor, with that

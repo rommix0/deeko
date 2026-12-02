@@ -27,7 +27,7 @@ struct PartOverride { std::string name; double value; };
 //   C<name> a b value            capacitor (trapezoidal)
 //   L<name> a b value [warp=<Cname>]   inductor (trapezoidal; a short at DC). warp= names the capacitor it rings with:
 //                                the simulated inductance is scaled by (f0 / f0')^2 so the LC rings at its drawn f0 despite the
-//                                trapezoidal rule (f0' = fs/pi * tan(pi f0 / fs)); drawn values, before overrides; value() is unscaled
+//                                trapezoidal rule (f0' = fs/pi * tan(pi f0 / fs)); values after overrides; value() is unscaled
 //   D<name> anode cathode [D]    diode (Shockley)
 //   Q<name> c b e NPN|PNP [bf=<beta>]   transistor (Ebers-Moll); bf overrides the model's for this one
 //   V<name> plus minus volts     DC source; setSource() changes it
