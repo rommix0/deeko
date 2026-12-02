@@ -10,7 +10,9 @@
 // voices that use one.
 // Writes a 44.1 kHz mono 32-bit float WAV (through the engine's Resampler, latency removed): the voice's
 // out + (RMIX / RMIX2) * out2, each with its rest level taken off (out2 reaches the mix through 100 k, out through its
-// own RMIX, so the weight follows the netlist), normalised to -1 dBFS peak unless --raw (then volts).
+// own RMIX, so the weight follows the netlist), normalised to -1 dBFS peak unless --raw (then volts). The output is
+// silent up to the trigger edge (each level is taken off at the last sample before it), so a voice that free-runs
+// before its trigger won't show it there.
 // Prints `peak_volts capHits`. Exit 1 on bad arguments, an unknown voice, a voice with no netlist, a failed load or
 // a failed write.
 // Windows: build/Release/voicesim.exe; Linux: build/voicesim (or ~/deekobox-build/voicesim in the WSL build).

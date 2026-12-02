@@ -26,7 +26,7 @@ C603 a k 47n  ; C603 47n, C arm, collector side
 C602 b k 47n  ; C602 47n, C arm, base side
 R608 a m 56k  ; R608 56K, R arm, collector side
 R607 b m 56k  ; R607 56K, R arm, base side
-C605 m 0 100n  ; C605 100n, R arm middle to ground
+C605 m 0 100n  ; reading: C605 100nF here and C606 at the output: labels between the caps; the board (page 11) prints C605 100nF, C606 33nF
 R609 a out 22k  ; R609 22K, output series
-C606 out 0 33n  ; C606 33n, output shunt
+C606 out 0 33n  ; reading: C606 33nF, output shunt (upper label, right-hand cap; twin-T balance puts 100n at m)
 RMIX out 0 33k  ; R611 33K, mixing resistor (output.cir has the same)

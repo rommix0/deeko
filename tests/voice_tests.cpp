@@ -284,7 +284,11 @@ std::vector<double> ringAlone(Voice v, double secs, long long& caps)
 {
     VoiceBlock b;
     std::string err;
-    CHECK(b.prepare(circuitText(kNetlist[v]), {}, &err), err);
+    if (!b.prepare(circuitText(kNetlist[v]), {}, &err)) {
+        CHECK(false, std::string(kNetlist[v]) + ": " + err);
+        caps = -1;
+        return {};
+    }
     const int on = samples(0.01), off = on + (int)std::lround(kGateMs * 1e-3 * kSimRate), n = samples(secs);
     std::vector<double> y((size_t)n);
     double rest = 0;
@@ -304,6 +308,7 @@ std::vector<double> ringAlone(Voice v, double secs, long long& caps)
 // periods; NaN if fewer.
 double ringHz(std::vector<double> y, double hpHz, int from, int periods)
 {
+    if (y.empty()) return NAN;
     const double w = 2 * kPi * hpHz / kSimRate, cw = std::cos(w), al = std::sin(w) / std::sqrt(2.0), a0 = 1 + al;
     const double b0 = (1 + cw) / 2 / a0, b1 = -(1 + cw) / a0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;
     double x1 = y[0], x2 = y[0], y1 = 0, y2 = 0;   // started at rest on the first sample
@@ -381,8 +386,7 @@ TEST(test_ringers_dc_op)
 }
 
 // Each ringer through the machine: its switch pressed, its row's step 1 set, SPEED 0.904572. Its trigger fires and
-// the output strikes within 2 ms of the audio that trigger starts. A voice already moving before it is flagged
-// FREE-RUNNING (the CLAVE at mid-track), not failed: that is the trimmer's setting, for tuning.
+// the output strikes, from quiet, within 2 ms of the audio that trigger starts.
 TEST(test_ringers_fire)
 {
     for (const Ringer& g : kRingers) {
@@ -398,9 +402,9 @@ TEST(test_ringers_fire)
         double before = 0, hit = 0;
         for (long long i = a - 2400; i < a; ++i) before = std::max(before, std::fabs(voice(i)));
         for (long long i = a; i < a + 96; ++i) hit = std::max(hit, std::fabs(voice(i)));   // 2 ms
-        std::printf("     %-9s fired at %.2f ms; its output peaks at %.3g in the 50 ms before, %.3g in the 2 ms after%s\n",
-                    name.c_str(), at * 1e3 / 48000, before, hit, hit > 10 * before ? "" : "  FREE-RUNNING before it");
-        CHECK(hit > 1e-3, name + " strikes within 2 ms");
+        std::printf("     %-9s fired at %.2f ms; its output peaks at %.3g in the 50 ms before, %.3g in the 2 ms after\n",
+                    name.c_str(), at * 1e3 / 48000, before, hit);
+        CHECK(hit > 1e-3 && hit > 10 * before, name + " strikes within 2 ms, from quiet");
         CHECK(r.caps == 0, name + ": no cap hits");
     }
     // Both switches of pairs 1 and 2 (BASS DRUM / BLOCK 1, TIMBAL 1 / BLOCK 2): both fire on the same sample, and

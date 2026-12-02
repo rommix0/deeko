@@ -1,5 +1,6 @@
 * BLOCK 2 (page 2), Tr616. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
-* Differs: the C arm is unequal (C648 3,3n base side, C649 4,7n collector side); R693 220K and R697 4K7 in the trigger leg.
+* Differs: the C arm is unequal (C648 3,3n base side, C649 4,7n collector side); R693 220K in the trigger leg; R697b
+* 4K7 in the C arm's k-to-j leg.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
 * couples through C650 into node a; from a, the R arm (R695, R694, with C651 from their middle m to ground) and the
 * C arm (C649, C648, its middle k to ground through R697b and R691) both reach the base. R696 (collector to base)
