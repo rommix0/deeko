@@ -21,6 +21,35 @@ R3 c out 10k
 RMIX out 0 47k
 )cir";
 
+// DC-coupled from tin, pulled up through RB while released: its level selected with the line low is far from the
+// DC point prepare solves (released).
+constexpr const char* kDcVoice = R"cir(
+VCC vcc 0 12
+VTRIG trig 0 0
+RTRIG trig tin 1k
+RB vcc tin 100k
+R3 tin out 10k
+RMIX out 0 47k
+C2 out 0 100n
+)cir";
+
+// kTestVoice with a stand-in for the roll's pot: RDW901's wiper biases out.
+constexpr const char* kPotVoice = R"cir(
+VCC vcc 0 12
+VTRIG trig 0 0
+RTRIG trig tin 1k
+C1 tin x 47n
+R1 x 0 10k
+Q1 c x 0 NPN
+R2 vcc c 33k
+R3 c out 10k
+RMIX out 0 47k
+RDW901a vcc w 235k
+RDW901b w 0 235k
+R4 w out 100k
+C2 out 0 100n
+)cir";
+
 int samples(double secs) { return (int)(secs * kSimRate); }
 
 // Largest |out - rest| over n samples with the given trigger input.
@@ -120,7 +149,11 @@ TEST(test_voice_no_alloc)
 {
     VoiceBlock b;
     CHECK(b.prepare(kTestVoice), "prepare");
+    run(b, 0.05, true, samples(0.1), 0);
+    CHECK(b.asleep(), "asleep first");
     const long long before = g_news;
+    for (int i = 0; i < 1000; ++i) { b.setTrigger(0.05, true); b.setNoise(1e-3); b.step(); }
+    CHECK(b.asleep(), "still asleep");
     for (int i = 0; i < samples(0.2); ++i) {
         b.setTrigger(i % 2000 < 1000 ? 12 : 0.05, i % 5000 < 4000);
         b.setNoise(1e-3 * (i % 7));
@@ -167,4 +200,66 @@ TEST(test_voice_reprepare_wakes)
     CHECK(b.prepare(kTestVoice), "prepare again");
     CHECK(!b.asleep(), "awake");
     CHECK_NEAR(b.out(), rest, 1e-12, "at its rest point");
+}
+
+TEST(test_voice_released_ignores_partner)
+{
+    VoiceBlock b;
+    CHECK(b.prepare(kTestVoice), "prepare");
+    run(b, 0.05, false, samples(0.1), 0);
+    CHECK(b.asleep(), "asleep, released");
+    bool woke = false;
+    for (int k = 0; k < 6; ++k) {
+        for (int i = 0; i < samples(0.02); ++i) {
+            b.setTrigger(k % 2 ? 0.05 : 12, false);
+            b.step();
+            woke |= !b.asleep();
+        }
+    }
+    CHECK(!woke, "the partner's edges don't wake a released voice");
+    b.setTrigger(0.05, true);
+    CHECK(!b.asleep(), "selecting it does");
+}
+
+TEST(test_voice_sleeps_off_its_prepare_point)
+{
+    VoiceBlock b;
+    std::string err;
+    CHECK(b.prepare(kDcVoice, {}, &err), err);
+    const double dcPoint = b.out();
+    int sleptAt = -1;
+    for (int i = 0; i < samples(0.5) && sleptAt < 0; ++i) {
+        b.setTrigger(0.05, true);
+        b.step();
+        if (b.asleep()) sleptAt = i;
+    }
+    const double settled = 0.05 * 47.0 / 57.0;
+    std::printf("     voice: prepare point %.3f V, settled %.4f V, asleep after %.1f ms\n", dcPoint, b.out(),
+                sleptAt * 1e3 / kSimRate);
+    CHECK(sleptAt >= 0, "sleeps away from its prepare-time DC point");
+    CHECK_NEAR(b.out(), settled, 1e-3, "holds the settled level");
+    CHECK(std::fabs(dcPoint - settled) > 1, "the two levels differ");
+}
+
+TEST(test_voice_speed_wakes)
+{
+    VoiceBlock b;
+    std::string err;
+    CHECK(b.prepare(kPotVoice, {}, &err), err);
+    run(b, 0.05, true, samples(0.2), 0);
+    CHECK(b.asleep(), "asleep");
+    const double before = b.out();
+    b.setSpeed(0.9);
+    CHECK(!b.asleep(), "a new speed wakes it");
+    int sleptAt = -1;
+    for (int i = 0; i < samples(0.5) && sleptAt < 0; ++i) {
+        b.setTrigger(0.05, true);
+        b.step();
+        if (b.asleep()) sleptAt = i;
+    }
+    std::printf("     voice: speed 0.1 -> 0.9 moves out %.3f -> %.3f V\n", before, b.out());
+    CHECK(sleptAt >= 0, "settles and sleeps again");
+    CHECK(std::fabs(b.out() - before) > 0.1, "at the new bias");
+    b.setSpeed(0.9);
+    CHECK(b.asleep(), "the same value doesn't wake it");
 }

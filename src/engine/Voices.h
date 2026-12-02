@@ -29,30 +29,34 @@ constexpr const char* kNetlist[kVoices] = { "bassdrum", "block1", "timbale1", "b
 
 class VoiceBlock {
 public:
-    // Loads a voice netlist at kSimRate with the switch released and solves its DC point (the rest values). Again:
-    // awake at rest. Allocates. false, and not loaded, if it doesn't load, lacks VTRIG, RTRIG or out, or the DC
+    // Loads a voice netlist at kSimRate with the switch released and solves its DC point. Again: awake at that
+    // point. Allocates. false, and not loaded, if it doesn't load, lacks VTRIG, RTRIG or out, or the DC
     // point doesn't converge.
     bool prepare(std::string_view netlist, const std::vector<PartOverride>& ov = {}, std::string* err = nullptr);
     // RTRIG: 1 k (R505) while selected and lineVolts > 6 V, kLowOhms while selected and low, 1e9 while released.
-    // A new resistance, or the line moving more than 0.1 V, wakes the block.
+    // A new resistance (select, or the line crossing 6 V) wakes the block, and so does the line moving more than
+    // 0.1 V while selected; a released voice ignores its partner's edges.
     void setTrigger(double lineVolts, bool selected);
     void setNoise(double volts);               // ignored without VNOISE
-    void setSpeed(double trackFraction);       // RDW901a/b (Clock::speedHalf()); ignored without them; kept across prepare
-    // One sample. Asleep (after 50 ms within 1e-4 V of rest on out and out2, the trigger input unchanged), it
-    // doesn't solve and the outputs read their rest values.
+    // RDW901a/b (Clock::speedHalf()); a new value wakes the block. Ignored without them; kept across prepare.
+    void setSpeed(double trackFraction);
+    // One sample. Once out and out2 have each stayed inside a 1e-4 V band (max - min) for 50 ms, whatever their
+    // level, the block sleeps: it doesn't solve, and the outputs hold the last solved values.
     void step();
-    double out() const { return sleeping ? rest1 : c.v(o1); }   // volts at out; 0 if not loaded
-    double out2() const { return sleeping ? rest2 : c.v(o2); }  // volts at out2; 0 if absent or not loaded
+    double out() const { return ok ? c.v(o1) : 0.0; }   // volts at out; 0 if not loaded
+    double out2() const { return ok ? c.v(o2) : 0.0; }  // volts at out2; 0 if absent or not loaded
     bool asleep() const { return sleeping; }   // true while not loaded
     bool loaded() const { return ok; }
     bool usesNoise() const { return ok && nz >= 0; }
     const Circuit& circuit() const { return c; }
 
 private:
+    void wake() { quiet = 0; sleeping = false; }
+
     Circuit c;
     int trig = -1, rtrig = -1, nz = -1, o1 = -1, o2 = -1;
     Pot roll { -1, -1, 470e3 };
-    double ohms = 1e9, lineRef = 0, rest1 = 0, rest2 = 0, speed = taperA(0.5);
+    double ohms = 1e9, lineRef = 0, lo1 = 0, hi1 = 0, lo2 = 0, hi2 = 0, speed = taperA(0.5);
     int quiet = 0;
     bool ok = false, sleeping = true;
 };

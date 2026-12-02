@@ -1,5 +1,6 @@
 #include "Voices.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "Circuits.h"
@@ -13,7 +14,6 @@ bool VoiceBlock::prepare(std::string_view netlist, const std::vector<PartOverrid
 {
     ok = false;
     sleeping = true;
-    rest1 = rest2 = 0;
     if (!c.load(netlist, kSimRate, ov, err)) return false;
     trig = c.source("VTRIG");
     rtrig = c.resistor("RTRIG");
@@ -29,11 +29,8 @@ bool VoiceBlock::prepare(std::string_view netlist, const std::vector<PartOverrid
     c.setSource(trig, 0);
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "DC operating point did not converge"; return false; }
-    rest1 = c.v(o1);
-    rest2 = c.v(o2);
-    quiet = 0;
     ok = true;
-    sleeping = false;
+    wake();
     return true;
 }
 
@@ -41,12 +38,14 @@ void VoiceBlock::setTrigger(double lineVolts, bool selected)
 {
     if (!ok) return;
     const double r = !selected ? kOpen : lineVolts > kHalfSupply ? kHigh : kLowOhms;
-    if (r != ohms || std::fabs(lineVolts - lineRef) > kLineMove) {
-        if (r != ohms) c.setResistance(rtrig, r);
+    if (r != ohms) {
+        c.setResistance(rtrig, r);
         ohms = r;
         lineRef = lineVolts;
-        quiet = 0;
-        sleeping = false;
+        wake();
+    } else if (selected && std::fabs(lineVolts - lineRef) > kLineMove) {
+        lineRef = lineVolts;
+        wake();
     }
     c.setSource(trig, lineVolts);
 }
@@ -60,18 +59,22 @@ void VoiceBlock::setSpeed(double trackFraction)
 {
     if (trackFraction == speed) return;
     speed = trackFraction;
-    if (ok && roll.top >= 0 && roll.bottom >= 0) setPot(c, roll, speed);
+    if (ok && roll.top >= 0 && roll.bottom >= 0) { setPot(c, roll, speed); wake(); }
 }
 
 void VoiceBlock::step()
 {
     if (sleeping) return;
     c.step();
-    if (std::fabs(c.v(o1) - rest1) < kQuiet && std::fabs(c.v(o2) - rest2) < kQuiet) {
-        if (++quiet >= kSleepSamples) sleeping = true;
-    } else {
+    const double a = c.v(o1), b = c.v(o2);
+    lo1 = std::min(lo1, a); hi1 = std::max(hi1, a);
+    lo2 = std::min(lo2, b); hi2 = std::max(hi2, b);
+    if (quiet == 0 || hi1 - lo1 >= kQuiet || hi2 - lo2 >= kQuiet) { // a new band starts at this sample
+        lo1 = hi1 = a;
+        lo2 = hi2 = b;
         quiet = 0;
     }
+    if (++quiet >= kSleepSamples) sleeping = true;
 }
 
 bool Voices::prepare(std::string* err)
