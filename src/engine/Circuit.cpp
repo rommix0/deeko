@@ -144,6 +144,7 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
     std::istringstream in { std::string(netlist) };
     std::string raw;
     int lineNo = 0;
+    std::vector<int> warpLine;   // source line of each warp= coil, in ind order
     while (std::getline(in, raw)) {
         ++lineNo;
         if (const auto c = raw.find(';'); c != std::string::npos) raw.resize(c);
@@ -201,10 +202,11 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
         const char kind = (char)std::toupper((unsigned char)t[0][0]);
         switch (kind) {
         case 'R': case 'C': case 'L':
-            if (t.size() != 4 || !parseValue(t[3], val) || val <= 0) return fail(lineNo, "expected " + std::string(1, kind) + "<name> a b value");
+            if ((t.size() != 4 && !(kind == 'L' && t.size() == 5 && t[4].rfind("warp=", 0) == 0)) || !parseValue(t[3], val) || val <= 0)
+                return fail(lineNo, "expected " + std::string(1, kind) + "<name> a b value" + (kind == 'L' ? " [warp=<Cname>]" : ""));
             if (kind == 'R') res.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
             else if (kind == 'C') cap.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
-            else ind.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val });
+            else { ind.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val }); if (t.size() == 5) { ind.back().warp = t[4].substr(5); warpLine.push_back(lineNo); } }
             break;
         case 'I':
             if (t.size() != 4 || !parseValue(t[3], val)) return fail(lineNo, "expected I<name> a b amps");
@@ -237,6 +239,20 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
 
     for (auto& q : bjt) { const auto& md = q.s > 0 ? npn : pnp; q.is = md.is; q.bf = q.bfOv > 0 ? q.bfOv : md.bf; q.br = md.br; }
     for (auto& d : dio) { d.is = dm.is; d.n = dm.n; }
+    // Prewarp from the drawn values, before overrides: the trapezoidal rule rings an LC at (fs/pi) atan(pi f0 / fs).
+    {
+        size_t w = 0;
+        for (auto& l : ind) {
+            if (l.warp.empty()) continue;
+            const Cap* c = nullptr;
+            for (const auto& q : cap) if (q.name == l.warp) c = &q;
+            if (!c) return fail(warpLine[w], "warp: no capacitor " + l.warp);
+            const double f0 = 1 / (2 * 3.14159265358979323846 * std::sqrt(l.l * c->c));
+            const double fw = sr / 3.14159265358979323846 * std::tan(3.14159265358979323846 * f0 / sr);
+            l.k = (f0 / fw) * (f0 / fw);
+            ++w;
+        }
+    }
     for (const auto& o : ov) {
         bool found = false;
         for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
@@ -261,7 +277,7 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
     for (auto& p : amp) p.row = m++;
     for (auto& l : ind) l.row = m++;
     for (auto& c : cap) c.geq = 2 * c.c / h;
-    for (auto& l : ind) l.req = 2 * l.l / h;
+    for (auto& l : ind) l.req = 2 * l.l * l.k / h;
 
     // Constant part: resistors, gmin, source and inductor incidence, op-amp gain stages.
     g0.assign((size_t)m * m, 0.0);
@@ -693,7 +709,7 @@ void Circuit::setH(double hh, bool backward)
 {
     be = backward;
     for (auto& c : cap) c.geq = (be ? 1 : 2) * c.c / hh;
-    for (auto& l : ind) l.req = (be ? 1 : 2) * l.l / hh;
+    for (auto& l : ind) l.req = (be ? 1 : 2) * l.l * l.k / hh;
     if (sparseOk && (hh != stampH || backward != stampBe)) {
         stampH = hh;
         stampBe = backward;

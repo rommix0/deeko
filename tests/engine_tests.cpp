@@ -296,6 +296,64 @@ TEST(test_circuit_lc_ring)
     }
 }
 
+// Ring frequency of a 25 mH / 3.3 nF tank kicked by a 1 us current pulse, from zero crossings over 20 periods.
+static double tankRing(const char* l1Line, const std::vector<PartOverride>& ov = {})
+{
+    Circuit c;
+    const std::string net = std::string("I1 0 a 0\n") + l1Line + "\nC1 a 0 3.3n\nR1 a 0 1meg\n";
+    if (!c.load(net, kSimRate, ov)) return -1;
+    c.reset();
+    const int src = c.source("I1"), out = c.node("a");
+    std::vector<double> zc;
+    double prev = 0;
+    for (int i = 0; i < (int)(0.01 * kSimRate) && zc.size() < 41; ++i) {
+        c.setSource(src, i == 0 ? 1e-3 : 0.0);
+        c.step();
+        const double y = c.v(out);
+        if (i > 1 && (prev < 0) != (y < 0)) zc.push_back(i - 1 + prev / (prev - y));
+        prev = y;
+    }
+    if (zc.size() < 41) return -2;
+    return 20.0 / ((zc.back() - zc.front()) / kSimRate);
+}
+
+TEST(test_circuit_lc_prewarp)
+{
+    const double want = 1 / (2 * kPi * std::sqrt(25e-3 * 3.3e-9));
+    const double f = tankRing("L1 a 0 25e-3 warp=C1");
+    std::printf("     prewarped tank: %.1f Hz (drawn %.1f)\n", f, want);
+    CHECK_NEAR(f, want, 0.005 * want, "rings at the drawn frequency");
+}
+
+TEST(test_circuit_lc_unwarped_is_flat)
+{
+    const double want = (kSimRate / kPi) * std::atan(kPi * 17.52e3 / kSimRate);
+    const double f = tankRing("L1 a 0 25e-3");
+    std::printf("     unwarped tank: %.1f Hz (expected %.1f)\n", f, want);
+    CHECK_NEAR(f, want, 0.01 * want, "the trapezoidal rule pulls it flat");
+}
+
+TEST(test_circuit_prewarp_keeps_override)
+{
+    const double want = 1 / (2 * kPi * std::sqrt(25e-3 * 3.3e-9)) / std::sqrt(1.1);
+    const double f = tankRing("L1 a 0 25e-3 warp=C1", { { "L1", 27.5e-3 } });
+    // The factor is fixed at the drawn f0, so at a lower f0 the rule pulls less and it rings 0.94% high: (fs/pi) atan(pi f0' / sqrt(1.1) / fs).
+    CHECK_NEAR(f, want, 0.015 * want, "overridden coil rings near its own frequency");
+    CHECK(f > want, "and slightly above it, as the fixed factor predicts");
+    Circuit c;
+    CHECK(c.load("L1 a 0 25e-3 warp=C1\nC1 a 0 3.3n\n", kSimRate, { { "L1", 27.5e-3 } }), "load");
+    CHECK_NEAR(c.value("L1"), 27.5e-3, 1e-12, "value() stays unwarped");
+}
+
+TEST(test_circuit_prewarp_bad_cap)
+{
+    Circuit c;
+    std::string err;
+    CHECK(!c.load("L1 a 0 25e-3 warp=C9\nC1 a 0 3.3n\n", kSimRate, {}, &err), "missing cap rejected");
+    CHECK(err.find("warp") != std::string::npos, "error names warp: " + err);
+    CHECK(!c.load("L1 a 0 25e-3 warp=R1\nR1 a 0 3.3n\n", kSimRate, {}, &err), "non-cap rejected");
+}
+
 // DC: an inductor is a short.
 TEST(test_circuit_inductor_dc)
 {

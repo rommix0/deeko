@@ -25,7 +25,9 @@ struct PartOverride { std::string name; double value; };
 // f p n u k meg (a bare 'm' is rejected: on a schematic "2.2M" means mega, in SPICE it means milli).
 //   R<name> a b value            resistor
 //   C<name> a b value            capacitor (trapezoidal)
-//   L<name> a b value            inductor (trapezoidal; a short at DC)
+//   L<name> a b value [warp=<Cname>]   inductor (trapezoidal; a short at DC). warp= names the capacitor it rings with:
+//                                the simulated inductance is scaled by (f0 / f0')^2 so the LC rings at its drawn f0 despite the
+//                                trapezoidal rule (f0' = fs/pi * tan(pi f0 / fs)); drawn values, before overrides; value() is unscaled
 //   D<name> anode cathode [D]    diode (Shockley)
 //   Q<name> c b e NPN|PNP [bf=<beta>]   transistor (Ebers-Moll); bf overrides the model's for this one
 //   V<name> plus minus volts     DC source; setSource() changes it
@@ -89,7 +91,7 @@ private:
     // An I source (amps) has no equation row (row -1).
     struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false; };
     // An inductor's equation row: v(a) - v(b) - req i = rhs; req = 2L/h (trapezoidal) or L/h (backward Euler), 0 at DC.
-    struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; };
+    struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; std::string warp; double k = 1; };   // k: prewarp factor on l
     struct Inv { std::string name; int in, src; double vdd, vth, vinPrev = 0; bool high = true; };
     struct Amp { std::string name; int inp, inn, out, p, row; double vpLin = 0; };
 
