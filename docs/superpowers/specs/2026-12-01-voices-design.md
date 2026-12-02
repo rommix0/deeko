@@ -301,6 +301,25 @@ they'd rather land a group at a time, each group is a complete, tested state.
   times real time. No budget is asserted in this piece.
 - **Done:** the user accepts every voice by ear, and the pattern round.
 
+## Listening rounds
+
+### Round 1, 2026-12-02: the six ringers, untuned
+
+Drawn values, trimmers at mid-track (the CLAVE's R627 at 0.11, where it stops free-running).
+The user: "they sound okay. the decay is what's off for most of them. the Clave is really off
+in pitch and decay."
+
+- Most decay too fast against the recordings (bass drum 45/62 ms to -20 dB, timbale 1 58/91,
+  timbale 2 26/43, block 1 10/19). Cause to look at first: the emitter trimmers, which set
+  each ringer's loop gain and so its decay; then tolerances.
+- The CLAVE rings at 1.29 kHz against the recording's 2.3 kHz, and longer (41/12 ms). The
+  netlist matches the schematic and the board; no trimmer or tolerance reaches 2.3 kHz. The
+  user hears it as the clave, off, so it gets a by-ear departure: the smallest single-value
+  change that a redraw slip could explain, written down with the drawn value.
+- Found while building: the six ringers are twin-T oscillators (a C arm and an R arm, both
+  from collector to base), not bridged-T as written above; output taken after the collector's
+  coupling cap.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
