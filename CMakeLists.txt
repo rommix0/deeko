@@ -21,3 +21,8 @@ target_include_directories(deeko_engine PUBLIC src/engine)
 add_executable(engine_tests tests/engine_tests.cpp tests/sequencer_tests.cpp)
 target_link_libraries(engine_tests PRIVATE deeko_engine)
 set_target_properties(engine_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# render: plays a pattern file through the Machine, writes trigger clicks and prints the trigger times.
+add_executable(render tools/render.cpp)
+target_link_libraries(render PRIVATE deeko_engine)
+set_target_properties(render PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

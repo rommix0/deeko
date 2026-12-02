@@ -1146,8 +1146,11 @@ TEST(test_machine_reprepare_keeps_state)
 // The machine's exact output and triggers, pinned: the test pattern for 4 s at 48 kHz in 512-sample blocks, as an
 // FNV-1a hash of the output's float bytes, then each trigger's host sample (int64) and voice (int32). Captured on
 // the first green run (2026-12-01); any change to the circuits, the logic or their order shows up here.
-// The maths libraries round differently, so the value is pinned for MSVC x64 only.
+// The maths libraries may round differently, so the value is pinned per platform; GCC x64 (Linux) captured
+// 2026-12-01 and came out the same as MSVC x64.
 #if defined(_MSC_VER) && defined(_M_X64)
+constexpr uint64_t kGoldenMachine = 0x848648df2e641bdcull;
+#elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
 constexpr uint64_t kGoldenMachine = 0x848648df2e641bdcull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
