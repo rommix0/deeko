@@ -364,6 +364,21 @@ and decay being way too short."
   CLAVE's.
 - The user didn't mention CYMBAL 1's or the hi-hat's length.
 
+### Round 4, 2026-12-02: the metals, tuned; the ringers re-rendered
+
+After the solver's step fix, the junction capacitances, the noise level (Rt663 0.04) and
+CYMBAL 2's departure (C670 taken as 0,47). Above 16 kHz: 1.4 / 2.8 / 0.5 % (hi-hat /
+CYMBAL 1 / CYMBAL 2, from 93 / 19 / 6 %); centroid below 16 kHz 12.3k / 10.9k / 7.5k
+against 7.3k / 7.4k / 7.0k. The user: "charleston and cymbal1 have too much high end.
+cymbal2 sounds too quiet. everything else sounds good."
+
+- The six ringers, re-rendered on the fixed solver: still accepted.
+- The hi-hat and CYMBAL 1: too bright, below 16 kHz too. No in-tolerance move reaches the
+  recordings, so they get by-ear departures.
+- CYMBAL 2: too quiet. The A/B files are peak-matched, so the cause is in the sound's shape
+  or spectrum (loudness against its own peak), not its gain; its strike over body already
+  matches (+21.9 / +21.8 dB), so the cause is still to be found.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
