@@ -12,6 +12,7 @@
 #include "harness.h"
 #include "Circuit.h"
 #include "Circuits.h"
+#include "Pots.h"
 #include "Resampler.h"
 using namespace deeko;
 
@@ -322,6 +323,37 @@ TEST(test_circuit_set_resistance)
     CHECK(g_news == before, "no allocation in setResistance or step");
     CHECK_NEAR(c.v(c.node("b")), 10 * 1e-3 / (1e-3 + 1 / 3e3 + kGminTest), 1e-9, "divider at 7.5 V after R2 = 3k");
     CHECK(c.checkAssembly(), "sparse assembly equals the full one");
+}
+
+// ---------------------------------------------------------------- Pots
+
+TEST(test_pot_tapers)
+{
+    CHECK(taperA(0) == 0, "taperA(0)");
+    CHECK(taperA(1) == 1, "taperA(1)");
+    CHECK_NEAR(taperA(0.5), 0.1, 1e-12, "taperA(0.5) = 10%");
+    bool mono = true;
+    for (int i = 0; i < 100; ++i) mono = mono && taperA((i + 1) / 100.0) > taperA(i / 100.0);
+    CHECK(mono, "taperA monotonic");
+    CHECK(taperLin(0.25) == 0.25, "taperLin(0.25)");
+    CHECK(taperA(-1) == 0 && taperLin(-1) == 0, "clamp low");
+    CHECK(taperA(2) == 1 && taperLin(2) == 1, "clamp high");
+}
+
+TEST(test_set_pot)
+{
+    Circuit c;
+    CHECK(c.load("V1 a 0 10\nRt a w 1\nRb w 0 1\n"), "load");
+    c.reset();
+    const Pot pot { c.resistor("Rt"), c.resistor("Rb"), 10000 };
+    setPot(c, pot, 0.3);
+    c.step();
+    CHECK_NEAR(c.v(c.node("w")), 3.0, 1e-6, "wiper at 30%");
+    for (double f : { 0.0, 1.0 }) {
+        setPot(c, pot, f);
+        c.step();
+        CHECK(std::isfinite(c.v(c.node("w"))), "finite at the ends");
+    }
 }
 
 // ---------------------------------------------------------------- Resampler
