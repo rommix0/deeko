@@ -1,12 +1,15 @@
 // Deeko Box engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
 // Usage: engine_tests [name-filter]
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <new>
 #include <string>
 #include <vector>
@@ -16,6 +19,7 @@
 #include "Circuits.h"
 #include "Clock.h"
 #include "Logic.h"
+#include "Machine.h"
 #include "Noise.h"
 #include "Output.h"
 #include "Pots.h"
@@ -915,6 +919,261 @@ TEST(test_output_dc_and_gain)
     }
     CHECK(falling, "falls as the volume goes 1 -> 0");
     CHECK(last < full * 1e-4, "volume 0 is more than 80 dB down");
+}
+
+// ---------------------------------------------------------------- Machine
+
+namespace {
+// The SPEED rotation (a float, as Controls holds it) whose steady CK period is within 0.5 ms of targetMs, by
+// bisection on the clock alone (the period falls as speed rises); periodMs: its measured period.
+float speedFor(double targetMs, double& periodMs)
+{
+    double lo = 0, hi = 1;
+    float mid = 0.5f;
+    for (int i = 0; i < 30; ++i) {
+        mid = (float)(0.5 * (lo + hi));
+        periodMs = clockPeriod(mid).mean;
+        if (std::fabs(periodMs - targetMs) <= 0.5) break;
+        (periodMs > targetMs ? lo : hi) = mid;
+    }
+    return mid;
+}
+
+struct FiredAt { long long at; Voice voice; bool operator==(const FiredAt&) const = default; }; // at: host sample
+struct Render { std::vector<FiredAt> fired; std::vector<float> out; };
+
+PanelEvent stepPress(long long at, int row, int step, bool down) { return { (int)at, PanelEvent::Step, row, step, down }; }
+
+// The test pattern at host rate sr: x16, row A steps 1, 5, 9, 13 and row E steps 3, 11 pressed at 10 ms, START at
+// 0.3 s (whole host samples at 44.1-192 kHz), BASS DRUM (pair 1 upper) and SNARE (pair 5 upper) selected.
+std::vector<PanelEvent> patternEvents(double sr)
+{
+    std::vector<PanelEvent> ev;
+    const long long press = std::llround(0.01 * sr);
+    for (auto [row, step] : { std::pair { 0, 0 }, { 0, 4 }, { 0, 8 }, { 0, 12 }, { 4, 2 }, { 4, 10 } }) {
+        ev.push_back(stepPress(press, row, step, true));
+        ev.push_back(stepPress(press, row, step, false));
+    }
+    ev.push_back({ (int)std::llround(0.3 * sr), PanelEvent::Start });
+    return ev;
+}
+
+Controls patternControls(float speed)
+{
+    Controls c;
+    c.speed = speed;
+    c.select[0][0] = c.select[4][0] = true;
+    for (float& l : c.rowLevel) l = 1;
+    return c;
+}
+
+// Renders the pattern in blocks of `block`, events and triggers at absolute host samples.
+Render renderPattern(double sr, int block, double seconds, float speed)
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(patternControls(speed));
+    std::string err;
+    CHECK(m->prepare(sr, &err), "prepare: " + err);
+    const std::vector<PanelEvent> ev = patternEvents(sr);
+    const long long n = std::llround(seconds * sr);
+    Render r;
+    r.out.resize((size_t)n);
+    std::vector<PanelEvent> local;
+    size_t e = 0;
+    for (long long pos = 0; pos < n; pos += block) {
+        const int len = (int)std::min<long long>(block, n - pos);
+        local.clear();
+        for (; e < ev.size() && ev[e].offset < pos + len; ++e) {
+            local.push_back(ev[e]);
+            local.back().offset -= (int)pos;
+        }
+        m->process(r.out.data() + pos, len, local.data(), (int)local.size());
+        int count = 0;
+        const Fired* f = m->lastTriggers(count);
+        for (int i = 0; i < count; ++i) r.fired.push_back({ pos + f[i].offset, f[i].voice });
+    }
+    return r;
+}
+
+struct Speed { float rot; double ms; };
+const Speed& speed164()
+{
+    static const Speed s = [] { Speed v {}; v.rot = speedFor(164, v.ms); return v; }();
+    return s;
+}
+}
+
+// Two bars at 164 ms a step (the sale pattern's grid): every trigger on its step x the clock period from the
+// first, within one host sample, with the right voice.
+TEST(test_machine_plays_a_pattern)
+{
+    const Speed s = speed164();
+    std::printf("     machine: SPEED %.6f gives %.4f ms a step\n", s.rot, s.ms);
+    const double sr = 48000, period = s.ms * 1e-3 * sr; // host samples a step
+    const Render r = renderPattern(sr, 512, 0.3 + 33 * s.ms * 1e-3, s.rot);
+    CHECK(!r.fired.empty(), "something fired");
+    if (r.fired.empty()) return;
+    std::vector<std::pair<int, Voice>> expected; // step, voice
+    for (int k = 0; k < 32; ++k) {
+        if (k % 4 == 0) expected.push_back({ k, BassDrum });
+        if (k % 8 == 2) expected.push_back({ k, Snare });
+    }
+    const double t0 = (double)r.fired[0].at;
+    std::vector<FiredAt> inBars;
+    for (const FiredAt& f : r.fired) if (f.at < t0 + 31.5 * period) inBars.push_back(f);
+    CHECK(inBars.size() == expected.size(), std::to_string(inBars.size()) + " triggers in two bars");
+    double worst = 0;
+    for (size_t i = 0; i < std::min(inBars.size(), expected.size()); ++i) {
+        const double err = inBars[i].at - (t0 + expected[i].first * period);
+        worst = std::max(worst, std::fabs(err));
+        CHECK(inBars[i].voice == expected[i].second, "voice of trigger " + std::to_string(i));
+        CHECK(std::fabs(err) <= 1.0, "trigger " + std::to_string(i) + " off by " + std::to_string(err) + " host samples");
+    }
+    std::printf("     machine: %d triggers in two bars, worst %.3f host samples off the step grid\n", (int)inBars.size(), worst);
+}
+
+TEST(test_machine_block_size_invariance)
+{
+    const Render ref = renderPattern(48000, 1, 1.5, 0.95f);
+    CHECK(ref.fired.size() >= 4, std::to_string(ref.fired.size()) + " triggers in 1.5 s");
+    for (int block : { 7, 64, 512, 4096 }) {
+        const Render r = renderPattern(48000, block, 1.5, 0.95f);
+        CHECK(r.fired == ref.fired, "block " + std::to_string(block) + ": the same triggers");
+        CHECK(r.out == ref.out, "block " + std::to_string(block) + ": the same output samples");
+    }
+}
+
+// The clock runs at the simulation rate whatever the host's, so each trigger lands in the same simulation sample;
+// the host sample that pulls it in is at most one host sample later.
+TEST(test_machine_same_timing_every_rate)
+{
+    const Render ref = renderPattern(96000, 512, 2.0, 0.95f);
+    CHECK(ref.fired.size() >= 6, std::to_string(ref.fired.size()) + " triggers in 2 s");
+    for (double sr : { 44100.0, 48000.0, 192000.0 }) {
+        const Render r = renderPattern(sr, 512, 2.0, 0.95f);
+        CHECK(r.fired.size() == ref.fired.size(), std::to_string(r.fired.size()) + " triggers at " + std::to_string(sr));
+        double worst = 0;
+        bool voices = true;
+        for (size_t i = 0; i < std::min(r.fired.size(), ref.fired.size()); ++i) {
+            worst = std::max(worst, std::fabs(r.fired[i].at / sr - ref.fired[i].at / 96000.0));
+            voices = voices && r.fired[i].voice == ref.fired[i].voice;
+        }
+        std::printf("     machine: %.0f Hz host, worst %.2f us from the 96 kHz render\n", sr, worst * 1e6);
+        CHECK(voices, "the same voices at " + std::to_string(sr));
+        CHECK(worst <= 1 / 96000.0 + 1 / sr + 1e-12, "timing at " + std::to_string(sr));
+    }
+}
+
+TEST(test_machine_no_alloc_in_process)
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(patternControls(0.95f));
+    CHECK(m->prepare(48000), "prepare");
+    std::vector<float> out(256);
+    std::array<PanelEvent, 6> ev { stepPress(0, 0, 0, true), stepPress(10, 0, 0, false), PanelEvent { 20, PanelEvent::Start },
+                                   stepPress(100, 4, 2, true), stepPress(120, 4, 2, false), PanelEvent { 200, PanelEvent::RowCancel, 1 } };
+    const long long before = g_news;
+    for (int i = 0; i < 100; ++i) {
+        m->setControls(patternControls(i % 2 ? 0.95f : 0.9f));
+        m->process(out.data(), (int)out.size(), ev.data(), (int)ev.size());
+    }
+    CHECK(g_news == before, "no allocation in setControls or process");
+}
+
+// HOLD puts every step line high, stopped too, so a row fires the moment one of its cells is set: the trigger's
+// host sample shows where the event was applied.
+TEST(test_machine_event_offsets_clamped)
+{
+    auto m = std::make_unique<Machine>();
+    Controls c = patternControls(0.5f);
+    c.hold = true;
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    const int n = 64;
+    std::vector<float> out(n);
+    m->process(out.data(), n, nullptr, 0);
+    const PanelEvent early[] = { stepPress(-5, 0, 3, true), stepPress(-5, 0, 3, false),
+                                 stepPress(0, 6, 0, false), stepPress(0, 0, 16, false), stepPress(0, -1, 0, false),
+                                 { 0, PanelEvent::RowCancel, 9 }, { 0, PanelEvent::RowCancel, -1 } };
+    m->process(out.data(), n, early, (int)std::size(early));
+    int count = 0;
+    const Fired* f = m->lastTriggers(count);
+    CHECK(count == 1 && f[0].offset == 0 && f[0].voice == BassDrum, "offset -5 applied at 0");
+    const PanelEvent late[] = { stepPress(n + 10, 4, 7, true), stepPress(n + 10, 4, 7, false) };
+    m->process(out.data(), n, late, 2);
+    f = m->lastTriggers(count);
+    CHECK(count == 1 && f[0].offset == n - 1 && f[0].voice == Snare, "offset n+10 applied at n-1");
+    CHECK(m->storedSteps(0) == 1u << 3 && m->storedSteps(4) == 1u << 7, "both cells set");
+    for (int r : { 1, 2, 3, 5 }) CHECK(m->storedSteps(r) == 0, "out-of-range events ignored, row " + std::to_string(r));
+    CHECK(m->stepLamps(0) == 1u << 3, "HOLD lights the set lamps");
+}
+
+TEST(test_machine_reprepare_keeps_state)
+{
+    auto m = std::make_unique<Machine>();
+    Controls c;
+    c.speed = 1.0f;
+    c.timeSig = 12;
+    c.select[1][1] = c.select[5][0] = true; // BLOCK 2 (row B), CYMBAL 1 (row F)
+    m->setControls(c);
+    CHECK(m->prepare(96000), "prepare");
+    std::vector<float> out(9600);
+    const PanelEvent ev[] = { stepPress(0, 1, 2, true), stepPress(0, 1, 2, false), stepPress(0, 1, 7, true),
+                              stepPress(0, 1, 7, false), stepPress(0, 5, 9, true), stepPress(0, 5, 9, false) };
+    m->process(out.data(), (int)out.size(), ev, (int)std::size(ev));
+    CHECK(m->prepare(96000), "prepare again");
+    CHECK(m->storedSteps(1) == ((1u << 2) | (1u << 7)) && m->storedSteps(5) == 1u << 9, "cells kept");
+    CHECK(!m->running(), "still stopped");
+    const PanelEvent start { 0, PanelEvent::Start };
+    int highest = -1;
+    bool block2 = false, cymbal1 = false, others = false;
+    for (int b = 0; b < 15; ++b) { // 1.5 s at about 46 ms a step: two x12 bars at least
+        m->process(out.data(), 960 * 10, b == 0 ? &start : nullptr, b == 0);
+        highest = std::max(highest, m->currentStep());
+        int count = 0;
+        const Fired* f = m->lastTriggers(count);
+        for (int i = 0; i < count; ++i) {
+            block2 |= f[i].voice == Block2;
+            cymbal1 |= f[i].voice == Cymbal1;
+            others |= f[i].voice != Block2 && f[i].voice != Cymbal1;
+        }
+    }
+    CHECK(m->running(), "running");
+    CHECK(highest == 11, "x12 kept: highest step " + std::to_string(highest));
+    CHECK(block2 && cymbal1 && !others, "selects kept: BLOCK 2 and CYMBAL 1 only");
+}
+
+// The machine's exact output and triggers, pinned: the test pattern for 4 s at 48 kHz in 512-sample blocks, as an
+// FNV-1a hash of the output's float bytes, then each trigger's host sample (int64) and voice (int32). Captured on
+// the first green run (2026-12-01); any change to the circuits, the logic or their order shows up here.
+// The maths libraries round differently, so the value is pinned for MSVC x64 only.
+#if defined(_MSC_VER) && defined(_M_X64)
+constexpr uint64_t kGoldenMachine = 0x848648df2e641bdcull;
+#else
+constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
+#endif
+TEST(test_machine_golden)
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    const Render r = renderPattern(48000, 512, 4.0, 0.95f);
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&h](const void* p, size_t bytes) {
+        for (size_t q = 0; q < bytes; ++q) { h ^= static_cast<const unsigned char*>(p)[q]; h *= 1099511628211ull; }
+    };
+    mix(r.out.data(), r.out.size() * sizeof(float));
+    for (const FiredAt& f : r.fired) {
+        const int64_t at = f.at;
+        const int32_t v = f.voice;
+        mix(&at, sizeof at);
+        mix(&v, sizeof v);
+    }
+    float peak = 0;
+    for (float x : r.out) peak = std::max(peak, std::fabs(x));
+    std::printf("     machine: hash 0x%016llx, %d triggers, output peak %.3g; %.0f ms to render 4 s (%.1f%% of real time)\n",
+                (unsigned long long)h, (int)r.fired.size(), peak, secs * 1e3, secs / 4.0 * 100);
+    CHECK(r.fired.size() >= 12, "the pattern fires");
+    CHECK(kGoldenMachine == 0 || h == kGoldenMachine, "the machine's output is exactly the pinned one");
 }
 
 int main(int argc, char** argv)

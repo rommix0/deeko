@@ -1,0 +1,73 @@
+// The whole machine in one process() call: clock -> counter -> step memory -> trigger amplifiers and select
+// switches -> (voices, piece 2) -> output stage, with the noise generator running beside them. No JUCE.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <string>
+
+#include "Clock.h"
+#include "Noise.h"
+#include "Output.h"
+#include "Resampler.h"
+#include "Sequencer.h"
+#include "Triggers.h"
+
+namespace deeko {
+
+struct Controls {                 // pot positions 0..1 (rotation, not resistance), switch states
+    float speed = 0.5f;           // SPEED (and the ganged rolling-drum half)
+    float volume = 0.7f;          // Dw608
+    float rowLevel[6] {};         // DW902-DW907, select pair order
+    bool select[6][2] {};         // SW910-SW921: [pair][upper, lower]
+    int  timeSig = 16;            // 16, 15, 12, 10, 9, 6 or 5
+    bool hold = false;
+};
+
+// Step: a step button pressed (down) or released (the cell sets on release). Rows 0-5 (A-F), steps 0-15;
+// out-of-range rows and steps are ignored.
+struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop } kind;
+                    int row = 0, step = 0; bool down = true; };
+
+// A voice's trigger rising through 6 V. offset: the host sample (in the process() call that reported it) whose
+// simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
+// latency: the audio it starts comes out latencySamples() later.
+struct Fired { int offset; Voice voice; };
+
+// process() and the setters run on the audio thread, with no allocation, locks or I/O.
+class Machine {
+public:
+    static constexpr int kMaxFired = 1024;   // per process() call; more are dropped
+
+    // Loads the netlists (allocates). Again later (a new host rate): the analog state and timing restart, while
+    // the step memory, START/STOP, time signature, HOLD, selects and pots are kept.
+    bool prepare(double hostSr, std::string* err = nullptr);
+    void setControls(const Controls& c);
+    // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
+    // [0, n-1]). main: the mono output, its DC removed; silence until piece 2 adds the voices.
+    void process(float* main, int n, const PanelEvent* ev, int nEv);
+    const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
+    uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
+    uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
+    int  currentStep() const { return counter.step(); } // 0-15, or -1 while stopped
+    bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
+    bool running() const { return counter.step() >= 0; }
+    int  latencySamples() const { return rs.latencyHost(); }
+
+private:
+    void apply(const Controls& c, bool all);
+    void event(const PanelEvent& e);
+
+    Clock clock;
+    StepCounter counter;
+    StepMemory memory;
+    Triggers triggers;
+    Noise noise;
+    Output output;
+    Resampler rs;
+    Controls ctl;
+    double dc = 0;
+    std::array<Fired, kMaxFired> fired {};
+    int nFired = 0;
+};
+
+} // namespace deeko
