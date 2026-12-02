@@ -152,7 +152,7 @@ int main(int argc, char** argv)
         vb.setTrigger(line, true);
         if (vb.usesNoise()) { noise.step(); vb.setNoise(noise.volts()); }
         vb.step();
-        if (t == on - 1) { rest1 = vb.out(); rest2 = vb.out2(); }
+        if (t < on) { rest1 = vb.out(); rest2 = vb.out2(); }  // silent up to the edge, then relative to its last level
         ++t;
         return (float)((vb.out() - rest1) + w2 * (vb.out2() - rest2));
     };

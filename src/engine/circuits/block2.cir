@@ -1,0 +1,32 @@
+* BLOCK 2 (page 2), Tr616. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* Differs: the C arm is unequal (C648 3,3n base side, C649 4,7n collector side); R693 220K and R697 4K7 in the trigger leg.
+* Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
+* couples through C650 into node a; from a, the R arm (R695, R694, with C651 from their middle m to ground) and the
+* C arm (C649, C648, its middle k to ground through R697b and R691) both reach the base. R696 (collector to base)
+* biases it; the base's DC path to ground runs R694, R695, R698 and the mixing resistor. The emitter goes to
+* ground through the trimmer Rt694, its wiper grounded (the wiper and the far end both on the ground rail).
+* Trigger: the select switch's line through C647 into d (R692 to ground), then D614 and R693 into the C arm's leg at
+* j (between R697b and R691). Output: from a through R698, C652 to ground, then the mixing resistor R699.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+C647 tin d 47n  ; C647 47n, coupling cap from the trigger line
+R692 d 0 47k  ; R692 47K, d to ground
+D614 d dk D  ; D614 D525A (1N4148 on the board drawing)
+R693 dk j 220k  ; R693 220K, diode to the trigger leg
+R697b k j 4.7k  ; reading: R697 4K7, the drawing numbers it R697 too (R697 is also the 33K load)
+R691 j 0 10k  ; R691 10K, j to ground
+R697 vcc c 33k  ; R697 33K, collector load
+R696 c b 1.5meg  ; R696 1,5M, collector-to-base bias
+Q616 c b e NPN bf=600  ; Tr616 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
+Rt694a e 0 235  ; trimmer 470: the emitter end to the wiper (grounded), mid-track
+Rt694b 0 0 235  ; trimmer 470: the wiper to the far end, both on the ground rail
+C650 c a 47n  ; C650 47n, collector coupling
+C649 a k 4.7n  ; C649 4,7n, C arm, collector side
+C648 b k 3.3n  ; C648 3,3n, C arm, base side
+R695 a m 33k  ; R695 33K, R arm, collector side
+R694 b m 33k  ; R694 33K, R arm, base side
+C651 m 0 10n  ; C651 10n, R arm middle to ground
+R698 a out 47k  ; R698 47K, output series
+C652 out 0 4.7n  ; C652 4,7n, output shunt
+RMIX out 0 47k  ; R699 47K, mixing resistor (output.cir has the same)

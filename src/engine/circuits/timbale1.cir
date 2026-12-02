@@ -1,0 +1,32 @@
+* TIMBALE (TIMBAL 1) (page 2), Tr602. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* As the others; R613 6K8 in the trigger leg.
+* Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
+* couples through C610 into node a; from a, the R arm (R618, R617b, with C651 from their middle m to ground) and the
+* C arm (C609, C608, its middle k to ground through R614 and R615) both reach the base. R617 (collector to base)
+* biases it; the base's DC path to ground runs R617b, R618, R619 and the mixing resistor. The emitter goes to
+* ground through the trimmer R616, its wiper grounded (the wiper and the far end both on the ground rail).
+* Trigger: the select switch's line through C607 into d (R612 to ground), then D602 and R613 into the C arm's leg at
+* j (between R614 and R615). Output: from a through R619, C612 to ground, then the mixing resistor R622.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+C607 tin d 47n  ; C607 47n, coupling cap from the trigger line
+R612 d 0 47k  ; R612 47K, d to ground
+D602 d dk D  ; D602 D525A (1N4148 on the board drawing)
+R613 dk j 6.8k  ; reading: R613 6K8, the label printed beside C608
+R614 k j 6.8k  ; R614 6,8K, C arm middle to j
+R615 j 0 10k  ; R615 10K, j to ground
+R620 vcc c 33k  ; R620 33K, collector load
+R617 c b 1.5meg  ; R617 1,5M, collector-to-base bias
+Q602 c b e NPN bf=600  ; Tr602 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
+R616a e 0 235  ; trimmer 470: the emitter end to the wiper (grounded), mid-track
+R616b 0 0 235  ; trimmer 470: the wiper to the far end, both on the ground rail
+C610 c a 47n  ; C610 47n, collector coupling
+C609 a k 22n  ; C609 22n, C arm, collector side
+C608 b k 22n  ; C608 22n, C arm, base side
+R618 a m 56k  ; R618 56K, R arm, collector side
+R617b b m 56k  ; reading: R617 56K, the drawing numbers it R617 too (R617 is also the 1,5M)
+C651 m 0 33n  ; C651 33nF, R arm middle to ground (the number is reused in BLOCK 2)
+R619 a out 62k  ; R619 62K, output series
+C612 out 0 22n  ; C612 22nF, output shunt (the number is reused for CLAVE's input)
+RMIX out 0 62k  ; R622 62K, mixing resistor (output.cir has the same)

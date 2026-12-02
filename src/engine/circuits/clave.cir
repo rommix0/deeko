@@ -1,0 +1,34 @@
+* CLAVE (page 2), Tr603. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* Differs: the R arm is unequal (R630 15K base side, R631 56K collector side); R624 22K in the trigger leg.
+* The board drawing (page 11) prints R630 56K and C613/C614 2,7nF; the schematic is followed (either change lowers
+* the ring, already ~1.3 kHz against the recording's 2.3 kHz). At mid-track (R627 235 ohms) it free-runs.
+* Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
+* couples through C615 into node a; from a, the R arm (R631, R630, with C616 from their middle m to ground) and the
+* C arm (C614, C613, its middle k to ground through R625 and R626) both reach the base. R628 (collector to base)
+* biases it; the base's DC path to ground runs R630, R631, R632 and the mixing resistor. The emitter goes to
+* ground through the trimmer R627, its wiper grounded (the wiper and the far end both on the ground rail).
+* Trigger: the select switch's line through C612 into d (R623 to ground), then D603 and R624 into the C arm's leg at
+* j (between R625 and R626). Output: from a through R632, C617 to ground, then the mixing resistor R633.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+C612 tin d 47n  ; C612 47nF, coupling cap from the trigger line (the number is reused for TIMBALE's output)
+R623 d 0 47k  ; R623 47K, d to ground
+D603 d dk D  ; D603 D525A (1N4148 on the board drawing)
+R624 dk j 22k  ; reading: R624 22K, the label printed beside C613
+R625 k j 6.8k  ; R625 6,8K, C arm middle to j
+R626 j 0 10k  ; R626 10K, j to ground
+R629 vcc c 33k  ; R629 33K, collector load
+R628 c b 1.5meg  ; R628 1,5M, collector-to-base bias
+Q603 c b e NPN bf=600  ; Tr603 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
+R627a e 0 235  ; trimmer 470: the emitter end to the wiper (grounded), mid-track
+R627b 0 0 235  ; trimmer 470: the wiper to the far end, both on the ground rail
+C615 c a 47n  ; C615 47n, collector coupling
+C614 a k 2.2n  ; C614 2,2n, C arm, collector side
+C613 b k 2.2n  ; C613 2,2n, C arm, base side
+R631 a m 56k  ; R631 56K, R arm, collector side
+R630 b m 15k  ; R630 15K, R arm, base side
+C616 m 0 33n  ; C616 33n, R arm middle to ground
+R632 a out 22k  ; R632 22K, output series
+C617 out 0 1n  ; C617 1n, output shunt
+RMIX out 0 150k  ; R633 150K, mixing resistor (output.cir has the same)

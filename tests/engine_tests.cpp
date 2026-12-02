@@ -1208,11 +1208,13 @@ TEST(test_machine_reprepare_keeps_state)
 // The maths libraries may round differently, so the value is pinned per platform; GCC x64 (Linux) captured
 // 2026-12-01 and came out the same as MSVC x64. Re-pinned 2026-12-01 (piece 2, voice slots): R651 and R743 in
 // output.cir change the silent output's round-off residue (peak 7.7e-13 -> 1.6e-12 V); without those two lines the
-// voice wiring leaves the old 0x848648df2e641bdc. Both platforms again agree.
+// voice wiring leaves the old 0x848648df2e641bdc. Both platforms again agree. Re-pinned 2026-12-02 (the six ringers'
+// netlists): the pattern's BASS DRUM now sounds (output peak 0.352); MSVC and GCC no longer agree bit for bit, as
+// expected once a Newton-solved transistor reaches the output (was 0x27828e2fe8294ee9 on both).
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x27828e2fe8294ee9ull;
+constexpr uint64_t kGoldenMachine = 0x66d1b58b260c8d12ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x27828e2fe8294ee9ull;
+constexpr uint64_t kGoldenMachine = 0xae12904ff5eb7889ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
