@@ -30,7 +30,8 @@ signal through a half-octave-each-side band-pass around its own peak, so the rec
 that band, don't lengthen the target). "bursts" adds the 30 ms burst envelope (multi-pulse voices like a clap).
 "body": true (the metals) takes the loss's decay from body_measure instead: the body's -20 dB time and the strike
 over the body, both on the signal high-passed at 1 kHz with the excluded bands filtered out, so the recordings' hum
-and whines don't lengthen them. compare prints them and the share of energy above 16 kHz for every voice.
+and whines don't lengthen them. compare prints them and the share of energy above 16 kHz for every voice, and
+"loud": BS.1770 momentary loudness against the sample peak (loud_db), what a peak-matched A/B hears.
 "exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
 centroid) and, through time-domain band-stops, of the loss's band envelopes, in the reference and in our render
 (mains hum and whines the real unit's recording carries). The FFT of the signal is never zeroed: decays, attack,
@@ -48,7 +49,7 @@ import tempfile
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import butter, sosfilt
+from scipy.signal import butter, lfilter, resample_poly, sosfilt
 
 SR = 44100
 PEAK = 10 ** (-1 / 20)
@@ -213,6 +214,25 @@ def body_measure(x, exclude=None):
     return 20 * np.log10(e[: 8 * MS].max() / b + 1e-20), 1000.0 * above[-1] / SR if len(above) else 0.0
 
 
+# ITU-R BS.1770-4's K-weighting (its pre-filter and RLB high-pass), as the standard gives them: at 48 kHz.
+KW48 = (([1.53512485958697, -2.69169618940638, 1.19839281085285], [1.0, -1.69065929318241, 0.73248077421585]),
+        ([1.0, -2.0, 1.0], [1.0, -1.99004745483398, 0.99007225036621]))
+
+
+def loud_db(x):
+    """Loudness against the peak (dB, LUFS - dBFS): x resampled to 48 kHz for the standard's coefficients, K-weighted,
+    its largest 400 ms mean square (BS.1770 momentary loudness; zeros past the end, so a short hit is averaged over
+    400 ms too) over x's sample peak. A full-scale 997 Hz sine reads -3.0. A spike that sets the peak, or a body that's
+    low against it, reads lower: what a peak-matched A/B hears as quiet."""
+    y = resample_poly(np.concatenate([x, np.zeros(SR // 2)]), 160, 147)
+    for b, a in KW48:
+        y = lfilter(b, a, y)
+    n = 400 * 48
+    c = np.concatenate([[0.0], np.cumsum(y * y)])
+    ms = float(((c[n:] - c[:-n]) / n).max())
+    return -0.691 + 10 * np.log10(ms + 1e-30) - 20 * np.log10(np.abs(x).max() + 1e-30)
+
+
 def measure(x, band, exclude=None):
     """x: normalised, starting at onset. exclude: [[lo, hi], ...] Hz left out of the band levels and the centroid
     (their bins zeroed in the spectrum); the peak (pitch) and the time-domain measures use everything."""
@@ -230,7 +250,7 @@ def measure(x, band, exclude=None):
     click, body20 = body_measure(x, exclude)
     return {
         "click": click, "body20": body20,
-        "hi16": hi_share(x, 16000),
+        "hi16": hi_share(x, 16000), "loud": loud_db(x),
         "peak": peak,
         "centroid": float(np.sum(freqs * spec) / np.sum(spec)),
         "d20": decay_ms(x, -20), "d40": decay_ms(x, -40),
@@ -326,9 +346,9 @@ def cmd_compare(cfg, args):
     renders = args[0] if args else cfg["renders"]
     print(f"{'voice':5} {'peak Hz':>15} {'centroid Hz':>15} {'-20dB ms':>13} {'-40dB ms':>13} "
           f"{'smooth-20 ms':>13} {'bp-20 ms':>13} {'bp-40 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12} "
-          f"{'body-20 ms':>13} {'click dB':>11} {'>16 kHz %':>11}")
+          f"{'body-20 ms':>13} {'click dB':>11} {'>16 kHz %':>11} {'loud dB':>13}")
     print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15}" + f" {'ours / ref':>13}" * 5 + f" {'ours / ref':>11} {'':>12}"
-          f" {'ours / ref':>13} {'ours / ref':>11} {'ours / ref':>11}")
+          f" {'ours / ref':>13} {'ours / ref':>11} {'ours / ref':>11} {'ours / ref':>13}")
     for name in cfg["voices"]:
         v, path = voice_cfg(cfg, name), os.path.join(renders, f"{name}.wav")
         if not os.path.exists(path):
@@ -340,7 +360,7 @@ def cmd_compare(cfg, args):
               f"{o['d20']:6.1f}/{r['d20']:<6.1f} {o['d40']:6.1f}/{r['d40']:<6.1f} "
               f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['bp20']:6.1f}/{r['bp20']:<6.1f} {o['bp40']:6.1f}/{r['bp40']:<6.1f} "
               f"{o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f} {o['body20']:6.1f}/{r['body20']:<6.1f} "
-              f"{o['click']:5.1f}/{r['click']:<5.1f} {o['hi16']:5.1f}/{r['hi16']:<5.2f}")
+              f"{o['click']:5.1f}/{r['click']:<5.1f} {o['hi16']:5.1f}/{r['hi16']:<5.2f} {o['loud']:6.1f}/{r['loud']:<6.1f}")
 
 
 def cmd_bands(cfg, args):
@@ -621,6 +641,14 @@ def cmd_selftest(_cfg, _args):
         c, b = body_measure(y / np.abs(y).max(), [[16000, 22050]])
         assert 95 < b < 106 and 12 < c < 17, (c, b)
     assert len(band_env(hit, [[16000, 22050]])) == len(band_env(hit))
+    # loud_db: a full-scale 997 Hz sine reads -3.0 (BS.1770's reference); a spike that sets the peak 12 dB higher
+    # takes about 12 dB off the noise hit's loudness against its peak (11: the spike's own energy adds about 1 dB).
+    sine = np.sin(2 * np.pi * 997 * np.arange(SR) / SR)
+    assert abs(loud_db(sine) + 3.0) < 0.1, loud_db(sine)
+    spiked = hit.copy()
+    spiked[100] = 4 * np.abs(hit).max()
+    dl = loud_db(hit) - loud_db(spiked)
+    assert 10.5 < dl < 12.5, dl
     print("SELFTEST OK")
 
 
