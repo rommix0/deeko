@@ -260,7 +260,7 @@ comment.
   317 ms and +22 dB). Everything is measured below 16 kHz, where the recordings' codec cuts
   off; the share of energy above 16 kHz is reported for the ear. The noise level doesn't
   shape the spectrum: the VCAs answer the noise linearly. It sets the noise body against the
-  strike, so Rt663 (0.05 of its track) is set by that ratio, jointly for the three metals.
+  strike, so Rt663 (0.04 of its track) is set by that ratio, jointly for the three metals.
 - The solver adds no junction capacitance, so each metal's transistors and the noise
   generator's carry explicit ones: Cob 5 pF and Cib 8 pF, from the BC183C sheets. Through the
   tank, the VCA's collector-base capacitance feeds back onto its base (the Miller effect),
@@ -383,7 +383,9 @@ and decay being way too short."
 - Sleep at -80 dB re 1 V, as on Def Box 110. No CPU budget asserted in this piece.
 - The solver solves a source step's sample and the next one by backward Euler (Task 7). Under
   the trapezoidal rule, an envelope cap charged through a diode within one sample doubled on
-  the next sample. The ringers' renders moved by -19 to -50 dB, their measures not at all.
+  the next sample. The ringers' renders moved by -19 to -50 dB; their pitches didn't move, their
+  band-passed decays by up to 0.3 ms. A select switch moving between open and closed is a step
+  too.
 - Transistor junction capacitances as explicit capacitors at datasheet values (Task 7).
 
 ## Left to the builder

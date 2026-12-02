@@ -591,6 +591,26 @@ TEST(test_metals_fire)
     }
 }
 
+// The select pressed while the line is already high, the voice awake: RTRIG steps from open to 1 k with no source
+// moving, and the follower charges the envelope cap within one sample. The envelope stays under the drive (about
+// 9.5 V); under the trapezoidal rule it doubled on the next sample (17.9 / 17.0 / 16.0 V).
+TEST(test_metals_select_onto_high_line)
+{
+    for (const Metal& g : kMetals) {
+        const std::string name = kNetlist[g.v];
+        VoiceBlock b;
+        std::string err;
+        CHECK(b.prepare(circuitText(kNetlist[g.v]), {}, &err), name + ": " + err);
+        const int env = b.circuit().node("env");
+        for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, false); b.step(); }   // released, line high
+        CHECK(!b.asleep(), name + ": awake when the select is pressed");
+        double top = 0;
+        for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, true); b.step(); top = std::max(top, b.circuit().v(env)); }
+        std::printf("     %-10s select pressed onto a high line: envelope peaks at %.2f V\n", name.c_str(), top);
+        CHECK(top > 5 && top < 10, name + ": the envelope charges, and no higher than its drive");
+    }
+}
+
 // Each tank alone (its L, series RL and C, values from the netlist, the coil prewarped as there), let go from a DC
 // current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
 // over 20 periods from 1 ms.
@@ -704,8 +724,8 @@ TEST(test_metals_report)
 // Each metal through Machine (its row's step 1, its select pressed; less the same run without it): the body's -20 dB
 // time and the spectral centroid below 16 kHz, pinned within 10% of the tuned voice's (Task 7, measured with this
 // test at the commit). Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
-// it stands over a tenth of that (tools/voicecheck.py's body_measure, less its 1 kHz high-pass: our render has no
-// hum). Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
+// it stands over a tenth of that. Like tools/voicecheck.py's body_measure but on the whole band: without its 1 kHz
+// high-pass (our render has no hum) or its 16 kHz low-pass. Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
 TEST(test_metals_tuned)
 {
     struct Pin { Voice v; double bodyMs, centroidHz; };
@@ -750,8 +770,8 @@ TEST(test_metals_tuned)
         const double centroid = num / den;
         std::printf("     %-10s body -20 dB at %.1f ms (pinned %.1f), centroid below 16 kHz %.0f Hz (pinned %.0f)\n",
                     name.c_str(), bodyMs, p.bodyMs, centroid, p.centroidHz);
-        CHECK(p.bodyMs == 0 || std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": body -20 dB time within 10%");
-        CHECK(p.centroidHz == 0 || std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": centroid within 10%");
+        CHECK(std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": body -20 dB time within 10%");
+        CHECK(std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": centroid within 10%");
         CHECK(r.caps == 0, name + ": no cap hits");
     }
 }

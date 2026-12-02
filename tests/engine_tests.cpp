@@ -1244,10 +1244,13 @@ TEST(test_machine_reprepare_keeps_state)
 // pattern, and their junction capacitances now pass a little of the noise line through to their outputs (leak about
 // -157 dB re 1 V rms); Rt663 and the noise generator's capacitances change that line. Output peak 0.181 unchanged.
 // Was 0xf989bb1df3444721 / 0xc2a389f5e4d5e415.
+// Re-pinned 2026-12-02 (Task 7 fix round 1): a select switch closing is now a solver step (RTRIG open -> closed: two
+// backward-Euler samples), and the pattern's BASS DRUM and SNARE are selected at the start; Tr611/Tr612 get beta 600
+// and Rt663 moves to 0.04. Output peak 0.181 unchanged. Was 0x4e2fb634f2b5a5d9 / 0x503cbfceb45548ec.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x4e2fb634f2b5a5d9ull;
+constexpr uint64_t kGoldenMachine = 0x92ebf0c13ac26044ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x503cbfceb45548ecull;
+constexpr uint64_t kGoldenMachine = 0xdc7967001d65c82eull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

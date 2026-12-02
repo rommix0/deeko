@@ -3,27 +3,27 @@
 * junction is a noise current (INZ, driven by Noise) across a resistor standing in for its DC path. C638 couples
 * it into Tr612 (common emitter), Tr611 follows, and the trimmer Rt663's wiper feeds the voices.
 * Device caps (Task 7), as in the metals (charleston.cir): CCB 5 pF and CBE 8 pF on Tr612 and Tr611, CBE on Tr613's
-* junction. With them the line is -0.2 dB at 12-16 kHz, -0.5 dB at 16-20 kHz and -5 dB at 30-45 kHz against 0.5-2 kHz.
+* junction. With them the line is -0.4 dB at 12-16 kHz, -0.7 dB at 16-20 kHz and -6 dB at 30-45 kHz against 0.5-2 kHz.
 VCC vcc 0 12              ; +12 V
 C639 vcc d639 10u         ; C639 10mF-35V (10 uF) with R672 on the rail
 R672 d639 0 470           ; R672 470
 R673 vcc nj 470k          ; R673 470K, Tr613's emitter
 INZ 0 nj 0                ; Tr613's junction noise (Noise::setLevel scales it)
 RJ nj 0 1meg              ; the junction's DC path, about 8 V across it (designer's call)
-CBE613 nj 0 8p           ; device: Tr613's emitter-base junction capacitance, Cib 8 pF typ (at VEB 0.5 V; less reverse biased near 8 V); its collector is open
+CBE613 nj 0 4p           ; device: Tr613's emitter-base junction capacitance. Cib 8 pF typ is at 0.5 V reverse; here the junction is more reverse-biased (about 8 V), so less: 8 pF x ((0.5 + 0.75) / (8 + 0.75))^0.4 = 4 pF (phi 0.75 V, grading 0.4: assumed). Its collector is open
 C638 nj b612 47n          ; C638 47nF
 R678 vcc b612 680k        ; R678 680K
 R670 b612 0 47k           ; R670 47K
-Q612 c612 b612 e612 NPN   ; Tr612
+Q612 c612 b612 e612 NPN bf=600  ; Tr612 BC183C; beta 600 picked from the C grade (420-800), as the voices' (was the solver's default, 200)
 CCB612 c612 b612 5p  ; device: Tr612 (common emitter) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE612 b612 e612 8p  ; device: Tr612 (common emitter) emitter-base capacitance, Cib 8 pF typ
 R669 e612 0 470           ; R669 470
 R671 vcc c612 10k         ; R671 10K, Tr612's load
-Q611 vcc c612 e611 NPN    ; Tr611, emitter follower
+Q611 vcc c612 e611 NPN bf=600  ; Tr611 BC183C, emitter follower; beta 600 from the C grade (was the default, 200)
 CCB611 vcc c612 5p  ; device: Tr611 (follower) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE611 c612 e611 8p  ; device: Tr611 (follower) emitter-base capacitance, Cib 8 pF typ
-RT663a e611 noise 9.5k    ; Rt663 10K trimmer, emitter end to the wiper: tuned to 0.05 of its track from ground (was mid-track, the designer's start; Task 7: the strike against the body)
-RT663b noise 0 500        ; Rt663: wiper to ground; the wiper is the noise line
+RT663a e611 noise 9.6k    ; Rt663 10K trimmer, emitter end to the wiper: tuned to 0.04 of its track from ground (was mid-track, the designer's start; Task 7: the strike against the body. 0.05 before Tr611/612 got beta 600: the line rose 1.6 dB)
+RT663b noise 0 400        ; Rt663: wiper to ground; the wiper is the noise line
 * The load: each noise voice's input path at rest, from its coupling cap to the envelope cap and its decay trimmer (at
 * mid-track: the envelope-to-wiper half, the wiper grounded). Past the coupling cap's node each path meets a diode into
 * the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear. Fixed: the voice's
