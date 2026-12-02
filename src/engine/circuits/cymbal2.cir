@@ -23,20 +23,20 @@ CCB620 vcc fb 5p  ; device: Tr620 (follower) collector-base capacitance, Cob 5 p
 CBE620 fb fe 8p  ; device: Tr620 (follower) emitter-base capacitance, Cib 8 pF typ
 R729 fe 0 10k  ; R729 10K, the follower's emitter load
 D619 fe env D  ; D619 D525A
-C670 env 0 497n  ; by-ear departure (round 3, 2026-12-02): drawn 47nF ("0,047"), read as 0,47 (470 nF), which the drawn value can't reach at any trimmer setting; tuned: 470n +5.7% (tolerance 10%)
-R731a env 0 820k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.18 of the track (drawn: mid-track)
-R731b 0 0 180k  ; trimmer 1M: the wiper to the far end, both on the ground rail
-R730 env n 447k  ; R730 470K; tuned: drawn 470k, -4.9% (tolerance 5%)
-C671 nz n 7.39n  ; C671 6,8n, from the noise line; tuned: drawn 6.8n, +8.7% (tolerance 10%)
+C670 env 0 496.2n  ; by-ear departure (round 3, 2026-12-02): drawn 47nF ("0,047"), read as 0,47 (470 nF), which the drawn value can't reach at any trimmer setting; tuned: 470n +5.6% (tolerance 10%; 497n before round 4)
+R731a env 0 978.4k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.0216 of the track (drawn: mid-track; 0.18 before round 4)
+R731b 0 0 21.6k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R730 env n 473.1k  ; R730 470K; tuned: drawn 470k, +0.7% (tolerance 5%; 447k before round 4)
+C671 nz n 7.461n  ; C671 6,8n, from the noise line; tuned: drawn 6.8n, +9.7% (tolerance 10%; 7.39n before round 4)
 D620 n b D  ; D620 D525A
 R732 b 0 470k  ; R732 470K
-Q621 c b 0 NPN bf=764  ; Tr621 BC173C, the VCA; tuned: beta 764 in the C grade (420-800; 600 untuned)
+Q621 c b 0 NPN bf=800  ; Tr621 BC173C, the VCA; tuned: beta 800 in the C grade (420-800; 600 untuned, 764 before round 4)
 CCB621 c b 5p  ; device: Tr621 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE621 b 0 8p  ; device: Tr621 (VCA) emitter-base capacitance, Cib 8 pF typ
-R735 vcc c 22.97k  ; R735 22K, across the tank; tuned: drawn 22k, +4.4% (tolerance 5%)
-L605 vcc cl 259.7e-3 warp=C672  ; L605 250mH, prewarped against C672; tuned: drawn 250 mH, +3.9% (tolerance 10%)
-RL605 cl c 92  ; reading: L605's series resistance, not drawn; 10-200 ohms; tuned: 92 (150 untuned)
-C672 vcc c 2.05n  ; C672 2,2n; tuned: drawn 2.2n, -6.8% (tolerance 10%)
+R735 vcc c 22.51k  ; R735 22K, across the tank; tuned: drawn 22k, +2.3% (tolerance 5%; 22.97k before round 4)
+L605 vcc cl 252.4e-3 warp=C672  ; L605 250mH, prewarped against C672; tuned: drawn 250 mH, +1.0% (tolerance 10%; 259.7 mH before round 4)
+RL605 cl c 85.3  ; reading: L605's series resistance, not drawn; 10-200 ohms; tuned: 85.3 (150 untuned, 92 before round 4)
+C672 vcc c 2.015n  ; C672 2,2n; tuned: drawn 2.2n, -8.4% (tolerance 10%; 2.05n before round 4)
 C673 c o 1n  ; C673 1n
 R734 o out 47k  ; R734 47K
 R733 out 0 47k  ; R733 47K

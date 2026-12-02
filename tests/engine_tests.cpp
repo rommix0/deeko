@@ -1247,10 +1247,13 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (Task 7 fix round 1): a select switch closing is now a solver step (RTRIG open -> closed: two
 // backward-Euler samples), and the pattern's BASS DRUM and SNARE are selected at the start; Tr611/Tr612 get beta 600
 // and Rt663 moves to 0.04. Output peak 0.181 unchanged. Was 0x4e2fb634f2b5a5d9 / 0x503cbfceb45548ec.
+// Re-pinned 2026-12-02 (round 4, CYMBAL 2's body level): its input parts moved, and noise.cir's CYMBAL 2 load lines
+// mirror them, so the noise line under the unselected metals' junction caps changes. Output peak 0.181 unchanged.
+// Was 0x92ebf0c13ac26044 / 0xdc7967001d65c82e.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x92ebf0c13ac26044ull;
+constexpr uint64_t kGoldenMachine = 0x9db7a33c12ec42eaull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xdc7967001d65c82eull;
+constexpr uint64_t kGoldenMachine = 0xbaae72e2ba6a9f97ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

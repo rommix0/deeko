@@ -41,10 +41,10 @@ C635 noise ncy1 3.61n     ; load: CYMBAL 1. C635 "0,0033" (3.3 nF; tuned 3.61n, 
 R663 ncy1 ecy1 1.027meg   ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above; tuned 1.027M, as cymbal1.cir)
 C634 ecy1 0 242n          ; load: CYMBAL 1. C634 220nF, the envelope (tuned 242n, as cymbal1.cir)
 Rt644b ecy1 0 993.6k      ; load: CYMBAL 1. reading: the drawing numbers this 1M trimmer Rt644 too (the SNARE's); its envelope-to-wiper half as tuned (cymbal1.cir)
-C671 noise ncy2 7.39n     ; load: CYMBAL 2. C671 6,8n (tuned 7.39n, as cymbal2.cir)
-R730 ncy2 ecy2 447k       ; load: CYMBAL 2. R730 470K (tuned 447k, as cymbal2.cir)
-C670 ecy2 0 497n          ; load: CYMBAL 2. C670 drawn 47nF, the by-ear 470n tuned to 497n (as cymbal2.cir)
-R731 ecy2 0 820k          ; load: CYMBAL 2. R731 1M trimmer's envelope-to-wiper half as tuned (cymbal2.cir)
+C671 noise ncy2 7.461n    ; load: CYMBAL 2. C671 6,8n (tuned 7.461n, as cymbal2.cir)
+R730 ncy2 ecy2 473.1k     ; load: CYMBAL 2. R730 470K (tuned 473.1k, as cymbal2.cir)
+C670 ecy2 0 496.2n        ; load: CYMBAL 2. C670 drawn 47nF, the by-ear 470n tuned to 496.2n (as cymbal2.cir)
+R731 ecy2 0 978.4k        ; load: CYMBAL 2. R731 1M trimmer's envelope-to-wiper half as tuned (cymbal2.cir)
 C675 noise nrd 6.8n       ; load: ROLLING DRUM. C675 6,8n
 R737 nrd erd 1meg         ; load: ROLLING DRUM. reading: no value on the drawing; the board prints 1M
 C674 erd 0 100n           ; load: ROLLING DRUM. C674 100nF, the envelope
