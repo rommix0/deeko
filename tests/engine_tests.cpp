@@ -484,20 +484,27 @@ TEST(test_sn7493_counts)
 
 TEST(test_sn7493_reset_dominates)
 {
+    auto pulseA = [](SN7493& c) { c.clockA(true); c.clockA(false); };
+    for (int one = 0; one < 2; ++one) {
+        SN7493 c;
+        c.q = 2;
+        c.reset(one == 0, one == 1);
+        pulseA(c);
+        CHECK(c.q == 3, "one R0 high is not a reset (count continues 2 -> 3)");
+    }
     SN7493 c;
-    c.clockA(true); c.clockA(false);
-    CHECK(c.q == 1, "counted");
-    c.reset(true, false);
-    c.clockA(true); c.clockA(false);
-    CHECK(c.q == 0, "one R0 high is not a reset");
     c.q = 7;
     c.reset(true, true);
     CHECK(c.q == 0, "reset");
-    c.clockA(true); c.clockA(false); c.clockB(true); c.clockB(false);
+    pulseA(c); c.clockB(true); c.clockB(false);
     CHECK(c.q == 0, "reset holds through clocks");
+    c.q = 6;
     c.reset(false, true);
-    c.clockA(true); c.clockA(false);
-    CHECK(c.q == 1, "counts after release");
+    pulseA(c);
+    CHECK(c.q == 7, "counts on from nonzero after release");
+    c.q = 6; // B rising edge changes nothing
+    c.clockB(true);
+    CHECK(c.q == 6, "rising edge on B leaves QB-QD unchanged");
 }
 
 TEST(test_sn74154_truth_table)
@@ -541,6 +548,11 @@ TEST(test_sn7474_truth_table)
     CHECK(f.q, "both low: Q high");
     f.set(false, false, true, true);
     CHECK(!f.both, "both clears on release");
+    f.set(false, true, false, false);
+    f.set(true, false, false, false);
+    CHECK(f.q && f.both, "rising clock while PRE and CLR both low leaves Q high");
+    f.set(true, false, true, true); // release with clock already high: no edge
+    CHECK(f.q && !f.both, "releasing PRE/CLR with clock high captures nothing");
 }
 
 int main(int argc, char** argv)
