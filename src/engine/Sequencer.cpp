@@ -88,11 +88,13 @@ void StepMemory::cancelAll()
     for (int r = 0; r < 6; ++r) clear(r);
 }
 
-void StepMemory::cardWrite(int row, int step, bool bit)
+void StepMemory::cardWrite(int step, uint8_t cLines)
 {
-    const bool d = bit || !ck(row, step); // a held button keeps D high
-    cell[row][step].set(false, d, true, true);
-    cell[row][step].set(ck(row, step), d, true, true);
+    for (int r = 0; r < 6; ++r) { // B(step+1) runs through all six rows: every cell of the column loads its row's C
+        const bool d = (cLines >> r & 1) || !ck(r, step); // a held button keeps D high
+        cell[r][step].set(false, d, true, true);
+        cell[r][step].set(ck(r, step), d, true, true);
+    }
 }
 
 uint16_t StepMemory::lamps(int row, uint16_t stepLines) const

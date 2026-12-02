@@ -181,10 +181,9 @@ TEST(test_memory_row_lines)
     CHECK(m.rowLines(0) == 0, "no step line");
     press(m, 5, 0);
     CHECK(m.rowLines(0xFFFF) == 0b110001, "HOLD (all lines high): every row with a cell set is high");
-    m.cardWrite(1, 3, true);
-    CHECK(m.rowLines(1u << 3) == 0b010011, "card bit 1 sets row B step 4");
-    m.cardWrite(0, 3, false);
-    CHECK(m.rowLines(1u << 3) == 0b010010, "card bit 0 clears row A step 4");
+    m.cardWrite(3, 0b000110); // B4 strobes the whole column: C2/C3 high, C1 C4 C5 C6 low
+    CHECK(m.rowLines(1u << 3) == 0b000110, "card: rows B and C set, A and E cleared, D and F stay clear");
+    CHECK(m.rowLines(1u << 0) == 0b100000, "card: other columns untouched");
 }
 
 TEST(test_memory_press_on_current_step)

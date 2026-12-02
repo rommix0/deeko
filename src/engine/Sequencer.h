@@ -46,7 +46,7 @@ public:
     void button(int row, int step, bool down);
     void cancelRow(int row);                    // the row's CANCEL pressed and released
     void cancelAll();                           // GENERAL CANCEL pressed and released
-    void cardWrite(int row, int step, bool bit); // C(row+1) = bit while B(step+1) pulses low
+    void cardWrite(int step, uint8_t cLines);  // B(step+1) pulses low; bit r = row r's C line
     uint16_t lamps(int row, uint16_t stepLines) const; // bit k = lamp lit
     uint8_t rowLines(uint16_t stepLines) const; // bit r = row line E(r+1) high
 
