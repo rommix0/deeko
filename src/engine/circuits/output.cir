@@ -1,0 +1,60 @@
+* Output stage (page 2). Each voice drives its mixing resistor into its row's level pot wiper; the pot's top runs
+* through the row's switched jack (no plug: its break contact) onto the preamp bus, its bottom to ground. Then
+* the preamplifier Tr634 and the Volume pot Dw608, whose wiper goes through the AMPLIFIER OUTPUT jack's break
+* contact (no plug) to the headphone amplifier's input R801/R802. Voice outputs are V sources (Output::setVoice).
+VCC vcc 0 12              ; +12 V
+* Row pair 1: BASS DRUM / BLOCK 1 into DW902.
+VBD vbd 0 0               ; BASS DRUM output (voice slot)
+R611 vbd w1 33k           ; R611 33K
+VBK1 vbk1 0 0             ; BLOCK 1 output (voice slot)
+R690 vbk1 w1 82k          ; R690 82K
+RDW902a bus w1 12.5k      ; DW902 25K: bus end to the wiper (setPot's top)
+RDW902b w1 0 12.5k        ; DW902: wiper to ground
+* Row pair 2: TIMBAL 1 / BLOCK 2 into DW903.
+VTB1 vtb1 0 0             ; TIMBAL 1 output (voice slot)
+R622 vtb1 w2 62k          ; R622 62K
+VBK2 vbk2 0 0             ; BLOCK 2 output (voice slot)
+R699 vbk2 w2 47k          ; R699 47K
+RDW903a bus w2 12.5k      ; DW903 25K: bus end to the wiper (setPot's top)
+RDW903b w2 0 12.5k        ; DW903: wiper to ground
+* Row pair 3: CLAVE / TRIANGLE into DW904.
+VCLV vclv 0 0             ; CLAVE output (voice slot)
+R633 vclv w3 150k         ; R633 150K
+VTRI vtri 0 0             ; TRIANGLE output (voice slot)
+R708 vtri w3 47k          ; R708 47K
+RDW904a bus w3 12.5k      ; DW904 25K: bus end to the wiper (setPot's top)
+RDW904b w3 0 12.5k        ; DW904: wiper to ground
+* Row pair 4: CHARLESTON / TIMBALE 2 into DW905.
+VCH vch 0 0               ; CHARLESTON output (voice slot)
+R640 vch w4 47k           ; R640 47K
+VTB2 vtb2 0 0             ; TIMBALE 2 output (voice slot)
+R726 vtb2 w4 47k          ; R726 47K
+RDW905a bus w4 12.5k      ; DW905 25K: bus end to the wiper (setPot's top)
+RDW905b w4 0 12.5k        ; DW905: wiper to ground
+* Row pair 5: SNARE / CYMBAL 2 into DW906.
+VSN vsn 0 0               ; SNARE output (voice slot)
+R650 vsn w5 47k           ; R650 47K
+VCY2 vcy2 0 0             ; CYMBAL 2 output (voice slot)
+R736 vcy2 w5 47k          ; R736 47K
+RDW906a bus w5 12.5k      ; DW906 25K: bus end to the wiper (setPot's top)
+RDW906b w5 0 12.5k        ; DW906: wiper to ground
+* Row pair 6: CYMBAL 1 / ROLLING DRUM into DW907.
+VCY1 vcy1 0 0             ; CYMBAL 1 output (voice slot)
+R661 vcy1 w6 68k          ; R661 68K
+VRD vrd 0 0               ; ROLLING DRUM output (voice slot)
+R742 vrd w6 47k           ; R742 47K
+RDW907a bus w6 12.5k      ; DW907 25K: bus end to the wiper (setPot's top)
+RDW907b w6 0 12.5k        ; DW907: wiper to ground
+* Preamplifier.
+R675 bus 0 4.7k           ; R675 4K7
+C669 bus b634 220n        ; C669 220nF
+R677 vcc b634 220k        ; R677 220K
+R674 b634 0 22k           ; R674 22K
+Q634 c634 b634 e634 NPN   ; Tr634
+R676 e634 0 680           ; R676 680
+R678 vcc c634 10k         ; R678 10K (the drawing reuses the number; this is the preamp's)
+C640 c634 vol 4.7u        ; C640 4,7mF-15V (4.7 uF)
+RVOLa vol out 50k         ; Dw608 100K lin Volume: C640's end to the wiper (setPot's top)
+RVOLb out 0 50k           ; Dw608: wiper to ground; the wiper is the output
+R801 out hp 22k           ; R801 22K, the headphone amplifier's input (TAA621 pin 7)
+R802 hp 0 22k             ; R802 22K to pin 5 (ground)

@@ -1,0 +1,19 @@
+* Noise generator (page 2, top right). Tr613's emitter-base junction, reverse biased from +12 V through R673 with
+* its base grounded and its collector unconnected, is the noise source. The solver has no breakdown model, so the
+* junction is a noise current (INZ, driven by Noise) across a resistor standing in for its DC path. C638 couples
+* it into Tr612 (common emitter), Tr611 follows, and the trimmer Rt663's wiper feeds the voices.
+VCC vcc 0 12              ; +12 V
+C639 vcc d639 10u         ; C639 10mF-35V (10 uF) with R672 on the rail
+R672 d639 0 470           ; R672 470
+R673 vcc nj 470k          ; R673 470K, Tr613's emitter
+INZ 0 nj 0                ; Tr613's junction noise (Noise::setLevel scales it)
+RJ nj 0 1meg              ; the junction's DC path, about 8 V across it (designer's call)
+C638 nj b612 47n          ; C638 47nF
+R678 vcc b612 680k        ; R678 680K
+R670 b612 0 47k           ; R670 47K
+Q612 c612 b612 e612 NPN   ; Tr612
+R669 e612 0 470           ; R669 470
+R671 vcc c612 10k         ; R671 10K, Tr612's load
+Q611 vcc c612 e611 NPN    ; Tr611, emitter follower
+RT663a e611 noise 5k      ; Rt663 10K trimmer, mid-track: emitter end to the wiper
+RT663b noise 0 5k         ; Rt663: wiper to ground; the wiper is the noise line

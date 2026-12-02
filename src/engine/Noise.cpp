@@ -1,0 +1,24 @@
+#include "Noise.h"
+
+#include "Circuits.h"
+
+namespace deeko {
+
+bool Noise::prepare(std::string* err, uint64_t seed)
+{
+    if (!c.load(circuitText("noise"), kSimRate, {}, err)) return false;
+    src = c.source("INZ");
+    out = c.node("noise");
+    gen.seed(seed);
+    c.reset();
+    if (!c.dcConverged()) { if (err) *err = "noise: DC operating point did not converge"; return false; }
+    return true;
+}
+
+void Noise::step()
+{
+    c.setSource(src, level * gen.next());
+    c.step();
+}
+
+} // namespace deeko

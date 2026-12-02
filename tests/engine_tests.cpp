@@ -1,6 +1,8 @@
 // Deeko Box engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
 // Usage: engine_tests [name-filter]
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -14,8 +16,11 @@
 #include "Circuits.h"
 #include "Clock.h"
 #include "Logic.h"
+#include "Noise.h"
+#include "Output.h"
 #include "Pots.h"
 #include "Resampler.h"
+#include "Triggers.h"
 using namespace deeko;
 
 TEST(harness_runs) { CHECK(true, ""); }
@@ -681,6 +686,235 @@ TEST(test_clock_speed_extremes)
         for (int n = 0; n < (int)(4 * kSimRate); ++n) edges += k.step();
         CHECK(edges >= 4, std::to_string(edges) + " edges in 4 s at " + std::to_string(rot));
     }
+}
+
+// ---------------------------------------------------------------- Triggers, noise, output
+
+TEST(test_triggers_dc_op)
+{
+    Triggers t;
+    std::string err;
+    CHECK(t.prepare(&err), err);
+    CHECK(t.circuit().dcConverged(), "DC operating point");
+    for (int p = 0; p < 6; ++p) t.setSelect(p, true, true);
+    double worst = 0;
+    for (int v = 0; v < kVoices; ++v) worst = std::max(worst, std::fabs(t.voiceVolts((Voice)v)));
+    std::printf("     triggers: row lines low, every switch pressed: highest voice input %.3f V\n", worst);
+    CHECK(worst < 0.3, "every trigger near 0 V with the row lines low");
+}
+
+namespace {
+// 20 ms low, 20 ms high on E(pair+1), 20 ms low: each voice's rose() count, and the pulse at `probe`.
+struct TriggerPulse { int rises[kVoices] {}; int total = 0; double widthMs = 0, peak = 0, eHigh = 0; };
+TriggerPulse rowPulse(Triggers& t, int pair, Voice probe)
+{
+    TriggerPulse p;
+    const int n20 = (int)(0.02 * kSimRate), e = t.circuit().node("e" + std::to_string(pair + 1));
+    int above = 0;
+    for (int i = 0; i < 3 * n20; ++i) {
+        t.setRowLines(i >= n20 && i < 2 * n20 ? (uint8_t)(1u << pair) : 0);
+        t.step();
+        for (int v = 0; v < kVoices; ++v) { p.rises[v] += t.rose() >> v & 1; p.total += t.rose() >> v & 1; }
+        above += t.voiceVolts(probe) > 6.0;
+        p.peak = std::max(p.peak, t.voiceVolts(probe));
+        p.eHigh = std::max(p.eHigh, t.circuit().v(e));
+    }
+    p.widthMs = above * 1e3 / kSimRate;
+    return p;
+}
+}
+
+// Pair 2 (0-based) is CLAVE / TRIANGLE on E3.
+TEST(test_triggers_one_edge_per_selected_voice)
+{
+    Triggers t;
+    CHECK(t.prepare(), "prepare");
+    const long long before = g_news;
+    t.setSelect(2, true, false);
+    TriggerPulse p = rowPulse(t, 2, Clave);
+    CHECK(g_news == before, "no allocation in setSelect, setRowLines or step");
+    std::printf("     triggers: 20 ms high on E3 (%.3f V) -> CLAVE input above 6 V for %.3f ms, peak %.3f V\n",
+                p.eHigh, p.widthMs, p.peak);
+    CHECK(p.rises[Clave] == 1, std::to_string(p.rises[Clave]) + " CLAVE edges");
+    CHECK(p.total == 1, std::to_string(p.total) + " edges in all");
+    CHECK_NEAR(p.widthMs, 20.0, 0.05, "the trigger follows E3");
+    CHECK(p.peak > 11.0, "the trigger line reaches +12 V through R516");
+    t.setSelect(2, true, true);
+    p = rowPulse(t, 2, Triangle);
+    std::printf("     triggers: both pressed -> TRIANGLE input above 6 V for %.3f ms, peak %.3f V\n", p.widthMs, p.peak);
+    CHECK(p.rises[Clave] == 1 && p.rises[Triangle] == 1, "one edge each");
+    CHECK(p.total == 2, std::to_string(p.total) + " edges in all");
+}
+
+namespace {
+// In-place radix-2 FFT; a.size() a power of two.
+void fft(std::vector<std::complex<double>>& a)
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const std::complex<double> w1 = std::polar(1.0, -2 * kPi / (double)len);
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w = 1;
+            for (size_t k = 0; k < len / 2; ++k, w *= w1) {
+                const std::complex<double> u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+            }
+        }
+    }
+}
+}
+
+// The generator alone. A single 2 s record's 20 Hz band holds only 9 FFT bins, so its level scatters by about
+// 1.2 dB whatever the generator; the bands are averaged over 16 independent 2 s records (seeds 1-16), which
+// brings that to about 0.3 dB.
+TEST(test_noise_source_flat)
+{
+    const int n = (int)(2 * kSimRate), nfft = 1 << 18, records = 16;
+    std::vector<double> centre, band;
+    for (int k = -17; k <= 13; ++k) centre.push_back(1000 * std::pow(2.0, k / 3.0)); // 19.7 Hz - 20.2 kHz
+    band.assign(centre.size(), 0.0);
+    std::vector<std::complex<double>> x(nfft);
+    double sumSq = 0;
+    for (int s = 1; s <= records; ++s) {
+        GaussNoise g;
+        g.seed((uint64_t)s);
+        std::fill(x.begin(), x.end(), std::complex<double>());
+        for (int i = 0; i < n; ++i) { x[i] = g.next(); sumSq += std::norm(x[i]); }
+        fft(x);
+        for (size_t b = 0; b < centre.size(); ++b) {
+            const int lo = (int)std::ceil(centre[b] * std::pow(2.0, -1.0 / 6) * nfft / kSimRate);
+            const int hi = (int)std::floor(centre[b] * std::pow(2.0, 1.0 / 6) * nfft / kSimRate);
+            double e = 0;
+            for (int k = lo; k <= hi; ++k) e += std::norm(x[k]);
+            band[b] += e / (hi - lo + 1);
+        }
+    }
+    double mean = 0, lo = 1e9, hi = -1e9;
+    for (double& b : band) { b = 10 * std::log10(b); mean += b / band.size(); }
+    for (double b : band) { lo = std::min(lo, b - mean); hi = std::max(hi, b - mean); }
+    const double rms = std::sqrt(sumSq / ((double)n * records));
+    std::printf("     noise: %d third-octave bands 20 Hz-20 kHz within %+.2f / %+.2f dB of their mean; RMS %.4f\n",
+                (int)band.size(), lo, hi, rms);
+    CHECK(lo >= -1 && hi <= 1, "bands within 1 dB of their mean");
+    CHECK_NEAR(rms, 1.0, 0.01, "unit variance");
+
+    // Seeding: the same seed repeats, another seed doesn't.
+    GaussNoise a, b, d;
+    a.seed(1); b.seed(1); d.seed(2);
+    bool same = true, differ = false;
+    for (int i = 0; i < 10000; ++i) { const double va = a.next(); same = same && va == b.next(); differ = differ || va != d.next(); }
+    CHECK(same, "same seed, same samples");
+    CHECK(differ, "different seed, different samples");
+
+    // Level: the junction current's RMS doubles with setLevel (same seed).
+    auto driveRms = [](double level) {
+        Noise nz;
+        CHECK(nz.prepare(nullptr, 7), "prepare");
+        nz.setLevel(level);
+        const int src = nz.circuit().source("INZ");
+        double s = 0;
+        const int m = (int)(0.25 * kSimRate);
+        for (int i = 0; i < m; ++i) { nz.step(); s += nz.circuit().sourceValue(src) * nz.circuit().sourceValue(src); }
+        return std::sqrt(s / m);
+    };
+    const double r1 = driveRms(1e-9), r2 = driveRms(2e-9);
+    std::printf("     noise: drive RMS %.4g A at level 1e-9, %.4g A at 2e-9\n", r1, r2);
+    CHECK_NEAR(r2 / r1, 2.0, 0.02, "RMS doubles with the level");
+    CHECK_NEAR(r1, 1e-9, 0.05e-9, "RMS is the level");
+}
+
+TEST(test_noise_dc_op)
+{
+    Noise nz;
+    std::string err;
+    CHECK(nz.prepare(&err), err);
+    const Circuit& c = nz.circuit();
+    CHECK(c.dcConverged(), "DC operating point");
+    const double c612 = c.v(c.node("c612")), e611 = c.v(c.node("e611")), nj = c.v(c.node("nj"));
+    std::printf("     noise: junction %.3f V, Tr612 collector %.3f V, Tr611 emitter %.3f V, noise line %.3f V\n",
+                nj, c612, e611, nz.volts());
+    CHECK(c612 > 1 && c612 < 11, "Tr612's collector between 1 and 11 V");
+    CHECK(e611 > 1 && e611 < 11, "Tr611's emitter between 1 and 11 V");
+    // Running: the noise line moves, and stepping doesn't allocate.
+    nz.setLevel(1e-8);
+    const double dc = nz.volts();
+    double s = 0;
+    const int m = (int)(0.2 * kSimRate);
+    const long long before = g_news;
+    for (int i = 0; i < m; ++i) { nz.step(); s += (nz.volts() - dc) * (nz.volts() - dc); }
+    CHECK(g_news == before, "no allocation in step");
+    std::printf("     noise: level 1e-8 A -> %.3f mV RMS on the noise line\n", 1e3 * std::sqrt(s / m));
+    CHECK(s > 0, "the noise line moves");
+}
+
+namespace {
+// out()'s 1 kHz amplitude for a 0.1 V 1 kHz sine on BASS DRUM: 50 ms to settle, then 50 whole periods.
+double outputAmp(double level, double volume)
+{
+    Output o;
+    o.setRowLevel(0, level);
+    o.setVolume(volume);
+    CHECK(o.prepare(), "prepare");
+    const int settle = (int)(0.05 * kSimRate), m = (int)(0.05 * kSimRate);
+    double re = 0, im = 0;
+    for (int i = 0; i < settle + m; ++i) {
+        const double ph = 2 * kPi * 1000.0 * i / kSimRate;
+        o.setVoice(BassDrum, 0.1 * std::sin(ph));
+        o.step();
+        if (i >= settle) { re += o.out() * std::cos(ph); im += o.out() * std::sin(ph); }
+    }
+    return 2 * std::sqrt(re * re + im * im) / m;
+}
+}
+
+TEST(test_output_dc_and_gain)
+{
+    Output o;
+    std::string err;
+    CHECK(o.prepare(&err), err);
+    CHECK(o.circuit().dcConverged(), "DC operating point");
+    const long long before = g_news;
+    o.setRowLevel(3, 0.5);
+    o.setVolume(0.7);
+    o.setVoice(Snare, 0.0);
+    double prev = 0, change = 0;
+    for (int i = 0; i < (int)(0.5 * kSimRate); ++i) {
+        o.step();
+        if (i >= (int)(0.4 * kSimRate)) change = std::max(change, std::fabs(o.out() - prev));
+        prev = o.out();
+    }
+    CHECK(g_news == before, "no allocation in the setters or step");
+    std::printf("     output: zero inputs -> %.6f V, largest step over the last 100 ms %.2g V\n", o.out(), change);
+    CHECK(change < 1e-9, "settles to a constant");
+
+    double last = 1e9;
+    bool falling = true;
+    for (double lv : { 1.0, 0.75, 0.5, 0.25, 0.0 }) {
+        const double a = outputAmp(lv, 1.0);
+        std::printf("     output: row level %.2f -> %.4g V\n", lv, a);
+        falling = falling && a < last;
+        last = a;
+    }
+    CHECK(falling, "falls as the row level goes 1 -> 0");
+    const double full = outputAmp(1.0, 1.0);
+    CHECK(full > 0.01, "a 0.1 V input reaches the output");
+    last = 1e9;
+    falling = true;
+    for (double vol : { 1.0, 0.75, 0.5, 0.25, 0.0 }) {
+        const double a = outputAmp(1.0, vol);
+        std::printf("     output: volume %.2f -> %.4g V (%.1f dB)\n", vol, a, 20 * std::log10(a / full));
+        falling = falling && a < last;
+        last = a;
+    }
+    CHECK(falling, "falls as the volume goes 1 -> 0");
+    CHECK(last < full * 1e-4, "volume 0 is more than 80 dB down");
 }
 
 int main(int argc, char** argv)

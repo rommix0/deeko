@@ -1,0 +1,59 @@
+// The noise generator (page 2, top right): Tr613's junction noise, amplified by Tr612 and Tr611.
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <string>
+
+#include "Circuit.h"
+
+namespace deeko {
+
+// Unit-variance Gaussian samples: xorshift64* uniforms through Box-Muller. Seeded, repeatable, no allocation.
+class GaussNoise {
+public:
+    void seed(uint64_t s)
+    {
+        s += 0x9E3779B97F4A7C15ull;            // splitmix64 first, so nearby seeds give unrelated streams
+        s = (s ^ (s >> 30)) * 0xBF58476D1CE4E5B9ull;
+        s = (s ^ (s >> 27)) * 0x94D049BB133111EBull;
+        state = (s ^ (s >> 31)) | 1;           // xorshift needs a nonzero state
+        haveSpare = false;
+    }
+    double next()
+    {
+        if (haveSpare) { haveSpare = false; return spare; }
+        const double u1 = 1.0 - uniform(), u2 = uniform(); // u1 in (0, 1]
+        const double r = std::sqrt(-2.0 * std::log(u1)), a = 6.283185307179586 * u2;
+        spare = r * std::sin(a);
+        haveSpare = true;
+        return r * std::cos(a);
+    }
+
+private:
+    double uniform()                           // [0, 1)
+    {
+        state ^= state >> 12; state ^= state << 25; state ^= state >> 27;
+        return (double)((state * 0x2545F4914F6CDD1Dull) >> 11) * 0x1.0p-53;
+    }
+    uint64_t state = 1;
+    double spare = 0;
+    bool haveSpare = false;
+};
+
+class Noise {
+public:
+    // Loads circuits/noise.cir at kSimRate. Allocates. false if it doesn't load or its DC point doesn't converge.
+    bool prepare(std::string* err = nullptr, uint64_t seed = 1);
+    void setLevel(double amps) { level = amps; } // RMS of the junction's noise current (a tuning value)
+    void step();                               // one sample
+    double volts() const { return c.v(out); }  // Rt663's wiper: the noise line to the voices
+    const Circuit& circuit() const { return c; }
+
+private:
+    Circuit c;
+    GaussNoise gen;
+    int src = -1, out = -1;
+    double level = 0;
+};
+
+} // namespace deeko

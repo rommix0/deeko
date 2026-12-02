@@ -1,0 +1,51 @@
+#include "Triggers.h"
+
+#include "Circuits.h"
+
+namespace deeko {
+
+static constexpr double kVoh = 3.4;          // SN7474 output high (typical, TI datasheet)
+static constexpr double kHalfSupply = 6.0;
+
+bool Triggers::prepare(std::string* err)
+{
+    if (!c.load(circuitText("triggers"), kSimRate, {}, err)) return false;
+    for (int r = 0; r < 6; ++r) {
+        src[r] = c.source("VQ" + std::to_string(r + 1));
+        line[r] = c.node("t" + std::to_string(r + 1));
+    }
+    c.reset();
+    if (!c.dcConverged()) { if (err) *err = "triggers: DC operating point did not converge"; return false; }
+    for (int v = 0; v < kVoices; ++v) prev[v] = voiceVolts((Voice)v);
+    up = 0;
+    return true;
+}
+
+void Triggers::setRowLines(uint8_t lines)
+{
+    for (int r = 0; r < 6; ++r) c.setSource(src[r], (lines >> r & 1) ? kVoh : 0.0);
+}
+
+void Triggers::setSelect(int pair, bool upper, bool lower)
+{
+    sel[pair][0] = upper;
+    sel[pair][1] = lower;
+}
+
+double Triggers::voiceVolts(Voice v) const
+{
+    return sel[kPairOf[v]][kLowerOf[v]] ? c.v(line[kPairOf[v]]) : 0.0;
+}
+
+void Triggers::step()
+{
+    c.step();
+    up = 0;
+    for (int v = 0; v < kVoices; ++v) {
+        const double x = voiceVolts((Voice)v);
+        if (prev[v] <= kHalfSupply && x > kHalfSupply) up |= (uint16_t)(1u << v);
+        prev[v] = x;
+    }
+}
+
+} // namespace deeko
