@@ -26,3 +26,8 @@ set_target_properties(engine_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_B
 add_executable(render tools/render.cpp)
 target_link_libraries(render PRIVATE deeko_engine)
 set_target_properties(render PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# voicesim: one voice netlist alone, driven like the step line drives it, for tools/voicecheck.py.
+add_executable(voicesim tools/voicesim.cpp)
+target_link_libraries(voicesim PRIVATE deeko_engine)
+set_target_properties(voicesim PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

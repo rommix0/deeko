@@ -1,0 +1,20 @@
+{
+ "_note": "Windows render path; on Linux it is build/voicesim (or ~/deekobox-build/voicesim in the WSL build). ref_dir is outside the repo, relative to the repo root.",
+ "ref_dir": "../reference/ComputeRhythm/hits",
+ "renders": "build/renders",
+ "render": "build/Release/voicesim {voice} {seconds} {out}",
+ "voices": {
+  "bassdrum": {"ref": "bassdrum/bassdrum_03.wav", "band": [40, 200], "pitched": true, "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "block1": {"ref": "bongo_high/bongo_high_00.wav", "band": [400, 900], "pitched": true, "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "timbale1": {"ref": "conga/conga_00.wav", "band": [100, 300], "pitched": true, "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "block2": {"ref": "woodblock/woodblock_02.wav", "band": [800, 1600], "pitched": true, "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "clave": {"ref": "click_2k3/click_2k3_09.wav", "band": [1500, 3000], "pitched": true, "seconds": 0.3, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "triangle": {"ref": "triangle/triangle_15.wav", "band": [2000, 8000], "seconds": 0.4, "background": true},
+  "charleston": {"ref": "hihat/hihat_30.wav", "band": [4000, 16000], "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "timbale2": {"ref": "bongo_low/bongo_low_05.wav", "band": [250, 600], "pitched": true, "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "snare": {"ref": "snare/snare_15.wav", "band": [150, 400], "pitched": true, "seconds": 0.4, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "cymbal2": {"ref": "cymbal_b/cymbal_b_14.wav", "band": [3000, 12000], "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "cymbal1": {"ref": "cymbal_a/cymbal_a_03.wav", "band": [4000, 16000], "seconds": 1.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
+  "rollingdrum": {"ref": "rolling_drum/rolling_drum_03.wav", "band": [100, 3000], "seconds": 1.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]}
+ }
+}

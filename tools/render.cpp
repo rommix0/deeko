@@ -1,10 +1,10 @@
 // render: plays a step pattern through the whole machine and writes what it triggers.
-//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N]
+//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--clicks]
 // Pattern file: 6 lines, rows A-F, 16 characters each ('x' = set, '.' = clear), then optional lines
 // `sel <pair 1-6> <a|b|ab>` (a = upper switch, b = lower); a pair without a sel line plays its upper voice.
 // The cells are pressed (down, then up) at 10 ms and START at 0.3 s; row faders at full. Writes a 44.1 kHz mono
-// 32-bit float WAV: the machine's output with a 1 ms full-scale click at each fired voice (the output is silent
-// until the voices exist). Prints one line per trigger, `time_s voice`, time from the start of the file.
+// 32-bit float WAV: the machine's output; with --clicks also a 1 ms
+// full-scale click at each fired voice. Prints one line per trigger, `time_s voice`, time from the start of the file.
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
 // Exit 1 on bad arguments, a step outside the clock's range, a failed prepare or a failed write.
 #include <algorithm>
@@ -85,7 +85,15 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N]");
+    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--clicks]");
+    bool clicksOn = false;
+    for (int i = 4; i < argc; ++i)
+        if (std::string(argv[i]) == "--clicks") {
+            clicksOn = true;
+            for (int j = i; j + 1 < argc; ++j) argv[j] = argv[j + 1];
+            --argc;
+            --i;
+        }
     Controls c;
     for (float& l : c.rowLevel) l = 1;
     double stepMs = 0;
@@ -184,8 +192,9 @@ int main(int argc, char** argv)
             clicks.push_back(pos + f[i].offset);
         }
     }
-    for (long long at : clicks)
-        std::fill(out.begin() + at, out.begin() + std::min<long long>(n, at + sr / 1000), 1.0f);
+    if (clicksOn)
+        for (long long at : clicks)
+            std::fill(out.begin() + at, out.begin() + std::min<long long>(n, at + sr / 1000), 1.0f);
     if (!writeWav(argv[3], out, sr)) return fail(std::string("can't write ") + argv[3]);
     return 0;
 }

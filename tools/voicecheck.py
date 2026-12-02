@@ -26,6 +26,10 @@ tools/voices.json (paths relative to the repo root; "render" and "tunable" only 
 }
 "band" is where the voice's tonal peak is searched. "pitched" adds the pitch to the tuning loss (pin it, or
 the optimiser cheats on it). "bursts" adds the 30 ms burst envelope (multi-pulse voices like a clap).
+"exclude": [[lo, hi], ...] Hz bands zeroed in the reference and in our render before anything is measured
+(mains hum and whines the real unit's recording carries). "background": true subtracts the power spectrum of the
+50 ms of source recording before the reference hit (hit found through ref_dir/index.csv's time_s, source
+ref_dir/../audio/for_sale_480p.wav) from the hit's.
 "render" is run with name=value part overrides appended and must write a WAV at 44.1 kHz.
 References and renders are 44.1 kHz WAVs; renders should be saved at full scale.
 """
@@ -41,6 +45,7 @@ from scipy.signal import butter, sosfilt
 
 SR = 44100
 PEAK = 10 ** (-1 / 20)
+SOURCE = "for_sale_480p.wav"   # under ref_dir/../audio/: the recording the solo hits were cut from
 
 
 # ---------- config ----------
@@ -59,6 +64,53 @@ def voice_cfg(cfg, name):
     v = dict(cfg["voices"][name])
     v["path"] = os.path.join(cfg["ref_dir"], v["ref"])
     return v
+
+
+# ---------- reference clean-up: excluded bands, background ----------
+
+def strip_bands(x, bands):
+    """x with every FFT bin inside the [lo, hi] Hz bands zeroed."""
+    X, f = np.fft.rfft(x), np.fft.rfftfreq(len(x), 1 / SR)
+    for lo, hi in bands:
+        X[(f >= lo) & (f <= hi)] = 0
+    return np.fft.irfft(X, len(x))
+
+
+def subtract_background(x, bg):
+    """Spectral subtraction: bg's power spectrum (Hann window, scaled so a steady tone reads the same height as in
+    x's unwindowed FFT) off x's, x's phase kept. ponytail: coherent scaling over-subtracts broadband noise; fine for
+    the whines this is for, a Welch estimate if it ever has to clean noise."""
+    n = 1 << int(np.ceil(np.log2(len(x))))
+    w = np.hanning(len(bg))
+    X = np.fft.rfft(x, n)
+    pb = np.abs(np.fft.rfft(bg * w, n)) ** 2 * (len(x) / w.sum()) ** 2
+    p = np.abs(X) ** 2
+    return np.fft.irfft(X * np.sqrt(np.maximum(p - pb, 0) / (p + 1e-30)), n)[: len(x)]
+
+
+def prepare(x, v, bg=None):
+    """What gets measured: the config's background subtracted (if bg is given) and its excluded bands zeroed."""
+    if v.get("background") and bg is not None:
+        x = subtract_background(x, bg)
+    return strip_bands(x, v["exclude"]) if v.get("exclude") else x
+
+
+def load_ref(cfg, v):
+    """The reference hit, cleaned up as its config says."""
+    x, bg = read(v["path"]), None
+    if v.get("background"):
+        import csv
+        with open(os.path.join(cfg["ref_dir"], "index.csv"), newline="") as f:
+            t = next(float(r["time_s"]) for r in csv.DictReader(f) if r["file"].replace("\\", "/") == v["ref"])
+        src = read(os.path.join(cfg["ref_dir"], "..", "audio", SOURCE), resample=True)
+        src = src / np.abs(src).max()  # the hit files are cut from the recording normalised to its peak
+        end = int(round(t * SR)) - MS  # the hit file starts 1 ms before its onset
+        bg = src[end - 50 * MS:end]
+    return prepare(x, v, bg)
+
+
+def load_ours(path, v):
+    return prepare(read(path), dict(v, background=False))
 
 
 # ---------- measurement (compare.py) ----------
@@ -213,7 +265,7 @@ def cmd_compare(cfg, args):
         if not os.path.exists(path):
             print(f"{name:5} (no render yet)")
             continue
-        o, r = measure(from_onset(read(path)), v["band"]), measure(from_onset(read(v["path"])), v["band"])
+        o, r = measure(from_onset(load_ours(path, v)), v["band"]), measure(from_onset(load_ref(cfg, v)), v["band"])
         print(f"{name:5} {o['peak']:7.0f}/{r['peak']:<7.0f} {o['centroid']:7.0f}/{r['centroid']:<7.0f} "
               f"{o['d20']:6.1f}/{r['d20']:<6.1f} {o['d40']:6.1f}/{r['d40']:<6.1f} "
               f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f}")
@@ -224,7 +276,7 @@ def cmd_bands(cfg, args):
     print("band Hz  " + " ".join(f"{c:>6.0f}" for c in CENTRES))
     for name in args[1:] or list(cfg["voices"]):
         v = voice_cfg(cfg, name)
-        ours, ref = from_onset(read(os.path.join(renders, f"{name}.wav"))), from_onset(read(v["path"]))
+        ours, ref = from_onset(load_ours(os.path.join(renders, f"{name}.wav"), v)), from_onset(load_ref(cfg, v))
         d = measure(ours, v["band"])["bands"] - measure(ref, v["band"])["bands"]
         print(f"{name:8s} " + " ".join(f"{x:+6.1f}" for x in d) + f"   click {click_db(ours):+.1f} / {click_db(ref):+.1f} dB")
 
@@ -344,7 +396,7 @@ def render(cfg, voice, parts):
         r = subprocess.run(cmd + [f"{k}={val:.6g}" for k, val in parts.items()], capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip())
-        return read(out)
+        return load_ours(out, v)
 
 
 def cmd_tune(cfg, args):
@@ -358,7 +410,7 @@ def cmd_tune(cfg, args):
     if not spec or "render" not in cfg:
         sys.exit(f"tune needs \"render\" and \"tunable\".{voice} in the config (parts within tolerance only)")
     v = voice_cfg(cfg, voice)
-    r = features(read(v["path"]), v)
+    r = features(load_ref(cfg, v), v)
     lo, hi = np.array([s[1] for s in spec], float), np.array([s[2] for s in spec], float)
 
     def parts(z):
@@ -421,6 +473,29 @@ def cmd_selftest(_cfg, _args):
         assert steps == [0, 2, 4, 6, 8, 10, 12, 14], steps
         cmd_pairs(None, [os.path.join(d, "hits")] * 2)
         cmd_abpair(None, [rec, rec, os.path.join(d, "pat_ab.wav")])
+
+    # exclude: a tone inside an excluded band changes nothing; background: a constant whine under a hit goes away.
+    ex = {"band": [40, 200], "exclude": [[3300, 3550]]}
+    tone = 0.5 * np.sin(2 * np.pi * 3400 * t)  # 1700 whole cycles in 0.5 s
+    a80 = hit(80, 0.15)
+    base = band_dist(measure(from_onset(a80), ex["band"]), measure(from_onset(a80 + tone), ex["band"]))
+    assert base > 3, f"the tone must matter without exclude ({base:.2f})"
+    d = band_dist(measure(from_onset(prepare(a80, ex)), ex["band"]), measure(from_onset(prepare(a80 + tone, ex)), ex["band"]))
+    assert d < 0.5, f"an excluded tone leaves the band distance unchanged ({d:.2f})"
+    whine = 0.3 * np.sin(2 * np.pi * 3400 * np.arange(SR) / SR)  # 1 s of whine; the hit starts at 0.5 s
+    rec = whine.copy()
+    rec[SR // 2:] += np.concatenate([a80, np.zeros(SR - SR // 2 - len(a80))])
+    bgv = {"band": [40, 200], "background": True}
+    seg, bg = rec[SR // 2 - MS:], rec[SR // 2 - MS - 50 * MS:SR // 2 - MS]
+    def whine_db(y):
+        X = np.abs(np.fft.rfft(y, 1 << 16)) ** 2
+        f = np.fft.rfftfreq(1 << 16, 1 / SR)
+        return 10 * np.log10(X[(f > 3300) & (f < 3550)].sum() / X.sum())
+    before, after = whine_db(seg), whine_db(prepare(seg, bgv, bg))
+    assert before - after > 20, f"whine {before:.1f} dB of the hit's power before, {after:.1f} after"
+    dd = band_dist(measure(from_onset(prepare(seg, bgv, bg)), bgv["band"]), measure(from_onset(a80), bgv["band"]))
+    d0 = band_dist(measure(from_onset(seg), bgv["band"]), measure(from_onset(a80), bgv["band"]))
+    assert dd < d0 / 2, f"background-subtracted hit is closer to the clean hit ({dd:.2f}, was {d0:.2f})"
     print("SELFTEST OK")
 
 
