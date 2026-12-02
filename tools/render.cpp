@@ -6,11 +6,12 @@
 // 32-bit float WAV: the machine's output with a 1 ms full-scale click at each fired voice (the output is silent
 // until the voices exist). Prints one line per trigger, `time_s voice`, time from the start of the file.
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
-// Exit 1 on bad arguments or a failed prepare.
+// Exit 1 on bad arguments, a step outside the clock's range, a failed prepare or a failed write.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -45,21 +46,29 @@ double clockPeriod(double rot)
     return rises.size() < 9 ? -1 : (rises[8] - rises[0]) / 8 * 1e3 / kSimRate;
 }
 
-// The period falls as the speed rises. Within 0.005 ms of the target, or the closest a float rotation gets.
-float speedFor(double targetMs, double& periodMs)
+// The period falls as the speed rises; a stopped clock (-1) counts as too slow. false unless some rotation's
+// period is within 0.005 ms of the target.
+bool speedFor(double targetMs, float& rot, double& periodMs)
 {
     double lo = 0, hi = 1;
-    float mid = 0.5f;
     for (int i = 0; i < 40; ++i) {
-        mid = (float)(0.5 * (lo + hi));
-        periodMs = clockPeriod(mid);
-        if (std::fabs(periodMs - targetMs) <= 0.005) break;
-        (periodMs > targetMs ? lo : hi) = mid;
+        rot = (float)(0.5 * (lo + hi));
+        periodMs = clockPeriod(rot);
+        if (periodMs >= 0 && std::fabs(periodMs - targetMs) <= 0.005) return true;
+        (periodMs < 0 || periodMs > targetMs ? lo : hi) = rot;
     }
-    return mid;
+    return false;
 }
 
-void writeWav(const char* path, const std::vector<float>& x, int sr)
+// The whole of s as a finite number.
+bool number(const char* s, double& v)
+{
+    char* end = nullptr;
+    v = std::strtod(s, &end);
+    return end != s && *end == 0 && std::isfinite(v);
+}
+
+bool writeWav(const char* path, const std::vector<float>& x, int sr)
 {
     std::ofstream f(path, std::ios::binary);
     auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
@@ -69,6 +78,8 @@ void writeWav(const char* path, const std::vector<float>& x, int sr)
     u32(16); u16(3); u16(1); u32(sr); u32(sr * 4); u16(4); u16(32);
     f.write("data", 4); u32(bytes);
     f.write(reinterpret_cast<const char*>(x.data()), bytes);
+    f.close();
+    return !f.fail();
 }
 }
 
@@ -78,16 +89,28 @@ int main(int argc, char** argv)
     Controls c;
     for (float& l : c.rowLevel) l = 1;
     double stepMs = 0;
+    bool speedSet = false;
+    if ((argc - 4) % 2) return fail(std::string("missing value after ") + argv[argc - 1]);
     for (int i = 4; i + 1 < argc; i += 2) {
         const std::string opt = argv[i];
-        if (opt == "--speed") c.speed = std::stof(argv[i + 1]);
-        else if (opt == "--step-ms") stepMs = std::stod(argv[i + 1]);
-        else if (opt == "--timesig") c.timeSig = std::stoi(argv[i + 1]);
-        else return fail("unknown option " + opt);
+        double v = 0;
+        if (!number(argv[i + 1], v)) return fail(opt + ": not a number: " + argv[i + 1]);
+        if (opt == "--speed") {
+            if (v < 0 || v > 1) return fail("--speed must be 0..1");
+            c.speed = (float)v;
+            speedSet = true;
+        } else if (opt == "--step-ms") {
+            if (v <= 0) return fail("--step-ms must be positive");
+            stepMs = v;
+        } else if (opt == "--timesig") {
+            if (v != 16 && v != 15 && v != 12 && v != 10 && v != 9 && v != 6 && v != 5)
+                return fail("--timesig must be one of 16 15 12 10 9 6 5");
+            c.timeSig = (int)v;
+        } else return fail("unknown option " + opt);
     }
-    if ((argc - 4) % 2) return fail(std::string("missing value after ") + argv[argc - 1]);
-    const double seconds = std::stod(argv[2]);
-    if (seconds <= 0) return fail("seconds must be positive");
+    if (speedSet && stepMs > 0) return fail("give --speed or --step-ms, not both");
+    double seconds = 0;
+    if (!number(argv[2], seconds) || seconds <= 0 || seconds > 600) return fail("seconds must be a number in (0, 600]");
 
     std::ifstream in(argv[1]);
     if (!in) return fail(std::string("can't read ") + argv[1]);
@@ -117,7 +140,11 @@ int main(int argc, char** argv)
 
     if (stepMs > 0) {
         double got = 0;
-        c.speed = speedFor(stepMs, got);
+        if (!speedFor(stepMs, c.speed, got)) {
+            char msg[96];
+            std::snprintf(msg, sizeof msg, "no SPEED gives %g ms (range %.1f..%.1f ms)", stepMs, clockPeriod(1), clockPeriod(0));
+            return fail(msg);
+        }
         std::fprintf(stderr, "render: SPEED %.6f gives %.4f ms a step\n", c.speed, got);
     }
 
@@ -159,6 +186,6 @@ int main(int argc, char** argv)
     }
     for (long long at : clicks)
         std::fill(out.begin() + at, out.begin() + std::min<long long>(n, at + sr / 1000), 1.0f);
-    writeWav(argv[3], out, sr);
+    if (!writeWav(argv[3], out, sr)) return fail(std::string("can't write ") + argv[3]);
     return 0;
 }
