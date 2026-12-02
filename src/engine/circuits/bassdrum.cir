@@ -1,4 +1,4 @@
-* BASS DRUM (page 2), Tr601. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* BASS DRUM (page 2), Tr601. Netlist conventions: Voices.h. Tuned (round 2): the trimmer for decay, the twin-T and beta within tolerance (each line keeps its drawn value).
 * Differs: collector load R610 68K (33K in the others); R602 22K in the trigger leg.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
 * couples through C604 into node a; from a, the R arm (R608, R607, with C605 from their middle m to ground) and the
@@ -18,15 +18,15 @@ R603 k j 6.8k  ; R603 6,8K, C arm middle to j
 R604 j 0 10k  ; R604 10K, j to ground
 R610 vcc c 68k  ; R610 68K, collector load
 R606 c b 1.5meg  ; R606 1,5M, collector-to-base bias
-Q601 c b e NPN bf=600  ; Tr601 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
-Rt605a e 0 1100  ; trimmer 2,2K: the emitter end to the wiper (grounded), mid-track
-Rt605b 0 0 1100  ; trimmer 2,2K: the wiper to the far end, both on the ground rail
+Q601 c b e NPN bf=651  ; Tr601 BC173C; tuned (round 2): beta 651 (C grade 420-800)
+Rt605a e 0 996.6  ; trimmer 2,2K: the emitter end to the wiper (grounded); tuned (round 2) for decay: position 0.547, the free-running edge 0.833 (367 ohms)
+Rt605b 0 0 1203.4  ; trimmer 2,2K: the wiper to the far end, both on the ground rail (position 0.547)
 C604 c a 47n  ; C604 47n, collector coupling
-C603 a k 47n  ; C603 47n, C arm, collector side
-C602 b k 47n  ; C602 47n, C arm, base side
-R608 a m 56k  ; R608 56K, R arm, collector side
-R607 b m 56k  ; R607 56K, R arm, base side
-C605 m 0 100n  ; reading: C605 100nF here and C606 at the output: labels between the caps; the board (page 11) prints C605 100nF, C606 33nF
+C603 a k 51.7n  ; C603 47n, C arm, collector side; tuned (round 2): drawn 47n, +10.0% (tolerance 10%)
+C602 b k 42.8n  ; C602 47n, C arm, base side; tuned (round 2): drawn 47n, -8.9% (tolerance 10%)
+R608 a m 58.3k  ; R608 56K, R arm, collector side; tuned (round 2): drawn 56k, +4.1% (tolerance 5%)
+R607 b m 57.5k  ; R607 56K, R arm, base side; tuned (round 2): drawn 56k, +2.7% (tolerance 5%)
+C605 m 0 94.7n  ; reading: C605 100nF here and C606 at the output: labels between the caps; the board (page 11) prints C605 100nF, C606 33nF; tuned (round 2): drawn 100n, -5.3% (tolerance 10%)
 R609 a out 22k  ; R609 22K, output series
 C606 out 0 33n  ; reading: C606 33nF, output shunt (upper label, right-hand cap; twin-T balance puts 100n at m)
 RMIX out 0 33k  ; R611 33K, mixing resistor (output.cir has the same)

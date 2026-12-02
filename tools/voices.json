@@ -16,5 +16,14 @@
   "cymbal2": {"ref": "cymbal_b/cymbal_b_14.wav", "band": [3000, 12000], "seconds": 0.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
   "cymbal1": {"ref": "cymbal_a/cymbal_a_03.wav", "band": [4000, 16000], "seconds": 1.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]},
   "rollingdrum": {"ref": "rolling_drum/rolling_drum_03.wav", "band": [100, 3000], "seconds": 1.5, "exclude": [[40, 60], [3300, 3550], [6650, 6950]]}
+ },
+ "_tunable": "Ringers (Task 5): the emitter trimmer, held back from the free-running edge (where it stops falling 60 dB within 1 s); the twin-T's arms: resistors 5%, caps 10% (the type isn't drawn: film's tolerance, the narrower); beta 420-800. The CLAVE's R631 is the by-ear departure (drawn 56K, taken as 15K), 5% around it.",
+ "tunable": {
+  "bassdrum": [["trim:Rt605", 0.3, 0.75], ["C603", 42.3e-9, 51.7e-9], ["C602", 42.3e-9, 51.7e-9], ["R608", 53200, 58800], ["R607", 53200, 58800], ["C605", 90e-9, 110e-9], ["Q601", 420, 800]],
+  "timbale1": [["trim:R616", 0.4, 0.86], ["C609", 19.8e-9, 24.2e-9], ["C608", 19.8e-9, 24.2e-9], ["R618", 53200, 58800], ["R617b", 53200, 58800], ["C651", 29.7e-9, 36.3e-9], ["Q602", 420, 800]],
+  "timbale2": [["trim:R720", 0.4, 0.70], ["C665", 9e-9, 11e-9], ["C664", 9e-9, 11e-9], ["R722", 44650, 49350], ["R721", 44650, 49350], ["C667", 19.8e-9, 24.2e-9], ["Q619", 420, 800]],
+  "block1": [["trim:Rt689", 0.5, 0.80], ["C642", 6.12e-9, 7.48e-9], ["C647", 6.12e-9, 7.48e-9], ["R685", 31350, 34650], ["R684", 31350, 34650], ["C644", 19.8e-9, 24.2e-9], ["Q615", 420, 800]],
+  "clave": [["trim:R627", 0.1, 0.32], ["C614", 1.98e-9, 2.42e-9], ["C613", 1.98e-9, 2.42e-9], ["R631", 14250, 15750], ["R630", 14250, 15750], ["C616", 29.7e-9, 36.3e-9], ["Q603", 420, 800]],
+  "block2": [["trim:Rt694", 0.4, 0.66], ["C649", 4.23e-9, 5.17e-9], ["C648", 2.97e-9, 3.63e-9], ["R695", 31350, 34650], ["R694", 31350, 34650], ["C651", 9e-9, 11e-9], ["Q616", 420, 800]]
  }
 }

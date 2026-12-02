@@ -269,13 +269,14 @@ TEST(test_voice_speed_wakes)
     CHECK(b.asleep(), "the same value doesn't wake it");
 }
 
-// ---- The six ringers: drawn values, trimmers at mid-track ----
+// ---- The six ringers, tuned to the solo runs (round 2) ----
 
 namespace {
 struct Ringer { Voice v; const char* tr; double recordedHz; };
-// Recorded pitches of the solo runs (the hits README), rounded.
-constexpr Ringer kRingers[] = { { BassDrum, "Tr601", 77 }, { Timbal1, "Tr602", 169 }, { Clave, "Tr603", 2300 },
-                                { Block1, "Tr615", 570 }, { Block2, "Tr616", 1130 }, { Timbale2, "Tr619", 376 } };
+// Recorded pitches of the solo runs: `voicecheck.py compare`'s peak (the reference hit's FFT peak in its band,
+// 0.67 Hz bins), measured 2026-12-02. BLOCK 1 is 621 Hz and BLOCK 2 1158 Hz, not the hits README's 570 and 1130.
+constexpr Ringer kRingers[] = { { BassDrum, "Tr601", 76.7 }, { Timbal1, "Tr602", 168.2 }, { Clave, "Tr603", 2350.5 },
+                                { Block1, "Tr615", 621.1 }, { Block2, "Tr616", 1158.1 }, { Timbale2, "Tr619", 375.5 } };
 constexpr double kGateMs = 32.677;   // the step line's high time at SPEED 0.904572 (voicesim's kGateMs)
 constexpr float kSpeed = 0.904572f;  // the sale video's 164 ms grid
 
@@ -428,19 +429,27 @@ TEST(test_ringers_fire)
     }
 }
 
-// Report: each ringer's ring frequency (rising zero crossings, high-passed at half the recording's pitch, over the
-// first 10 periods from 5 ms after its edge) beside the recording's. Asserts only a factor of 2, a gross misreading;
-// tuning to 1% comes later.
-TEST(test_ringers_pitch_report)
+// Each ringer's ring frequency (rising zero crossings, high-passed at half the recording's pitch, over the first 10
+// periods from 5 ms after its edge) within 1% of the recording's. And it never free-runs: 1 s after its strike it
+// is 60 dB below its peak (the largest |out - rest| over 1.00-1.05 s against the largest over the whole run).
+TEST(test_ringers_pitch)
 {
     for (const Ringer& g : kRingers) {
+        const std::string name = kNetlist[g.v];
         long long caps = 0;
-        const std::vector<double> y = ringAlone(g.v, 0.4, caps);
+        const std::vector<double> y = ringAlone(g.v, 1.06, caps);
+        if (y.empty()) continue;
         const double hz = ringHz(y, g.recordedHz / 2, samples(0.015), 10);
-        std::printf("     %-9s rings at %7.1f Hz, the recording %6.0f Hz (%+.1f%%)\n", kNetlist[g.v], hz, g.recordedHz,
-                    (hz / g.recordedHz - 1) * 100);
-        CHECK(std::isfinite(hz) && hz > g.recordedHz / 2 && hz < g.recordedHz * 2,
-              std::string(kNetlist[g.v]) + ": within a factor of 2 of the recording");
-        CHECK(caps == 0, std::string(kNetlist[g.v]) + ": no cap hits");
+        double peak = 0, late = 0;
+        for (size_t i = 0; i < y.size(); ++i) {
+            peak = std::max(peak, std::fabs(y[i]));
+            if ((int)i >= samples(1.01)) late = std::max(late, std::fabs(y[i]));   // the strike is at 10 ms
+        }
+        const double lateDb = 20 * std::log10(late / peak + 1e-30);
+        std::printf("     %-9s rings at %7.1f Hz, the recording %6.1f Hz (%+.2f%%); 1 s after its strike %.0f dB\n",
+                    name.c_str(), hz, g.recordedHz, (hz / g.recordedHz - 1) * 100, lateDb);
+        CHECK(std::isfinite(hz) && std::fabs(hz / g.recordedHz - 1) < 0.01, name + ": within 1% of the recording");
+        CHECK(lateDb < -60, name + ": 60 dB below its peak 1 s after its strike (doesn't free-run)");
+        CHECK(caps == 0, name + ": no cap hits");
     }
 }

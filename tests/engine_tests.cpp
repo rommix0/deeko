@@ -1213,10 +1213,12 @@ TEST(test_machine_reprepare_keeps_state)
 // expected once a Newton-solved transistor reaches the output (was 0x27828e2fe8294ee9 on both). Re-pinned 2026-12-02
 // (the CLAVE's round-1 trimmer): at mid-track the CLAVE free-ran, unselected, under the whole pattern (output peak
 // 0.352); with R627 at 0.11 it is silent until struck (peak 0.194). Was 0x66d1b58b260c8d12 / 0xae12904ff5eb7889.
+// Re-pinned 2026-12-02 (the ringers tuned to the solo runs, round 2: trimmers and twin-T parts, the CLAVE's R631):
+// output peak 0.194 -> 0.181. Was 0x7324ad4c05318747 / 0xf55e78729fdfdcae.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x7324ad4c05318747ull;
+constexpr uint64_t kGoldenMachine = 0x703e268d9ee92c58ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xf55e78729fdfdcaeull;
+constexpr uint64_t kGoldenMachine = 0x288ed5dfffb36951ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

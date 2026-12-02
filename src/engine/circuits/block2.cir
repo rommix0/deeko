@@ -1,4 +1,4 @@
-* BLOCK 2 (page 2), Tr616. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* BLOCK 2 (page 2), Tr616. Netlist conventions: Voices.h. Tuned (round 2): the trimmer for decay, the twin-T and beta within tolerance (each line keeps its drawn value).
 * Differs: the C arm is unequal (C648 3,3n base side, C649 4,7n collector side); R693 220K in the trigger leg; R697b
 * 4K7 in the C arm's k-to-j leg.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
@@ -19,15 +19,15 @@ R697b k j 4.7k  ; reading: R697 4K7, the drawing numbers it R697 too (R697 is al
 R691 j 0 10k  ; R691 10K, j to ground
 R697 vcc c 33k  ; R697 33K, collector load
 R696 c b 1.5meg  ; R696 1,5M, collector-to-base bias
-Q616 c b e NPN bf=600  ; Tr616 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
-Rt694a e 0 235  ; trimmer 470: the emitter end to the wiper (grounded), mid-track
-Rt694b 0 0 235  ; trimmer 470: the wiper to the far end, both on the ground rail
+Q616 c b e NPN bf=535  ; Tr616 BC173C; tuned (round 2): beta 535 (C grade 420-800)
+Rt694a e 0 233.59  ; trimmer 470: the emitter end to the wiper (grounded); tuned (round 2) for decay: position 0.503, the free-running edge 0.628 (175 ohms)
+Rt694b 0 0 236.41  ; trimmer 470: the wiper to the far end, both on the ground rail (position 0.503)
 C650 c a 47n  ; C650 47n, collector coupling
-C649 a k 4.7n  ; C649 4,7n, C arm, collector side
-C648 b k 3.3n  ; C648 3,3n, C arm, base side
-R695 a m 33k  ; R695 33K, R arm, collector side
-R694 b m 33k  ; R694 33K, R arm, base side
-C651 m 0 10n  ; C651 10n, R arm middle to ground
+C649 a k 4.65n  ; C649 4,7n, C arm, collector side; tuned (round 2): drawn 4.7n, -1.1% (tolerance 10%)
+C648 b k 3.493n  ; C648 3,3n, C arm, base side; tuned (round 2): drawn 3.3n, +5.8% (tolerance 10%)
+R695 a m 32.29k  ; R695 33K, R arm, collector side; tuned (round 2): drawn 33k, -2.2% (tolerance 5%)
+R694 b m 32.73k  ; R694 33K, R arm, base side; tuned (round 2): drawn 33k, -0.8% (tolerance 5%)
+C651 m 0 10.92n  ; C651 10n, R arm middle to ground; tuned (round 2): drawn 10n, +9.2% (tolerance 10%)
 R698 a out 47k  ; R698 47K, output series
 C652 out 0 4.7n  ; C652 4,7n, output shunt
 RMIX out 0 47k  ; R699 47K, mixing resistor (output.cir has the same)

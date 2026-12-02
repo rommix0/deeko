@@ -25,10 +25,13 @@ tools/voices.json (paths relative to the repo root; "render" and "tunable" only 
   "tunable": {"bd": [["bd.Q10", 150, 600], ["bd.C44", 19.8e-9, 24.2e-9]]}
 }
 "band" is where the voice's tonal peak is searched. "pitched" adds the pitch to the tuning loss (pin it, or
-the optimiser cheats on it). "bursts" adds the 30 ms burst envelope (multi-pulse voices like a clap).
-"exclude": [[lo, hi], ...] Hz bands left out of the spectral measures only (1/3-octave levels and band distance,
-centroid), in the reference and in our render (mains hum and whines the real unit's recording carries). The signal
-itself is never filtered: decays, envelopes, attack, onset-to-peak and pitch see it whole. "background": true subtracts the power spectrum of the
+the optimiser cheats on it) and takes the loss's decay from the band-passed decays (bp20/bp40: the 5 ms RMS of the
+signal through a half-octave-each-side band-pass around its own peak, so the recording's hum and whines, far outside
+that band, don't lengthen the target). "bursts" adds the 30 ms burst envelope (multi-pulse voices like a clap).
+"exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
+centroid) and, through time-domain band-stops, of the loss's band envelopes, in the reference and in our render
+(mains hum and whines the real unit's recording carries). The FFT of the signal is never zeroed: decays, attack,
+onset-to-peak and pitch see it whole. "background": true subtracts the power spectrum of the
 50 ms of source recording before the reference hit (hit found through ref_dir/index.csv's time_s, source
 ref_dir/../audio/for_sale_480p.wav) from the hit's.
 "render" is run with name=value part overrides appended and must write a WAV at 44.1 kHz.
@@ -187,11 +190,14 @@ def measure(x, band, exclude=None):
         spec[(freqs >= lo) & (freqs <= hi)] = 0
     levels = np.array([10 * np.log10(np.sum(spec[(freqs >= c / 2 ** (1 / 6)) & (freqs < c * 2 ** (1 / 6))] ** 2) + 1e-20)
                        for c in CENTRES])
+    peak = freqs[in_band][np.argmax(mag[in_band])]
+    bp = sosfilt(butter(2, [peak / 2 ** 0.5, min(peak * 2 ** 0.5, 0.45 * SR)], "band", fs=SR, output="sos"), x)
     return {
-        "peak": freqs[in_band][np.argmax(mag[in_band])],
+        "peak": peak,
         "centroid": float(np.sum(freqs * spec) / np.sum(spec)),
         "d20": decay_ms(x, -20), "d40": decay_ms(x, -40),
         "sd20": smoothed_decay_ms(x), "tpk": onset_to_peak_ms(x),
+        "bp20": smoothed_decay_ms(bp), "bp40": smoothed_decay_ms(bp, -40),
         "bands": levels - levels.max(),
     }
 
@@ -226,10 +232,13 @@ def db(v):
     return max(-60.0, 20 * np.log10(v + 1e-9))
 
 
-def band_env(x):
-    """Band levels over the first 80 ms in five windows, plus a 5 ms broadband RMS over 150 ms."""
+def band_env(x, exclude=None):
+    """Band levels over the first 80 ms in five windows, plus a 5 ms broadband RMS over 150 ms. exclude: each band
+    taken out first by a 2nd-order Butterworth band-stop (a filter, not FFT zeroing: R11)."""
     o = int(np.argmax(np.abs(x) > 0.05))
     x = sosfilt(HP20, x[max(0, o - 20):])
+    for lo, hi in exclude or []:
+        x = sosfilt(butter(2, [lo, hi], "bandstop", fs=SR, output="sos"), x)
     n = 5 * MS
     out = [db(np.sqrt(np.mean(x[i:i + n] ** 2))) for i in range(0, int(0.15 * SR), n)]
     for sos in TBANDS:
@@ -248,7 +257,7 @@ def ms_env(x, ms):
 def features(x, v):
     x = to16(x)
     f = {"m": measure(x[int(np.argmax(np.abs(x) > 0.05)):], v["band"], v.get("exclude")),
-         "env": band_env(x), "atk": ms_env(x, 16)}
+         "env": band_env(x, v.get("exclude")), "atk": ms_env(x, 16)}
     if v.get("bursts"):
         f["burst"] = ms_env(x, 31)
     return f
@@ -259,7 +268,8 @@ def loss(f, r, v):
     Every term is added with +=: one '=' once silently dropped the time terms for two rounds."""
     m, rm = f["m"], r["m"]
     total = band_dist(m, rm)
-    total += 10 * (abs(m["sd20"] - rm["sd20"]) / rm["sd20"] + 0.5 * abs(m["d40"] - rm["d40"]) / rm["d40"])
+    d20, d40 = ("bp20", "bp40") if v.get("pitched") else ("sd20", "d40")
+    total += 10 * (abs(m[d20] - rm[d20]) / rm[d20] + 0.5 * abs(m[d40] - rm[d40]) / rm[d40])
     total += 10 * abs(m["centroid"] - rm["centroid"]) / rm["centroid"]
     if v.get("pitched"):
         total += 40 * abs(m["peak"] - rm["peak"]) / rm["peak"]
@@ -276,8 +286,8 @@ def loss(f, r, v):
 def cmd_compare(cfg, args):
     renders = args[0] if args else cfg["renders"]
     print(f"{'voice':5} {'peak Hz':>15} {'centroid Hz':>15} {'-20dB ms':>13} {'-40dB ms':>13} "
-          f"{'smooth-20 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12}")
-    print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15} {'ours / ref':>13} {'ours / ref':>13} {'ours / ref':>13} {'ours / ref':>11}")
+          f"{'smooth-20 ms':>13} {'bp-20 ms':>13} {'bp-40 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12}")
+    print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15}" + f" {'ours / ref':>13}" * 5 + f" {'ours / ref':>11}")
     for name in cfg["voices"]:
         v, path = voice_cfg(cfg, name), os.path.join(renders, f"{name}.wav")
         if not os.path.exists(path):
@@ -287,7 +297,8 @@ def cmd_compare(cfg, args):
         o, r = measure(from_onset(load_ours(path, v)), v["band"], ex), measure(from_onset(load_ref(cfg, v)), v["band"], ex)
         print(f"{name:5} {o['peak']:7.0f}/{r['peak']:<7.0f} {o['centroid']:7.0f}/{r['centroid']:<7.0f} "
               f"{o['d20']:6.1f}/{r['d20']:<6.1f} {o['d40']:6.1f}/{r['d40']:<6.1f} "
-              f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f}")
+              f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['bp20']:6.1f}/{r['bp20']:<6.1f} {o['bp40']:6.1f}/{r['bp40']:<6.1f} "
+              f"{o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f}")
 
 
 def cmd_bands(cfg, args):
@@ -505,6 +516,15 @@ def cmd_selftest(_cfg, _args):
     # exclude never touches the time domain: a 55 Hz hit with 40-60 Hz excluded keeps its pitch and its decay.
     m = measure(from_onset(a), v["band"], [[40, 60]])
     assert abs(m["peak"] - 55) < 2 and 100 < m["sd20"] < 140, (m["peak"], m["sd20"])
+    # R13: a 48 Hz hum at -30 dB under a 300 Hz hit lengthens its broadband -40 dB decay but not its band-passed one,
+    # and band_env with the hum excluded sees the clean hit.
+    h300, hum = hit(300, 0.02), 10 ** (-30 / 20) * np.sin(2 * np.pi * 48 * t)
+    mc, mh = measure(from_onset(h300), [100, 600]), measure(from_onset(h300 + hum), [100, 600])
+    assert mh["d40"] > 2 * mc["d40"], (mh["d40"], mc["d40"])
+    assert abs(mh["bp40"] / mc["bp40"] - 1) < 0.05 and abs(mh["bp20"] / mc["bp20"] - 1) < 0.05, (mh, mc)
+    ec, eh = band_env(h300), band_env(h300 + hum, [[40, 60]])
+    assert np.sqrt(np.mean((band_env(h300 + hum) - ec) ** 2)) > 3, "the hum must matter without exclude"
+    assert np.sqrt(np.mean((eh - ec) ** 2)) < 2, np.sqrt(np.mean((eh - ec) ** 2))  # 10 dB without exclude
     whine = 0.3 * np.sin(2 * np.pi * 3400 * np.arange(SR) / SR)  # 1 s of whine; the hit starts at 0.5 s
     rec = whine.copy()
     rec[SR // 2:] += np.concatenate([a80, np.zeros(SR - SR // 2 - len(a80))])

@@ -1,4 +1,4 @@
-* TIMBAL 2 (page 2), Tr619. Netlist conventions: Voices.h. Values as drawn, the trimmer at mid-track.
+* TIMBAL 2 (page 2), Tr619. Netlist conventions: Voices.h. Tuned (round 2): the trimmer for decay, the twin-T and beta within tolerance (each line keeps its drawn value).
 * Differs: collector load R724 10K; R717 220K in the trigger leg. Reading: the emitter crosses the R721
 * line at a junction dot on the drawing (base tied to emitter); taken as a crossing, as in the other five.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
@@ -19,15 +19,15 @@ R718 k j 6.8k  ; R718 6,8K, C arm middle to j
 R719 j 0 10k  ; R719 10K, j to ground
 R724 vcc c 10k  ; R724 10K, collector load
 R723 c b 1.5meg  ; R723 1,5M, collector-to-base bias
-Q619 c b e NPN bf=600  ; Tr619 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
-R720a e 0 235  ; trimmer 470: the emitter end to the wiper (grounded), mid-track
-R720b 0 0 235  ; trimmer 470: the wiper to the far end, both on the ground rail
+Q619 c b e NPN bf=581  ; Tr619 BC173C; tuned (round 2): beta 581 (C grade 420-800)
+R720a e 0 156.98  ; trimmer 470: the emitter end to the wiper (grounded); tuned (round 2) for decay: position 0.666, the free-running edge 0.810 (89 ohms)
+R720b 0 0 313.02  ; trimmer 470: the wiper to the far end, both on the ground rail (position 0.666)
 C666 c a 47n  ; C666 47n, collector coupling
-C665 a k 10n  ; C665 10n, C arm, collector side
-C664 b k 10n  ; C664 10n, C arm, base side
-R722 a m 47k  ; R722 47K, R arm, collector side
-R721 b m 47k  ; reading: the drawing has a junction dot where the emitter crosses this line (base shorted to emitter, a dead stage); read as a crossing, as in the other five
-C667 m 0 22n  ; reading: C667 22nF here and C663 at the output: labels between the caps; the board prints 22nF and 4,7nF
+C665 a k 10.06n  ; C665 10n, C arm, collector side; tuned (round 2): drawn 10n, +0.6% (tolerance 10%)
+C664 b k 10.79n  ; C664 10n, C arm, base side; tuned (round 2): drawn 10n, +7.9% (tolerance 10%)
+R722 a m 45.51k  ; R722 47K, R arm, collector side; tuned (round 2): drawn 47k, -3.2% (tolerance 5%)
+R721 b m 45.96k  ; reading: the drawing has a junction dot where the emitter crosses this line (base shorted to emitter, a dead stage); read as a crossing, as in the other five; tuned (round 2): drawn 47k, -2.2% (tolerance 5%)
+C667 m 0 23.06n  ; reading: C667 22nF here and C663 at the output: labels between the caps; the board prints 22nF and 4,7nF; tuned (round 2): drawn 22n, +4.8% (tolerance 10%)
 R723b a out 22k  ; reading: R723 22K, the drawing numbers it R723 too (R723 is also the 1,5M); the board prints 22K
 C663 out 0 4.7n  ; C663 4,7n, output shunt
 RMIX out 0 47k  ; R726 47K, mixing resistor (output.cir has the same)

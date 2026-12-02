@@ -1,9 +1,12 @@
-* CLAVE (page 2), Tr603. Netlist conventions: Voices.h. Values as drawn; the trimmer at its round-1 setting (below).
-* Differs: the R arm is unequal (R630 15K base side, R631 56K collector side); R624 22K in the trigger leg.
-* The board drawing (page 11) prints R630 56K and C613/C614 2,7nF; the schematic is followed (either change lowers
-* the ring, already ~1.3 kHz against the recording's 2.3 kHz). At mid-track (R627 235 ohms) it free-runs: round 1 sets R627
-* at 0.11 of its track (418.3 / 51.7 ohms), the position nearest mid-track at which it decays to -60 dB within
-* 150 ms of its strike (searched in 0.01 steps; 0.12 is -56 dB).
+* CLAVE (page 2), Tr603. Netlist conventions: Voices.h. Tuned (round 2): the trimmer and parts within tolerance, and
+* one by-ear departure.
+* Drawn, the R arm is unequal (R630 15K base side, R631 56K collector side); R624 22K in the trigger leg. As drawn it
+* rings at ~1.3 kHz against the recording's 2.35 kHz, and no trimmer setting or tolerance reaches it. The board
+* drawing (page 11) prints R630 56K and C613/C614 2,7nF; either lowers the ring further.
+* By-ear departure (round 1, 2026-12-02; the user hears the recording's click as the clave, off): R631 56K is taken
+* as 15K, R630's value, which makes the R arm equal as in the other five ringers. The smallest single-value change
+* tried that reaches the recording's pitch and decay with the trimmer and tolerances (the Task 5 report lists the
+* rest). It then sits at a tolerance corner: R630, R631 -5%, C613, C614, C616 -10%.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
 * couples through C615 into node a; from a, the R arm (R631, R630, with C616 from their middle m to ground) and the
 * C arm (C614, C613, its middle k to ground through R625 and R626) both reach the base. R628 (collector to base)
@@ -22,15 +25,15 @@ R625 k j 6.8k  ; R625 6,8K, C arm middle to j
 R626 j 0 10k  ; R626 10K, j to ground
 R629 vcc c 33k  ; R629 33K, collector load
 R628 c b 1.5meg  ; R628 1,5M, collector-to-base bias
-Q603 c b e NPN bf=600  ; Tr603 BC173C; beta 600 picked from the C grade (420-800), tuned in Task 5
-R627a e 0 418.3  ; trimmer 470: the emitter end to the wiper (grounded); free-runs at mid-track, nearest decaying position, round 1
-R627b 0 0 51.7  ; trimmer 470: the wiper to the far end, both on the ground rail (position 0.11)
+Q603 c b e NPN bf=600  ; Tr603 BC173C; beta 600 picked from the C grade (420-800), kept in the round-2 tuning
+R627a e 0 359.55  ; trimmer 470: the emitter end to the wiper (grounded); tuned (round 2) for decay: position 0.235, the free-running edge 0.386 (289 ohms)
+R627b 0 0 110.45  ; trimmer 470: the wiper to the far end, both on the ground rail (position 0.235)
 C615 c a 47n  ; C615 47n, collector coupling
-C614 a k 2.2n  ; C614 2,2n, C arm, collector side
-C613 b k 2.2n  ; C613 2,2n, C arm, base side
-R631 a m 56k  ; R631 56K, R arm, collector side
-R630 b m 15k  ; R630 15K, R arm, base side
-C616 m 0 33n  ; C616 33n, R arm middle to ground
+C614 a k 1.98n  ; C614 2,2n, C arm, collector side; tuned (round 2): drawn 2.2n, -10.0% (tolerance 10%)
+C613 b k 1.98n  ; C613 2,2n, C arm, base side; tuned (round 2): drawn 2.2n, -10.0% (tolerance 10%)
+R631 a m 14.25k  ; R631, R arm, collector side; by-ear departure (round 1, 2026-12-02): drawn 56K; taken as 15K (R630's value), then tuned (round 2): -5.0% (tolerance 5%)
+R630 b m 14.25k  ; R630 15K, R arm, base side; tuned (round 2): drawn 15k, -5.0% (tolerance 5%)
+C616 m 0 29.7n  ; C616 33n, R arm middle to ground; tuned (round 2): drawn 33n, -10.0% (tolerance 10%)
 R632 a out 22k  ; R632 22K, output series
 C617 out 0 1n  ; C617 1n, output shunt
 RMIX out 0 150k  ; R633 150K, mixing resistor (output.cir has the same)
