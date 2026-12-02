@@ -383,6 +383,13 @@ The sound side follows Def Box 110's circuit-simulation method, the one the user
 - The noise source's level is a tuning value for piece 2, not a panel parameter.
 - Simulation rate 96 kHz by default, as Def Box 110.
 - Transcribed patterns stay outside the repo until the user says otherwise.
+- Clock supply: block 100 runs from **+5 V**, not +12 V. Its supply rail joins the +5 V line along the top of the sheet, and the SN7493/SN74154 VCC pins hang on the same rail. Only the TIME lamp uses +12 V. (confirmed in Task 5)
+- Clock timing: Tr101's base charges through R102 10 k + R105 (a two-terminal trimmer) + SPEED (a rheostat, wiper tied to its +5 V end); Tr102's half is fixed by R103 100 k (about 35 ms). Simulated: 381 ms per step at speed 0 down to 46 ms at speed 1 with R105 at mid-track, so no trimmer setting is needed for the recordings. (confirmed in Task 5)
+- SPEED direction (designer's call, not on the drawing): the active track is R105's end to the wiper, (1 - taperA(rotation)) of 1 MΩ, so turning it up is faster. That puts the recordings' 164 and 122 ms at about 0.90 and 0.94. The other lug order would mean turning it up is slower. (Task 5)
+- Tr104 with C103 0.22 µF and R108 10 k is the STOP gate, not a pulse shaper: in STOP the START/STOP contact puts +5 V on R108, Tr104 holds Tr105's base low, and CK sits high (−CK low). (confirmed in Task 5)
+- The clock keeps running while stopped: Tr101/Tr102 oscillate all the time, and STOP only gates CK/−CK through Tr104. (confirmed in Task 5)
+- CK and −CK: −CK drives the SN7493's CK1 (pin 14), and QA drives CK2 (pin 1), so the count moves on −CK's falling edge (CK rising), one step per CK period. CK drives the SN74154's G1 and G2 (pins 18, 19), so a step line is active only while CK is low. (confirmed in Task 5)
+- TIME lamp: Tr123's base is fed through R147 10 k from step line A1 (Tr122's collector), with R146 10 k to ground. Tr123's emitter drives Tr124 through R144 1 k, and Tr124 switches Z90 from +12 V. So the lamp flashes on step 1 of each bar, not on every step. (confirmed in Task 5)
 
 ## Left to the builder
 

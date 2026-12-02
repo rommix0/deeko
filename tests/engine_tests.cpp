@@ -12,6 +12,7 @@
 #include "harness.h"
 #include "Circuit.h"
 #include "Circuits.h"
+#include "Clock.h"
 #include "Logic.h"
 #include "Pots.h"
 #include "Resampler.h"
@@ -553,6 +554,84 @@ TEST(test_sn7474_truth_table)
     CHECK(f.q && f.both, "rising clock while PRE and CLR both low leaves Q high");
     f.set(true, false, true, true); // release with clock already high: no edge
     CHECK(f.q && !f.both, "releasing PRE/CLR with clock high captures nothing");
+}
+
+// ---------------------------------------------------------------- Clock
+
+namespace {
+struct ClockPeriod { double mean = -1, shortest = 0, longest = 0; }; // ms; mean -1: it doesn't oscillate
+
+// CK period over 8 periods (rising crossings) after 100 ms of settling.
+ClockPeriod clockPeriod(double rot)
+{
+    Clock k;
+    k.setSpeed(rot);
+    ClockPeriod p;
+    if (!k.prepare()) return p;
+    std::vector<double> rises;
+    const long long settle = (long long)(0.1 * kSimRate), limit = (long long)(6.0 * kSimRate);
+    for (long long n = 0; n < limit && rises.size() < 9; ++n)
+        if (k.step() && k.ck() && n >= settle) rises.push_back(n - 1 + k.edgeFrac());
+    if (rises.size() < 9) return p;
+    const double ms = 1e3 / kSimRate;
+    p.mean = (rises[8] - rises[0]) / 8 * ms;
+    p.shortest = p.longest = (rises[1] - rises[0]) * ms;
+    for (int i = 2; i < 9; ++i) {
+        p.shortest = std::min(p.shortest, (rises[i] - rises[i - 1]) * ms);
+        p.longest = std::max(p.longest, (rises[i] - rises[i - 1]) * ms);
+    }
+    return p;
+}
+}
+
+TEST(test_clock_dc_op)
+{
+    Clock k;
+    std::string err;
+    CHECK(k.prepare(&err), err); // false unless the DC operating point at +5 V converged
+    const int ck = k.circuit().node("ck");
+    for (int n = 0; n < (int)(0.05 * kSimRate); ++n) k.step();
+    const double v = k.circuit().v(ck);
+    std::printf("     clock: CK at %.3f V after 50 ms\n", v);
+    CHECK(v < 0.8 || v > 2.0, "CK at a TTL level after 50 ms");
+    CHECK(k.ck() == (v > 1.4), "ck() matches the node");
+}
+
+TEST(test_clock_period_vs_speed)
+{
+    double prev = 1e9;
+    bool falling = true, clean = true;
+    for (int i = 0; i <= 10; ++i) {
+        const ClockPeriod p = clockPeriod(i / 10.0);
+        std::printf("     clock: speed %.1f -> %.1f ms (single periods %.2f-%.2f)\n", i / 10.0, p.mean, p.shortest, p.longest);
+        falling = falling && p.mean > 0 && p.mean < prev;
+        clean = clean && p.shortest > p.mean / 2; // a double edge would be an extra step
+        prev = p.mean;
+    }
+    CHECK(falling, "period falls strictly as speed rises");
+    CHECK(clean, "no double CK edges");
+}
+
+// One step is one CK period (the SN7493 counts -CK on CK1, its QA clocks CK2). The videos' grids are 122 and
+// 164 ms; with 10% margin the range must reach 110 and 180 ms.
+TEST(test_clock_covers_recordings)
+{
+    const double slow = clockPeriod(0).mean, fast = clockPeriod(1).mean;
+    std::printf("     clock: %.1f ms (speed 0) to %.1f ms (speed 1)\n", slow, fast);
+    CHECK(fast > 0 && fast <= 110, "fastest step at most 110 ms");
+    CHECK(slow >= 180, "slowest step at least 180 ms");
+}
+
+TEST(test_clock_speed_extremes)
+{
+    for (double rot : { 0.0, 1.0 }) {
+        Clock k;
+        k.setSpeed(rot);
+        CHECK(k.prepare(), "prepare (false unless the DC operating point at +5 V converged) at " + std::to_string(rot));
+        int edges = 0;
+        for (int n = 0; n < (int)(4 * kSimRate); ++n) edges += k.step();
+        CHECK(edges >= 4, std::to_string(edges) + " edges in 4 s at " + std::to_string(rot));
+    }
 }
 
 int main(int argc, char** argv)

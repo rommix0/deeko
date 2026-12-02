@@ -1,0 +1,31 @@
+* Impulse generator block 100 (page 3, right). Runs from the +5 V TTL rail, not +12 V: the block's supply rail
+* joins the +5 V line across the top of the sheet, and the SN7493 / SN74154 VCC pins hang on the same rail.
+* Transistors BC173C/BC183C: the solver's default NPN.
+VCC vcc 0 5               ; +5 V rail
+* Astable multivibrator Tr101/Tr102.
+Q101 c1 b1 0 NPN          ; Tr101
+R101 vcc c1 4.7k          ; R101 4K7, Tr101 collector load
+R102 b1 r105 10k          ; R102 10K, Tr101 base, in series with R105 and SPEED to +5 V
+R105 r105 spd 23.5k       ; R105 47K trimmer (two-terminal), mid-track
+RSPDa spd vcc 1meg        ; SPEED 1MA (Dw901, half 1): R105's end to the wiper (setPot's top)
+RSPDb vcc vcc 1           ; SPEED: wiper to the far end; the wiper is tied to that end on the +5 V rail
+C102 c2 b1 0.47u          ; C102 0,47: Tr102 collector to Tr101 base
+Q102 c2 b2 0 NPN          ; Tr102
+R104 vcc c2 4.7k          ; R104 4K7, Tr102 collector load
+R103 vcc b2 100k          ; R103 100K, Tr102 base
+C101 c1 b2 0.47u          ; C101 0,47: Tr101 collector to Tr102 base
+* Tr103: emitter follower from Tr102's collector.
+Q103 vcc c2 e3 NPN        ; Tr103
+R106 e3 0 4.7k            ; R106 4K7
+R107 e3 b5 22k            ; R107 22K, into Tr105's base
+* Tr104: the STOP gate. START/STOP in STOP closes +5 V onto R108; Tr104 then holds Tr105's base low (CK high).
+Q104 b5 b4 0 NPN          ; Tr104
+C103 b4 0 0.22u           ; C103 0,22
+R108 b4 stop 10k          ; R108 10K, to the START/STOP contact
+RSTOP vcc stop 1e9        ; START/STOP contact (open: running; the switch is the sequencer's)
+* Tr105/Tr106: square it into CK and -CK.
+Q105 ck b5 0 NPN          ; Tr105
+R109 vcc ck 1k            ; R109 1K; CK drives the SN74154's G1/G2
+R110 ck b6 22k            ; R110 22K
+Q106 nck b6 0 NPN         ; Tr106
+R111 vcc nck 1k           ; R111 1K; -CK drives the SN7493's CK1
