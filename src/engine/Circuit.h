@@ -110,9 +110,11 @@ private:
     int firstCrossing(double& frac) const;
     void setH(double hh, bool backward);
     void buildStampBase();                     // the planned entries' constant part at the current step size
-    bool be = false;                           // capacitors and inductors use backward Euler (the sub-step after an edge)
+    bool be = false;                           // capacitors and inductors use backward Euler (after an edge, or a failed sample)
     void capUpdate();
     bool subStep(double hh, int depth);
+    bool jump();                               // lands a regenerative flip (pseudo-transient continuation)
+    double ptG = 0;                            // jump()'s pseudo-step conductance; 0 outside it
     void saveState();
     void restoreState();
     std::vector<double> xSave, jSave;

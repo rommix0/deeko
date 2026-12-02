@@ -12,6 +12,8 @@ constexpr double kVt = 0.02585;   // thermal voltage at about 27 C
 constexpr double kGmin = 1e-12;   // conductance from every node and across every junction (keeps DC solvable)
 constexpr int kMaxIter = 60;      // Newton iterations per solve (the snare's noise-switched Q12 needs up to ~40)
 constexpr double kTol = 1e-6;     // volts
+constexpr int kSubDepth = 4;      // halvings of a failed sample: a regenerative flip lands within h / 16
+constexpr int kJumpSteps = 400;   // pseudo-transient steps for one flip
 constexpr double kITol = 1e-9;    // amps: a junction current this close to its linearisation needs no second solve
 
 std::string lower(std::string s)
@@ -332,6 +334,9 @@ void Circuit::assemble(bool dc, bool sparse)
             if (!fast) at(l.row, l.row) -= l.req;
         }
     }
+    // A pseudo-transient step (jump()): every node also tied to its value in xSave through ptG.
+    if (ptG > 0)
+        for (int i = 0; i < (int)nodeNames.size() - 1; ++i) { at(i, i) += ptG; b[(size_t)i] += ptG * xSave[(size_t)i]; }
     // Diodes, linearised at their (limited) junction voltages.
     // A matrix entry: by its precomputed lu index on the sparse path, by position on the dense one.
     auto add = [&](int idx, int r, int c, double val) {
@@ -782,17 +787,45 @@ bool Circuit::checkAssembly() const
     return same;
 }
 
-// Solves a step of length hh; if Newton doesn't converge, redoes it as two halves, down to depth more
-// halvings (the sources keep their end-of-sample values). False if a step at the last depth still failed.
+// Solves a step of length hh by backward Euler (the trapezoidal rule rings after a jump); if Newton doesn't
+// converge, redoes it as two halves, down to depth more halvings (the sources keep their end-of-sample values).
+// A step at the last depth that still fails is a regenerative flip (a fold: the branch the circuit was on is
+// gone), and jump() finds where it lands. False if that failed too.
 bool Circuit::subStep(double hh, int depth)
 {
-    setH(hh, false);
+    setH(hh, true);
     saveState();
-    const bool ok = solve(false, kMaxIter);
+    bool ok = solve(false, kMaxIter);
+    if (!ok && depth == 0) { restoreState(); ok = jump(); }
     if (ok || depth == 0) { capUpdate(); return ok; }
     restoreState();
     const bool first = subStep(hh / 2, depth - 1);
     return subStep(hh / 2, depth - 1) && first;
+}
+
+// Pseudo-transient continuation (switched evolution relaxation): Newton on the circuit plus a conductance ptG
+// from every node to its last pseudo-step's value, as if each node had a small capacitor, stepping in pseudo-time
+// (the capacitors' real time doesn't move) until the pseudo-steps vanish. Each node then sits on the solution the
+// flip falls to, the one a real circuit's stray capacitances would carry it to. ptG shrinks as the residual
+// does, and grows fourfold after a pseudo-step that doesn't converge.
+bool Circuit::jump()
+{
+    double g = 0.1, fPrev = -1;
+    const int nNodes = (int)nodeNames.size() - 1;
+    for (int k = 0; k < kJumpSteps; ++k) {
+        saveState();
+        ptG = g;
+        const bool ok = solve(false, kMaxIter);
+        ptG = 0;
+        if (!ok) { restoreState(); g *= 4; continue; }
+        double d = 0;
+        for (int i = 0; i < nNodes; ++i) d = std::max(d, std::fabs(x[(size_t)i] - xSave[(size_t)i]));
+        if (d < kTol) return solve(false, kMaxIter);
+        const double f = g * d;                 // the plain circuit's largest residual current here
+        if (fPrev > 0) g = std::max(g * std::min(1.0, f / fPrev), kGmin);
+        fPrev = f;
+    }
+    return false;
 }
 
 void Circuit::capUpdate()
@@ -898,15 +931,14 @@ void Circuit::step()
     const bool predicted = predict();
     if (inv.empty()) {
         // Newton from the prediction; if that fails, from the sample's start (where the reference starts); if
-        // that fails too, the sample as two halves.
+        // that fails too (a regenerative flip, say), the sample in backward-Euler sub-steps (subStep).
         setH(h, false);
         bool ok = solve(false, kMaxIter);
         if (!ok && predicted) { restart(); ok = solve(false, kMaxIter); }
         if (ok) capUpdate();
         else {
             restart();
-            const bool first = subStep(h / 2, 2);
-            if (!(subStep(h / 2, 2) && first)) ++nCap;
+            if (!subStep(h, kSubDepth)) ++nCap;
             setH(h, false);
         }
     } else {

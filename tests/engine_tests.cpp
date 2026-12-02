@@ -588,7 +588,9 @@ TEST(test_clock_dc_op)
 {
     Clock k;
     std::string err;
-    CHECK(k.prepare(&err), err); // false unless the DC operating point at +5 V converged
+    // prepare() is false unless the DC operating point at +5 V converged. It then powers up from 0 V, so
+    // circuit().dcConverged() afterwards describes that 0 V state, not the +5 V one.
+    CHECK(k.prepare(&err), err);
     const int ck = k.circuit().node("ck");
     for (int n = 0; n < (int)(0.05 * kSimRate); ++n) k.step();
     const double v = k.circuit().v(ck);
@@ -600,16 +602,41 @@ TEST(test_clock_dc_op)
 TEST(test_clock_period_vs_speed)
 {
     double prev = 1e9;
-    bool falling = true, clean = true;
+    bool falling = true;
     for (int i = 0; i <= 10; ++i) {
         const ClockPeriod p = clockPeriod(i / 10.0);
         std::printf("     clock: speed %.1f -> %.1f ms (single periods %.2f-%.2f)\n", i / 10.0, p.mean, p.shortest, p.longest);
         falling = falling && p.mean > 0 && p.mean < prev;
-        clean = clean && p.shortest > p.mean / 2; // a double edge would be an extra step
         prev = p.mean;
     }
     CHECK(falling, "period falls strictly as speed rises");
-    CHECK(clean, "no double CK edges");
+}
+
+// A fixed-step astable repeats itself: over 12 s, single periods within 0.05 ms of each other and each edge
+// within 0.1 ms of k x the mean period, with no failed solver samples. 0.94 is about the demo video's 122 ms.
+TEST(test_clock_period_steady)
+{
+    for (double rot : { 0.0, 0.94, 1.0 }) {
+        Clock k;
+        k.setSpeed(rot);
+        CHECK(k.prepare(), "prepare");
+        std::vector<double> rises; // ms
+        for (long long n = 0; n < (long long)(12 * kSimRate); ++n)
+            if (k.step() && k.ck() && n >= (long long)(0.1 * kSimRate)) rises.push_back((n - 1 + k.edgeFrac()) * 1e3 / kSimRate);
+        if (rises.size() < 20) { CHECK(false, "too few periods at " + std::to_string(rot)); continue; }
+        const double mean = (rises.back() - rises.front()) / (double)(rises.size() - 1);
+        double shortest = 1e9, longest = 0, drift = 0;
+        for (size_t i = 1; i < rises.size(); ++i) {
+            shortest = std::min(shortest, rises[i] - rises[i - 1]);
+            longest = std::max(longest, rises[i] - rises[i - 1]);
+            drift = std::max(drift, std::fabs(rises[i] - rises.front() - (double)i * mean));
+        }
+        std::printf("     clock: speed %.2f, %d periods of %.4f ms: spread %.4f ms, drift %.4f ms, failed samples %lld\n",
+                    rot, (int)rises.size() - 1, mean, longest - shortest, drift, k.circuit().capHits());
+        CHECK(longest - shortest < 0.05, "period spread at " + std::to_string(rot));
+        CHECK(drift < 0.1, "drift from k x mean at " + std::to_string(rot));
+        CHECK(k.circuit().capHits() == 0, "no failed solver samples at " + std::to_string(rot));
+    }
 }
 
 // One step is one CK period (the SN7493 counts -CK on CK1, its QA clocks CK2). The videos' grids are 122 and
