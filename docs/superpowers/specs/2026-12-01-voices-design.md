@@ -1,0 +1,328 @@
+# Deeko Box, piece 2: the voices (design)
+
+Date: 2026-12-01. Status: draft, for the user's approval.
+
+This adds the twelve voices to the engine of piece 1
+(`2026-12-01-engine-skeleton-design.md`). Everything in that document still holds unless this
+one says otherwise: identity, naming rules, the engine interface, the 96 kHz simulation rate,
+the sequencer, the trigger amplifiers, the noise generator and the output stage.
+
+## Why
+
+Piece 1 plays the original's patterns at its own timing, but in silence. This piece makes the
+sound. The user judges it by ear against the two videos, the only recordings of a real unit
+there are (`reference/ComputeRhythm/hits/`).
+
+## Goals
+
+- All twelve voices of the instrument section (block 600-700, manual page 2) are produced by
+  **simulating their circuits**, as Def Box 110's voices were. The user chose this over
+  behavioural models on 2026-12-01.
+- Each voice is triggered by its real trigger line (block 500 through its select switch) and
+  the five noise voices take the real noise line (Rt663's wiper), both from piece 1.
+- Each voice drives its own mixing resistor into the output stage that piece 1 already
+  simulates. So the balance between voices comes from the circuit and the row level pots.
+- The ROLLING DRUM's re-strike circuit is part of that voice, and its rate follows the SPEED
+  knob through the ganged Dw901/1.
+- The same sound at every host rate from 44.1 to 192 kHz, block-size invariant, real-time safe
+  (all unchanged from piece 1). The simulation itself stays at 96 kHz; "every rate" means the
+  host's.
+- The user accepts each voice by ear: alone, against its solo run from the sale video, and
+  together, in the sale video's pattern.
+
+## Non-goals
+
+- The app and plugin (parameters, MIDI, GUI, separate outputs), the card reader.
+- CPU optimisation beyond sleeping silent voices. The CPU piece comes next, before the app.
+  This piece measures and reports the cost; it doesn't have to meet a budget.
+- Hum, the 3.4/6.8 kHz whines in the recordings (possibly the clock leaking), supply noise,
+  the headphone amplifier.
+- New panel controls. The original has none for the voices: decay and pitch trimmers are
+  inside the case.
+
+## Anti-goals
+
+- Fudge stages outside the circuit to make a voice match its recording. If a voice is off, the
+  cause is a misread part, a wrong device model, a trimmer setting or a tolerance. A change
+  beyond those is a by-ear departure, written down with its reason.
+- Shipping or playing back the recordings, schematics or crops of them.
+- "Eko", "ComputeRhythm", "Computerhythm" in anything user-visible.
+
+## Constraints
+
+- Plain C++ engine, no JUCE; Windows (VS 2022) and Linux (WSL) builds; no allocation, locks or
+  I/O in `process()`.
+- The recordings are lossy (Opus) video soundtracks, effectively mono, with a ~48 Hz hum and
+  steady whines. Each row's fader position in them is unknown, so they give each voice's sound
+  but not the balance between voices.
+- The drawing is a 2017 redraw. It reuses some part numbers (listed under "Source material")
+  and prints a few values oddly ("2,2mF", "0,0033").
+- Netlist values never use a bare `m` (the parser reads it as milli; write `25e-3` for 25 mH).
+
+## Approaches considered
+
+1. **Circuit simulation. Chosen by the user (2026-12-01).** Each voice's circuit is typed in
+   from the schematic as a netlist and run by piece 1's solver, which already has the inductor
+   these voices need. How each hit starts and fades, the transistor VCAs and the coils' ringing
+   come out of the circuit. Cost: CPU, and a transcription of every block.
+2. **Behavioural models** fitted to the recordings (resonators, filtered noise, envelopes).
+   Quicker to build and cheap to run. On Def Box 110 they matched on paper but not by ear
+   ("none of it sounds good"). Not chosen.
+3. **A hybrid**: simulate the six ringing voices, model the noise voices behaviourally. Not
+   offered as a real option: the noise voices are the ones whose transistor VCAs and coils a
+   model gets wrong, so it saves the CPU where it costs the sound.
+
+## Source material: the twelve circuits (page 2)
+
+Readings are the designer's from the scan, marked *(reading)* where the drawing leaves a doubt.
+The builder confirms each against the scan at full resolution before typing it in
+(`python -P crop.py 2 x0 y0 x1 y1 out.png`, the scratchpad helper; the top row of voices is
+y 0.09-0.22, the bottom row y 0.335-0.48). All run from **+12 V** ("+12V TO INSTRUMENTS BLOCK
+600-700"). The manual's notes (page 4) name **BC173C/BC183C** transistors and **D525A** diodes.
+
+### Six ringing voices: one topology
+
+BASS DRUM, TIMBALE (1), CLAVE, BLOCK 1, BLOCK 2 and TIMBAL 2 are one circuit with different
+values: an NPN (Tr601, Tr602, Tr603, Tr615, Tr616, Tr619) with a bridged-T network from
+collector to base (two caps in series from the collector, a resistor across them to the base
+side, a resistor and emitter trimmer to ground), biased through 1.5 MΩ, collector load 33 k
+(10 k for TIMBAL 2, 68 k for BASS DRUM). The trigger reaches it through a coupling capacitor
+(47 nF), a diode and a resistor divider (*reading*: the BASS DRUM's divider resistor is
+unlabelled; BLOCK 1's is R680 6K8). The output leaves the collector through a series resistor
+and a shunt capacitor to the mixing resistor.
+
+| Voice | Tr | Bridged-T caps | Bridged-T R / emitter R | Emitter trimmer | Recording |
+|---|---|---|---|---|---|
+| BASS DRUM | 601 | C604 47n, C603 47n, C602 47n | R607 56K / R603 6K8 | Rt605 2K2 | `bassdrum`, 77 Hz |
+| TIMBALE 1 | 602 | C610 47n, C609 22n, C608 22n | R617 56K / R614 6K8 | R616 470 | `conga`, 169 Hz |
+| CLAVE | 603 | C615 47n, C614 2.2n, C613 2.2n | R630 15K / R625 6K8 | R627 470 | `click_2k3`, ~2.3 kHz |
+| BLOCK 1 | 615 | C643 47n, C642 6.8n, C647 6.8n | R684 33K / R689 6K8 | Rt689 2K2 | `bongo_high`, 570 Hz |
+| BLOCK 2 | 616 | C650 47n, C649 4.7n, C648 3.3n | R694 33K / R697 4K7 | Rt694 470 | `woodblock`, 1.13 kHz |
+| TIMBALE 2 | 619 | C666 47n, C665 10n, C664 10n | R721 47K / R718 6K8 | R720 470 | `bongo_low`, 376 Hz |
+
+Scaling the bass drum's 77 Hz by these values predicts 164, 395, 693 and 1440 Hz for TIMBALE 1,
+TIMBALE 2, BLOCK 1 and BLOCK 2: the same order as the recordings, which is how the voices were
+matched to the recordings (now in the workspace `CLAUDE.md`). The higher ones come out sharp;
+the simulation, not this scaling, decides how far.
+
+### Three metals: noise through a tuned coil
+
+CHARLESTON (the hi-hat), CYMBAL 1 and CYMBAL 2 share a shape: the trigger charges an envelope
+capacitor through an emitter follower and a diode; a 1 MΩ trimmer discharges it (the decay);
+the envelope biases a transistor VCA whose base also takes the noise line through a small
+capacitor; the VCA's collector load is a parallel LC tank; a 1 nF capacitor takes the output to
+the mixing resistor.
+
+| Voice | Follower / VCA | Envelope C / decay trimmer | Noise in | Tank | Tank f | Recording |
+|---|---|---|---|---|---|---|
+| CHARLESTON | Tr604 / Tr605 | C619 100n / R637 1M | C620 3.3n | L601 25 mH ‖ C621 3.3n | 17.5 kHz | `hihat`, centroid 12.9 kHz, ~40 ms |
+| CYMBAL 1 | Tr609 / Tr610 | C634 220n / Rt644 1M | C635 3.3n ("0,0033") | L603 56 mH ‖ C636 2.2n | 14.3 kHz | `cymbal_a`, centroid 10.9 kHz, long |
+| CYMBAL 2 | Tr620 / Tr621 | C670 47n / R731 1M | C671 6.8n | L605 250 mH ‖ C672 2.2n | 6.8 kHz | `cymbal_b`, centroid 7.7 kHz, ~350 ms |
+
+(The CHARLESTON also has C622 1n and R640's network after the tank; each voice's resistors
+R635/R636/R368/R640, R661/R662/R663/R645, R727-R736 are as drawn.)
+
+### Snare, triangle, rolling drum
+
+- **SNARE** (Tr606 follower, Tr607 VCA): the metal shape (envelope C624 220n, Rt644 1M; noise
+  through C625 6.8n and R645 1M; tank L602 250 mH ‖ C626, C627 1n out) **plus a ringing tone**,
+  a seventh bridged-T (Tr603 on the drawing, a reused number: C631 47n, C630 15n, C632 15n,
+  R653 56K, R657 6K8, Rt656 2K2), predicting ~241 Hz against the recording's 226 Hz. Its noise
+  part also reaches the row pot's wiper through C628 4.7n and R651 100 k, beside R650.
+  C626 is printed "2,2mF" *(reading: 2.2 nF, which tunes the tank to 6.8 kHz like CYMBAL 2's
+  identical coil; 2.2 mF is absurd there)*.
+- **TRIANGLE** (Tr617, Tr618): a bridged-T ringer on Tr618 (C661 47n, C660 1n, C662 2.2n,
+  R711/R712 33K, R713 33K, R714 1.5M, R715 15K) feeds Tr617 through C655 5.6n; Tr617's
+  collector load is the tank L604 25 mH ‖ C656 22n (6.8 kHz); its base takes an envelope (D615,
+  D616, C653 47n, C654 100n, R703 330K, the 1 MΩ trimmer R702). The recording rings at ~3.4 and
+  ~6.8 kHz, long *(reading: which part makes the 3.4 kHz; the builder finds out from the
+  simulation)*.
+- **ROLLING DRUM** (Tr622 VCA, tank L606 250 mH ‖ C676 2.2n, C677 1n out; envelope D621, R737,
+  C674 100n, the 1 MΩ trimmer Rt737; noise through C675 6.8n) plus a bridged-T tone (the
+  drawing's second Tr632: C678 4.7n, C679 47n, C680 15n, C681 15n, R744/R745 56K, R746 6K8,
+  trimmer Tr684 2K2), which reaches the wiper through R743 100 k beside R742. Its **re-strike
+  circuit** (Tr624-Tr631 and the first Tr632, below the voice): a follower charges C685 10 µF
+  through D624 (how long the roll lasts, trimmer Rt766 47K); Tr631/Tr630 gate an astable
+  (Tr624/Tr625 with C683/C684 47n, R752-R757, trimmer Rt768 500 k lin) that re-fires the
+  envelope through R751 22K and D623; **Dw901/1 470 kΩ A** with R901 100 k sits in that loop,
+  so the rate follows SPEED. The recording re-strikes about every 22 ms for 0.4-1.4 s.
+  *(reading: the gate's exact wiring.)* Which way Dw901/1 turns isn't on the drawing, any more
+  than the SPEED half's is: **the roll re-strikes faster as SPEED turns up**, with the tempo
+  (designer's call; piece 1's `speedHalf()` is the 470 k half's track fraction and is wired to
+  match). If the builder finds the drawing does fix the lug order the other way, that's
+  reported to the user, not a reason to reopen piece 1 on the builder's own.
+
+### Trimmers
+
+The drawing gives each trimmer's value but not its setting. There are eighteen: Rt605, R616,
+R627, Rt689, Rt694, R720 (the ringers' emitter trims), Rt656, Tr684 (the snare's and roll's
+tones), R637, Rt644 (twice), R731, Rt737, R702 (decays), Rt766, Rt765, Rt768 (the roll), Rt663
+(the noise level, piece 1). They are the first things tuned.
+
+### Numbers the drawing reuses
+
+Tr603 (CLAVE and the snare's tone), Tr632 (the roll's tone and its re-strike follower), R617
+(TIMBALE's 1.5M and 56K), R742 and R747 (twice each in the ROLLING DRUM), R635, R645, R661,
+Rt644, R723, C612, C647, C648. Part names are local to each netlist, so a reuse across voices
+doesn't clash. Inside one netlist the second gets a suffix (`R617b`) with a `; reading:`
+comment.
+
+## Design
+
+### Blocks
+
+- **One netlist and solver per voice** (`circuits/bassdrum.cir` ... `rollingdrum.cir`, twelve
+  files), each from its trigger input to its output. The ROLLING DRUM's netlist includes its
+  re-strike circuit.
+- **Trigger input:** the voice's netlist starts with its trigger line as a source:
+  `Triggers::voiceVolts()` behind the line's own impedance, **1 k (R505 etc.) while the line is
+  high, Tr502's saturation (a few ohms) while it's low**, and open (1 GΩ) while the select
+  switch is released. So the voice loads its trigger line as it would. When both voices of a
+  pair are selected, each sees the line alone; their loading of each other is left out
+  (designer's call; the builder simulates one pair joined once and reports the difference).
+- **What the trigger is:** the row line stays high for the whole active half of the clock
+  period, tens of milliseconds, not a short pulse. So the coupling capacitors see a rising edge
+  and, later, a falling one. Whatever the falling edge does (a second, weaker strike or
+  nothing) comes from the circuit and is reported in the first round.
+- **Noise input:** the five voices' input paths (their coupling capacitors into the VCA base
+  networks at rest) are added to `noise.cir` as its load, so `Noise::volts()` is the loaded
+  line. Each noise voice takes that voltage as an ideal source (the wiper's impedance is
+  already in `noise.cir`, not counted twice). Ceiling: the load changes a little while a VCA
+  conducts; that isn't fed back (designer's call).
+- **The high tanks and the 96 kHz rate:** the trapezoidal rule pulls a resonance flat, to
+  (fs/π)·atan(π·f0/fs): the CHARLESTON's 17.5 kHz tank lands at 15.9 kHz (-9%), CYMBAL 1's
+  14.3 kHz at 13.4 kHz (-6%), the 6.8 kHz tanks 1.6% flat. That's a numerical error, not the
+  circuit, so each coil is **prewarped**: its L is scaled by (f0/f0')², with
+  f0' = (fs/π)·tan(π·f0/fs) and f0 its tank's drawn resonance, so the simulated tank rings at
+  the drawn frequency (CHARLESTON's L × 0.79). The factor is applied by the loader from the
+  netlist's drawn values, is not a tuning move, and doesn't count against the coil's tolerance.
+  (Designer's call after the builder check. Rejected: running the metals at 192 kHz, which
+  doubles their CPU for the same result.)
+- **Output:** each voice's netlist ends at its own side of its mixing resistor, with that
+  resistor to ground standing in for the row pot's wiper (the wiper's impedance is at most
+  6.25 k against 33-150 k). That voltage drives `Output::setVoice()`. The SNARE and ROLLING
+  DRUM have a second output (R651, R743), so `output.cir` gets two more sources beside R650 and
+  R742.
+- **Device models:** the solver's Ebers-Moll NPN for the BC173C/BC183C (β in the C grade,
+  **420-800**), its Shockley diode for the D525A, its inductor with a series resistance for each
+  coil *(the drawing gives none; the builder picks a value typical of the size, within a range
+  written next to it, e.g. 10-200 Ω for 25-250 mH)*.
+- **Sleep:** a voice stops solving once its output stays under -80 dB re 1 V (the user's figure
+  from Def Box 110) and wakes on its next trigger edge. The noise generator keeps running while
+  any noise voice is awake. Tests that expect silence are bounded by the measured leak.
+
+### Engine changes
+
+- `Machine` steps the twelve voice blocks each simulation sample, between `Triggers` and
+  `Output`, and hands the ROLLING DRUM the SPEED rotation (the ganged half).
+- A `Voices.h/.cpp` holds the twelve blocks (one class, loaded from the twelve netlists; the
+  netlists differ, the code doesn't, apart from the second outputs and the roll's pot).
+- No new controls and no new parameter IDs.
+- The golden hash is re-pinned once the voices are in.
+
+### Tools
+
+- **`voicesim`** (new, as Def Box 110): renders one voice for a given time to WAV, with part
+  overrides `name=value`, the trimmers included. It's what `voicecheck.py tune` drives.
+- **`render`** (piece 1): renders a pattern through the whole machine, now with sound. With
+  `sale_bar1.txt` and SPEED at the 164.21 ms grid, it gives the pattern to A/B against the
+  sale video.
+- Renders go to `build/renders/`, A/B files to `build/ab/`.
+
+### Tuning: trimmers first, then tolerances
+
+- **Round 1 uses the drawn values, every trimmer at mid-track**, so the user hears what the
+  circuit alone gives. A voice that's far off sends the builder back to the drawing first.
+- Then, in this order, only these may move:
+  1. **Trimmers**, anywhere on their track (they were set by hand at the factory).
+  2. **Part values within tolerance:** resistors ±5%, film caps ±10%, ceramic caps ±20%,
+     electrolytics ±20%, coils ±10%; β within 420-800; each coil's series resistance within
+     its written range.
+  3. The noise level (piece 1's `INZ` level and Rt663) against the noise voices.
+- **Targets measured from the solo runs:** the pitch of the seven ringers (within 1%), the
+  roll's re-strike period at the sale video's SPEED, and `voicecheck.py`'s loss (spectrum,
+  smoothed decay, centroid, band envelopes, attack, onset-to-peak). The hum and whine bands are
+  left out of the loss, **except for the TRIANGLE**, whose own partials sit at the whines'
+  3.4 and 6.8 kHz: its spectrum is measured on each hit against the background just before it.
+  If a simulated voice rings or leaks at those frequencies at rest (the whine may be a
+  6.8 kHz tank, not the clock), that is reported as a finding, not suppressed.
+- Tuned values are written back into the netlists with the drawn value in a comment, e.g.
+  `C648 a b 3.47e-9 ; drawn 3.3n, +5% (tolerance 20%)`.
+- If tolerances and trimmers can't reach a target, that's a finding for the user, not a
+  reason to go further on the builder's own.
+
+### Order of work and listening rounds
+
+The twelve come in three groups, each with its own listening round, so the first sound
+arrives early and a misreading of the shared shape is caught once:
+
+1. **The six ringers** (one topology): BASS DRUM, TIMBALE 1, TIMBALE 2, BLOCK 1, BLOCK 2, CLAVE.
+2. **The three metals:** CHARLESTON, CYMBAL 1, CYMBAL 2 (and the noise loading of `noise.cir`).
+3. **SNARE, TRIANGLE, ROLLING DRUM.**
+
+Each round: `voicecheck.py compare` and `bands` tables (ours vs the solo run), then
+`voicecheck.py ab` WAVs, original then ours, three times, peak-matched. The user's words go
+back to a cause in the circuit. The verdict of each round goes into this document.
+
+Last, a **pattern round**: the sale video's transcribed bar through the whole machine, A/B
+against the recording (`voicecheck.py abpair`). The balance between rows is unknown in the
+recording, so the row levels are set by ear; if the circuit's balance within a row sounds
+wrong, the user picks from A/B/C renders.
+
+### Branch
+
+`voices`, from `main` at 5051f61. The user says "Merge it" when all twelve are accepted. If
+they'd rather land a group at a time, each group is a complete, tested state.
+
+## Verification
+
+`engine_tests`, all passing (delete the old exes before claiming a pass):
+
+- **DC operating point of every voice:** each transistor's bias printed and checked plausible
+  (the ringers' transistors active; the VCAs cut off at rest).
+- **Each voice fires** on its trigger edge with its select switch pressed, and never with it
+  released; the two voices of a pair fire together when both are pressed.
+- **Ringers:** pitch within 1% of the solo run's (after tuning; reported before).
+- **Tanks:** each coil's tank, prewarped, rings within 0.5% of 1/(2π√LC) at its drawn values.
+- **Roll:** the re-strike period at SPEED 0.9046 within 5% of the recording's ~22 ms, and
+  faster as SPEED turns up; the roll stops after its hold time.
+- **Second outputs:** the SNARE's R651 path and the ROLLING DRUM's R743 path reach the bus.
+- **Solver health:** no Newton iteration-cap hits and no `jump()` fallback commits (`capHits`)
+  in any normal render.
+- **Sleep:** a voice under -80 dB re 1 V stops solving and wakes on its next trigger; silence
+  tests bounded by the measured leak.
+- **Same at every rate:** each voice at 44.1, 48, 96 and 192 kHz, smoothed decay within 2%,
+  1/3-octave bands within 0.5 dB up to 18 kHz.
+- **Unchanged from piece 1:** block-size invariance (1, 7, 64, 512, 4096), no allocation in
+  `process()`, the sequencer and trigger tests; the golden hash re-pinned.
+- **CPU, reported:** all twelve voices sounding, and idle, at 48 kHz in Release, printed in
+  times real time. No budget is asserted in this piece.
+- **Done:** the user accepts every voice by ear, and the pattern round.
+
+## Calls made by the designer (open to correction)
+
+- One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
+- Trigger line as a source with the line's own impedance (1 k high, saturated low, open when
+  released); a pair's mutual loading left out, measured once.
+- The noise voices' input paths added to `noise.cir` as a fixed load.
+- Each voice's mixing resistor to ground stands in for the row pot's wiper in its own netlist.
+- C626 "2,2mF" read as 2.2 nF.
+- Generic Ebers-Moll NPN with β 420-800 for BC173C/BC183C; coil series resistance chosen by the
+  builder within a written range.
+- Round 1 at drawn values with trimmers at mid-track; then trimmers, then tolerances.
+- Pitch targets within 1%; hum and whine bands out of the loss, except the TRIANGLE's
+  partials, measured against the background before each hit.
+- Coils prewarped against the trapezoidal rule's pull at 96 kHz.
+- The roll re-strikes faster as SPEED turns up.
+- Three groups with a listening round each, then a pattern round.
+- Sleep at -80 dB re 1 V, as on Def Box 110. No CPU budget asserted in this piece.
+
+## Left to the builder
+
+- Transcribing each voice from the scan, including the trigger input networks, the
+  CHARLESTON's output network, the TRIANGLE's envelope and the roll's re-strike gate, and
+  settling every *(reading)* above.
+- The coil series resistances, within a written range.
+- The netlist names for reused part numbers.
+- How `Voices` is laid out in code, and `voicesim`'s argument details.
+- The order of tuning moves within a voice.
