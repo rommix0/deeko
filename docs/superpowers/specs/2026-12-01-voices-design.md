@@ -320,6 +320,15 @@ in pitch and decay."
   from collector to base), not bridged-T as written above; output taken after the collector's
   coupling cap.
 
+### Round 2, 2026-12-02: the six ringers, tuned
+
+Each emitter trimmer was set for decay, with pitch held within 1% by in-tolerance parts. The
+CLAVE's one by-ear departure: R631 drawn 56K, taken as 15K (R630's value, so its R arm is
+equal like the other five), then tuned -5%. Decays are now measured band-passed around each
+voice's pitch, because the recordings' hum had lengthened the broadband ones. The recordings'
+pitches, re-measured: BLOCK 1 621 Hz, BLOCK 2 1158 Hz (not 570 and 1130). The user: "All
+accepted." The six ringers are done.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
