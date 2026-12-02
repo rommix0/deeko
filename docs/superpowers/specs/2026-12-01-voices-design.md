@@ -389,9 +389,11 @@ CYMBAL 2's body level was raised within tolerance (loudness -31.3 against -31.1 
 peak). The user: "none of them. B has a click that shouldn't be there, and the high frequency
 content is gone when it should be there."
 
-- Read as: B's top end is the right kind (broadband, not round 4's peak at the tank), but
-  B adds a click on the strike; A and C lose the high end. Next: B's top end without the
-  click, with the click traced to its cause in the circuit.
+- The user, correcting: "it is the wrong kind actually. it's missing the high end." Read as:
+  round 4 put too much into a peak at the tank (12-17 kHz), and A, B and C all take too
+  much out of the region below 16 kHz; B also clicks. Next: match the recordings'
+  1/3-octave shape across about 8-16 kHz with a broadened tank between round 4's and B's,
+  no click.
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
