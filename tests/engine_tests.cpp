@@ -12,6 +12,7 @@
 #include "harness.h"
 #include "Circuit.h"
 #include "Circuits.h"
+#include "Logic.h"
 #include "Pots.h"
 #include "Resampler.h"
 using namespace deeko;
@@ -465,6 +466,81 @@ TEST(test_circuits_embedded)
 {
     CHECK(!circuitText("rc").empty(), "rc netlist compiled in");
     CHECK(circuitText("nope").empty(), "unknown name is empty");
+}
+
+TEST(test_sn7493_counts)
+{
+    SN7493 c;
+    for (int i = 1; i <= 16; ++i) {
+        c.clockA(true);
+        CHECK(c.q == (i - 1) % 16, "rising edge changes nothing");
+        const bool qaBefore = c.qa();
+        c.clockA(false);
+        if (qaBefore && !c.qa()) { c.clockB(true); c.clockB(false); } // QA falling clocks B
+        else c.clockB(c.qa());
+        CHECK(c.q == i % 16, "count " + std::to_string(i));
+    }
+}
+
+TEST(test_sn7493_reset_dominates)
+{
+    SN7493 c;
+    c.clockA(true); c.clockA(false);
+    CHECK(c.q == 1, "counted");
+    c.reset(true, false);
+    c.clockA(true); c.clockA(false);
+    CHECK(c.q == 0, "one R0 high is not a reset");
+    c.q = 7;
+    c.reset(true, true);
+    CHECK(c.q == 0, "reset");
+    c.clockA(true); c.clockA(false); c.clockB(true); c.clockB(false);
+    CHECK(c.q == 0, "reset holds through clocks");
+    c.reset(false, true);
+    c.clockA(true); c.clockA(false);
+    CHECK(c.q == 1, "counts after release");
+}
+
+TEST(test_sn74154_truth_table)
+{
+    for (int g = 0; g < 4; ++g)
+        for (int n = 0; n < 16; ++n) {
+            const bool g1 = g & 1, g2 = g & 2;
+            const uint16_t want = (!g1 && !g2) ? (uint16_t)~(1u << n) : 0xFFFF;
+            CHECK(sn74154((uint8_t)n, g1, g2) == want, "n=" + std::to_string(n) + " g=" + std::to_string(g));
+        }
+}
+
+TEST(test_sn7420_truth_table)
+{
+    for (int i = 0; i < 16; ++i)
+        CHECK(sn7420(i & 1, i & 2, i & 4, i & 8) == (i != 15), "in=" + std::to_string(i));
+}
+
+TEST(test_sn7474_truth_table)
+{
+    SN7474Half f;
+    f.set(false, true, true, true);
+    CHECK(!f.q && f.qn(), "D not captured without an edge");
+    f.set(true, true, true, true);
+    CHECK(f.q && !f.qn(), "rising edge captures D=1");
+    f.set(true, false, true, true);
+    f.set(false, false, true, true);
+    CHECK(f.q, "falling edge and D changes do nothing");
+    f.set(true, false, true, true);
+    CHECK(!f.q, "rising edge captures D=0");
+    f.set(false, false, false, true);
+    CHECK(f.q && !f.both, "preset");
+    f.set(true, false, false, true);
+    CHECK(f.q, "preset overrides clock");
+    f.set(false, true, true, false);
+    CHECK(!f.q && f.qn() && !f.both, "clear");
+    f.set(true, true, true, false);
+    CHECK(!f.q, "clear overrides clock");
+    f.set(false, true, false, false);
+    CHECK(f.both && f.qn(), "both low: Q-bar high");
+    CHECK(f.q, "both low: Q high");
+    f.set(false, false, true, true);
+    CHECK(!f.both, "both clears on release");
 }
 
 int main(int argc, char** argv)
