@@ -252,6 +252,22 @@ comment.
   `C648 a b 3.47e-9 ; drawn 3.3n, +5% (tolerance 20%)`.
 - If tolerances and trimmers can't reach a target, that's a finding for the user, not a
   reason to go further on the builder's own.
+- **The metals (Task 7, after round 3).** They are noise, so their targets are not the pitched
+  voices' band-passed decays. `voicecheck.py` measures each one's body instead: the signal
+  high-passed at 1 kHz with the whines filtered out, as a 5 ms RMS; the body is that RMS's
+  median over 10-30 ms. The targets are the body's -20 dB time and the first 8 ms's strike
+  over the body (recordings: hi-hat 60 ms and +15 dB, CYMBAL 1 216 ms and +12 dB, CYMBAL 2
+  317 ms and +22 dB). Everything is measured below 16 kHz, where the recordings' codec cuts
+  off; the share of energy above 16 kHz is reported for the ear. The noise level doesn't
+  shape the spectrum: the VCAs answer the noise linearly. It sets the noise body against the
+  strike, so Rt663 (0.05 of its track) is set by that ratio, jointly for the three metals.
+- The solver adds no junction capacitance, so each metal's transistors and the noise
+  generator's carry explicit ones: Cob 5 pF and Cib 8 pF, from the BC183C sheets. Through the
+  tank, the VCA's collector-base capacitance feeds back onto its base (the Miller effect),
+  and that takes most of the hiss: energy above 16 kHz drops from 93 / 19 / 5 % to
+  12 / 6 / 2 % (hi-hat / CYMBAL 1 / CYMBAL 2).
+- CYMBAL 2's one by-ear departure: C670 drawn "0,047" (47 nF), taken as 0,47 (470 nF). The
+  drawn value reaches at most 39 ms; no other single envelope part gets there.
 
 ### Order of work and listening rounds
 
@@ -365,6 +381,10 @@ and decay being way too short."
 - The roll re-strikes faster as SPEED turns up.
 - Three groups with a listening round each, then a pattern round.
 - Sleep at -80 dB re 1 V, as on Def Box 110. No CPU budget asserted in this piece.
+- The solver solves a source step's sample and the next one by backward Euler (Task 7). Under
+  the trapezoidal rule, an envelope cap charged through a diode within one sample doubled on
+  the next sample. The ringers' renders moved by -19 to -50 dB, their measures not at all.
+- Transistor junction capacitances as explicit capacitors at datasheet values (Task 7).
 
 ## Left to the builder
 

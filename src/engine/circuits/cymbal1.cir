@@ -5,6 +5,10 @@
 * to ground); the noise line comes in through C635 at n, between R663 and D612. Tr610's collector load is the tank
 * L603 || C636 || R666 to +12 V (R666 not in the spec); C637 takes it to the mixing resistor R661 68K.
 * Board (page 11): every value as drawn.
+* Device caps (Task 7): the solver's Ebers-Moll transistor has no junction capacitance, so each transistor here gets
+* CCB (collector-base, Cob 5 pF: the only figure the sheets give, a max at VCB 10 V) and CBE (emitter-base, Cib 8.0 pF
+* typ at VEB 0.5 V). Sources: BC183C, Fairchild 2007 and CDIL BC182/183/184 (Cob); Motorola-family BC182/183/184 (Cib).
+* BC173C: no sheet found; the same small-signal family. Through the tank, CCB's Miller feedback de-Qs the VCA.
 VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
 VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
 RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
@@ -14,19 +18,23 @@ R660 d 0 47k  ; R660 47K, d to ground
 D610 d fb D  ; D610 D525A (1N4148 on the board)
 R661 fb 0 47k  ; R661 47K, the follower's base to ground (the drawing reuses R661 for the 68K mixing resistor: RMIX)
 Q609 vcc fb fe NPN bf=600  ; Tr609 BC173C, emitter follower; beta 600 picked from the C grade (420-800)
+CCB609 vcc fb 5p  ; device: Tr609 (follower) collector-base capacitance, Cob 5 pF (max: no typical given)
+CBE609 fb fe 8p  ; device: Tr609 (follower) emitter-base capacitance, Cib 8 pF typ
 R662 fe 0 10k  ; R662 10K, the follower's emitter load
 D611 fe env D  ; D611 D525A
-C634 env 0 220n  ; C634 220nF, the envelope
-Rt644a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
-Rt644b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail (mid-track)
-R663 env n 1meg  ; R663 1M
-C635 nz n 3.3n  ; C635 "0,0033" (3.3 nF; 3,3nF on the board), from the noise line
+C634 env 0 242n  ; C634 220nF, the envelope; tuned: drawn 220n, +10% (tolerance 10%)
+Rt644a env 0 993.6k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.0064 of the track (the longest decay end; drawn: mid-track)
+Rt644b 0 0 6.4k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R663 env n 1.027meg  ; R663 1M; tuned: drawn 1M, +2.7% (tolerance 5%)
+C635 nz n 3.61n  ; C635 "0,0033" (3.3 nF; 3,3nF on the board), from the noise line; tuned: drawn 3.3n, +9.4% (tolerance 10%)
 D612 n b D  ; D612 D525A
 R645 b 0 470k  ; R645 470K
-Q610 c b 0 NPN bf=600  ; Tr610 BC173C, the VCA; beta 600 picked from the C grade (420-800)
-R666 vcc c 33k  ; R666 33K, across the tank
-L603 vcc cl 56e-3 warp=C636  ; L603 56mH, prewarped against C636
-RL603 cl c 60  ; reading: L603's series resistance, not drawn; 10-200 ohms, 60 picked for a 56 mH coil
-C636 vcc c 2.2n  ; C636 2,2nF
+Q610 c b 0 NPN bf=560  ; Tr610 BC173C, the VCA; tuned: beta 560 in the C grade (420-800; 600 untuned)
+CCB610 c b 5p  ; device: Tr610 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
+CBE610 b 0 8p  ; device: Tr610 (VCA) emitter-base capacitance, Cib 8 pF typ
+R666 vcc c 34.4k  ; R666 33K, across the tank; tuned: drawn 33k, +4.2% (tolerance 5%)
+L603 vcc cl 57.7e-3 warp=C636  ; L603 56mH, prewarped against C636; tuned: drawn 56 mH, +3.0% (tolerance 10%)
+RL603 cl c 116  ; reading: L603's series resistance, not drawn; 10-200 ohms; tuned: 116 (60 untuned)
+C636 vcc c 2.41n  ; C636 2,2nF; tuned: drawn 2.2n, +9.5% (tolerance 10%)
 C637 c out 1n  ; C637 1nF, to the mixing resistor
 RMIX out 0 68k  ; R661 68K, mixing resistor (output.cir has the same)

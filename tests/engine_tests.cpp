@@ -1240,10 +1240,14 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (the solver: backward Euler on a source step's sample and the next): the clock's power-up and
 // every trigger edge into the voices now take two backward-Euler samples, so the sounding BASS DRUM's strike and the
 // clock's start move slightly. Output peak 0.181 unchanged. Was 0x40423cf4edd1e55e / 0xf58e271a01623237.
+// Re-pinned 2026-12-02 (the metals and the noise level tuned, Task 7): the unselected metals sit at rest under the
+// pattern, and their junction capacitances now pass a little of the noise line through to their outputs (leak about
+// -157 dB re 1 V rms); Rt663 and the noise generator's capacitances change that line. Output peak 0.181 unchanged.
+// Was 0xf989bb1df3444721 / 0xc2a389f5e4d5e415.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xf989bb1df3444721ull;
+constexpr uint64_t kGoldenMachine = 0x4e2fb634f2b5a5d9ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xc2a389f5e4d5e415ull;
+constexpr uint64_t kGoldenMachine = 0x503cbfceb45548ecull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

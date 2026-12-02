@@ -28,6 +28,9 @@ tools/voices.json (paths relative to the repo root; "render" and "tunable" only 
 the optimiser cheats on it) and takes the loss's decay from the band-passed decays (bp20/bp40: the 5 ms RMS of the
 signal through a half-octave-each-side band-pass around its own peak, so the recording's hum and whines, far outside
 that band, don't lengthen the target). "bursts" adds the 30 ms burst envelope (multi-pulse voices like a clap).
+"body": true (the metals) takes the loss's decay from body_measure instead: the body's -20 dB time and the strike
+over the body, both on the signal high-passed at 1 kHz with the excluded bands filtered out, so the recordings' hum
+and whines don't lengthen them. compare prints them and the share of energy above 16 kHz for every voice.
 "exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
 centroid) and, through time-domain band-stops, of the loss's band envelopes, in the reference and in our render
 (mains hum and whines the real unit's recording carries). The FFT of the signal is never zeroed: decays, attack,
@@ -178,6 +181,38 @@ CENTRES = 1000.0 * 2.0 ** (np.arange(-14, 13) / 3.0)
 CENTRES = CENTRES[(CENTRES >= 50) & (CENTRES <= 16000)]
 
 
+def stop_bands(x, exclude, above=0.0):
+    """x with each excluded band from `above` Hz up taken out by a filter: a 2nd-order Butterworth band-stop, or a
+    4th-order low-pass at lo for a band reaching Nyquist (the recordings' codec cut-off)."""
+    for lo, hi in exclude or []:
+        if lo < above:
+            continue
+        sos = butter(4, lo, "low", fs=SR, output="sos") if hi >= SR / 2 else butter(2, [lo, hi], "bandstop", fs=SR, output="sos")
+        x = sosfilt(sos, x)
+    return x
+
+
+def hi_share(x, hz):
+    """Percent of x's energy above hz (unwindowed: Parseval's split of the whole signal)."""
+    p = np.abs(np.fft.rfft(x)) ** 2
+    return float(100 * np.sum(p[np.fft.rfftfreq(len(x), 1 / SR) > hz]) / (np.sum(p) + 1e-30))
+
+
+BODY_HP = butter(4, 1000, "high", fs=SR, output="sos")
+
+
+def body_measure(x, exclude=None):
+    """A noise voice's strike and body (the metals), robust to the recordings' hum and whines: x (normalised, from
+    its onset) high-passed at 1 kHz, the excluded bands above 1 kHz filtered out, then a 5 ms RMS. The body is that
+    RMS's median over 10-30 ms. Returns (click: the first 8 ms' peak over the body, dB; body20: the last time the RMS
+    is above body - 20 dB, ms; the last 8 ms of x left out, where a cut hit holds its next hit's onset)."""
+    e = trailing_rms(stop_bands(sosfilt(BODY_HP, x), exclude, 1000), 5)
+    e = e[: max(len(e) - 8 * MS, 31 * MS)]
+    b = float(np.median(e[10 * MS:30 * MS])) + 1e-20
+    above = np.nonzero(e > 0.1 * b)[0]
+    return 20 * np.log10(e[: 8 * MS].max() / b + 1e-20), 1000.0 * above[-1] / SR if len(above) else 0.0
+
+
 def measure(x, band, exclude=None):
     """x: normalised, starting at onset. exclude: [[lo, hi], ...] Hz left out of the band levels and the centroid
     (their bins zeroed in the spectrum); the peak (pitch) and the time-domain measures use everything."""
@@ -192,7 +227,10 @@ def measure(x, band, exclude=None):
                        for c in CENTRES])
     peak = freqs[in_band][np.argmax(mag[in_band])]
     bp = sosfilt(butter(2, [peak / 2 ** 0.5, min(peak * 2 ** 0.5, 0.45 * SR)], "band", fs=SR, output="sos"), x)
+    click, body20 = body_measure(x, exclude)
     return {
+        "click": click, "body20": body20,
+        "hi16": hi_share(x, 16000),
         "peak": peak,
         "centroid": float(np.sum(freqs * spec) / np.sum(spec)),
         "d20": decay_ms(x, -20), "d40": decay_ms(x, -40),
@@ -234,11 +272,9 @@ def db(v):
 
 def band_env(x, exclude=None):
     """Band levels over the first 80 ms in five windows, plus a 5 ms broadband RMS over 150 ms. exclude: each band
-    taken out first by a 2nd-order Butterworth band-stop (a filter, not FFT zeroing: R11)."""
+    taken out first by a filter (stop_bands; not FFT zeroing: R11)."""
     o = int(np.argmax(np.abs(x) > 0.05))
-    x = sosfilt(HP20, x[max(0, o - 20):])
-    for lo, hi in exclude or []:
-        x = sosfilt(butter(2, [lo, hi], "bandstop", fs=SR, output="sos"), x)
+    x = stop_bands(sosfilt(HP20, x[max(0, o - 20):]), exclude)
     n = 5 * MS
     out = [db(np.sqrt(np.mean(x[i:i + n] ** 2))) for i in range(0, int(0.15 * SR), n)]
     for sos in TBANDS:
@@ -268,8 +304,11 @@ def loss(f, r, v):
     Every term is added with +=: one '=' once silently dropped the time terms for two rounds."""
     m, rm = f["m"], r["m"]
     total = band_dist(m, rm)
-    d20, d40 = ("bp20", "bp40") if v.get("pitched") else ("sd20", "d40")
-    total += 10 * (abs(m[d20] - rm[d20]) / rm[d20] + 0.5 * abs(m[d40] - rm[d40]) / rm[d40])
+    if v.get("body"):  # a metal: its body's length and its strike over its body (body_measure), not hum-led decays
+        total += 10 * abs(m["body20"] - rm["body20"]) / rm["body20"] + 0.5 * abs(m["click"] - rm["click"])
+    else:
+        d20, d40 = ("bp20", "bp40") if v.get("pitched") else ("sd20", "d40")
+        total += 10 * (abs(m[d20] - rm[d20]) / rm[d20] + 0.5 * abs(m[d40] - rm[d40]) / rm[d40])
     total += 10 * abs(m["centroid"] - rm["centroid"]) / rm["centroid"]
     if v.get("pitched"):
         total += 40 * abs(m["peak"] - rm["peak"]) / rm["peak"]
@@ -286,8 +325,10 @@ def loss(f, r, v):
 def cmd_compare(cfg, args):
     renders = args[0] if args else cfg["renders"]
     print(f"{'voice':5} {'peak Hz':>15} {'centroid Hz':>15} {'-20dB ms':>13} {'-40dB ms':>13} "
-          f"{'smooth-20 ms':>13} {'bp-20 ms':>13} {'bp-40 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12}")
-    print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15}" + f" {'ours / ref':>13}" * 5 + f" {'ours / ref':>11}")
+          f"{'smooth-20 ms':>13} {'bp-20 ms':>13} {'bp-40 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12} "
+          f"{'body-20 ms':>13} {'click dB':>11} {'>16 kHz %':>11}")
+    print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15}" + f" {'ours / ref':>13}" * 5 + f" {'ours / ref':>11} {'':>12}"
+          f" {'ours / ref':>13} {'ours / ref':>11} {'ours / ref':>11}")
     for name in cfg["voices"]:
         v, path = voice_cfg(cfg, name), os.path.join(renders, f"{name}.wav")
         if not os.path.exists(path):
@@ -298,7 +339,8 @@ def cmd_compare(cfg, args):
         print(f"{name:5} {o['peak']:7.0f}/{r['peak']:<7.0f} {o['centroid']:7.0f}/{r['centroid']:<7.0f} "
               f"{o['d20']:6.1f}/{r['d20']:<6.1f} {o['d40']:6.1f}/{r['d40']:<6.1f} "
               f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['bp20']:6.1f}/{r['bp20']:<6.1f} {o['bp40']:6.1f}/{r['bp40']:<6.1f} "
-              f"{o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f}")
+              f"{o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f} {o['body20']:6.1f}/{r['body20']:<6.1f} "
+              f"{o['click']:5.1f}/{r['click']:<5.1f} {o['hi16']:5.1f}/{r['hi16']:<5.2f}")
 
 
 def cmd_bands(cfg, args):
@@ -569,6 +611,16 @@ def cmd_selftest(_cfg, _args):
             raise AssertionError("a ref missing from index.csv must exit")
         except SystemExit:
             pass
+    # body_measure: a strike 15 dB over a 100 ms noise body, then silence, under a -20 dB hum: the hum (below 1 kHz)
+    # changes neither; an excluded band reaching Nyquist (a codec cut-off) filters, in band_env too.
+    rng = np.random.default_rng(2)
+    nb = sosfilt(BODY_HP, rng.standard_normal(SR // 2))
+    gate = np.where(np.arange(SR // 2) < int(0.1 * SR), 1.0, 0.0) * np.where(np.arange(SR // 2) < 5 * MS, 10 ** 0.75, 1.0)
+    hit = nb * gate
+    for y in (hit, hit + 0.1 * np.abs(hit).max() * np.sin(2 * np.pi * 50 * np.arange(SR // 2) / SR)):
+        c, b = body_measure(y / np.abs(y).max(), [[16000, 22050]])
+        assert 95 < b < 106 and 12 < c < 17, (c, b)
+    assert len(band_env(hit, [[16000, 22050]])) == len(band_env(hit))
     print("SELFTEST OK")
 
 

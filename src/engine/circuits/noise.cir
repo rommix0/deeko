@@ -2,43 +2,50 @@
 * its base grounded and its collector unconnected, is the noise source. The solver has no breakdown model, so the
 * junction is a noise current (INZ, driven by Noise) across a resistor standing in for its DC path. C638 couples
 * it into Tr612 (common emitter), Tr611 follows, and the trimmer Rt663's wiper feeds the voices.
+* Device caps (Task 7), as in the metals (charleston.cir): CCB 5 pF and CBE 8 pF on Tr612 and Tr611, CBE on Tr613's
+* junction. With them the line is -0.2 dB at 12-16 kHz, -0.5 dB at 16-20 kHz and -5 dB at 30-45 kHz against 0.5-2 kHz.
 VCC vcc 0 12              ; +12 V
 C639 vcc d639 10u         ; C639 10mF-35V (10 uF) with R672 on the rail
 R672 d639 0 470           ; R672 470
 R673 vcc nj 470k          ; R673 470K, Tr613's emitter
 INZ 0 nj 0                ; Tr613's junction noise (Noise::setLevel scales it)
 RJ nj 0 1meg              ; the junction's DC path, about 8 V across it (designer's call)
+CBE613 nj 0 8p           ; device: Tr613's emitter-base junction capacitance, Cib 8 pF typ (at VEB 0.5 V; less reverse biased near 8 V); its collector is open
 C638 nj b612 47n          ; C638 47nF
 R678 vcc b612 680k        ; R678 680K
 R670 b612 0 47k           ; R670 47K
 Q612 c612 b612 e612 NPN   ; Tr612
+CCB612 c612 b612 5p  ; device: Tr612 (common emitter) collector-base capacitance, Cob 5 pF (max: no typical given)
+CBE612 b612 e612 8p  ; device: Tr612 (common emitter) emitter-base capacitance, Cib 8 pF typ
 R669 e612 0 470           ; R669 470
 R671 vcc c612 10k         ; R671 10K, Tr612's load
 Q611 vcc c612 e611 NPN    ; Tr611, emitter follower
-RT663a e611 noise 5k      ; Rt663 10K trimmer, mid-track: emitter end to the wiper
-RT663b noise 0 5k         ; Rt663: wiper to ground; the wiper is the noise line
+CCB611 vcc c612 5p  ; device: Tr611 (follower) collector-base capacitance, Cob 5 pF (max: no typical given)
+CBE611 c612 e611 8p  ; device: Tr611 (follower) emitter-base capacitance, Cib 8 pF typ
+RT663a e611 noise 9.5k    ; Rt663 10K trimmer, emitter end to the wiper: tuned to 0.05 of its track from ground (was mid-track, the designer's start; Task 7: the strike against the body)
+RT663b noise 0 500        ; Rt663: wiper to ground; the wiper is the noise line
 * The load: each noise voice's input path at rest, from its coupling cap to the envelope cap and its decay trimmer (at
 * mid-track: the envelope-to-wiper half, the wiper grounded). Past the coupling cap's node each path meets a diode into
 * the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear. Fixed: the voice's
 * own trimmer setting and its VCA conducting aren't fed back (spec, Blocks: noise input). Each line names its voice
-* after "load:".
-C620 noise nch 3.3n       ; load: CHARLESTON. C620 3,3nF
-R368 nch ech 680k         ; load: CHARLESTON. R368 680K (R668 on the board)
-C619 ech 0 100n           ; load: CHARLESTON. C619 100nF, the envelope
-R637 ech 0 500k           ; load: CHARLESTON. R637 1M trimmer at mid-track
+* after "load:". A voice's tuned input parts (coupling cap, envelope resistor and cap, trimmer half) must be mirrored here.
+C620 noise nch 3.05n      ; load: CHARLESTON. C620 3,3nF (tuned 3.05n, as charleston.cir)
+R368 nch ech 682k         ; load: CHARLESTON. R368 680K (R668 on the board; tuned 682k, as charleston.cir)
+C619 ech 0 107n           ; load: CHARLESTON. C619 100nF, the envelope (tuned 107n, as charleston.cir)
+R637 ech 0 500k           ; load: CHARLESTON. R637 1M trimmer at mid-track (as tuned)
 C625 noise nsn 6.8n       ; load: SNARE. C625 6,8nF
 R645 nsn esn 1meg         ; load: SNARE. R645 1M
 C624 esn 0 220n           ; load: SNARE. C624 220nF, the envelope
 Rt644 esn 0 500k          ; load: SNARE. Rt644 1M trimmer at mid-track
-C635 noise ncy1 3.3n      ; load: CYMBAL 1. C635 "0,0033" (3.3 nF)
-R663 ncy1 ecy1 1meg       ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above)
-C634 ecy1 0 220n          ; load: CYMBAL 1. C634 220nF, the envelope
-Rt644b ecy1 0 500k        ; load: CYMBAL 1. reading: the drawing numbers this 1M trimmer Rt644 too (the SNARE's); mid-track
-C671 noise ncy2 6.8n      ; load: CYMBAL 2. C671 6,8n
-R730 ncy2 ecy2 470k       ; load: CYMBAL 2. R730 470K
-C670 ecy2 0 47n           ; load: CYMBAL 2. C670 47nF, the envelope
-R731 ecy2 0 500k          ; load: CYMBAL 2. R731 1M trimmer at mid-track
+C635 noise ncy1 3.61n     ; load: CYMBAL 1. C635 "0,0033" (3.3 nF; tuned 3.61n, as cymbal1.cir)
+R663 ncy1 ecy1 1.027meg   ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above; tuned 1.027M, as cymbal1.cir)
+C634 ecy1 0 242n          ; load: CYMBAL 1. C634 220nF, the envelope (tuned 242n, as cymbal1.cir)
+Rt644b ecy1 0 993.6k      ; load: CYMBAL 1. reading: the drawing numbers this 1M trimmer Rt644 too (the SNARE's); its envelope-to-wiper half as tuned (cymbal1.cir)
+C671 noise ncy2 7.39n     ; load: CYMBAL 2. C671 6,8n (tuned 7.39n, as cymbal2.cir)
+R730 ncy2 ecy2 447k       ; load: CYMBAL 2. R730 470K (tuned 447k, as cymbal2.cir)
+C670 ecy2 0 497n          ; load: CYMBAL 2. C670 drawn 47nF, the by-ear 470n tuned to 497n (as cymbal2.cir)
+R731 ecy2 0 820k          ; load: CYMBAL 2. R731 1M trimmer's envelope-to-wiper half as tuned (cymbal2.cir)
 C675 noise nrd 6.8n       ; load: ROLLING DRUM. C675 6,8n
 R737 nrd erd 1meg         ; load: ROLLING DRUM. reading: no value on the drawing; the board prints 1M
 C674 erd 0 100n           ; load: ROLLING DRUM. C674 100nF, the envelope
-Rt737 erd 0 500k          ; load: ROLLING DRUM. reading: Rt737 1M trimmer at mid-track, its wiper grounded as the others' (D623's cathode meets the wiper's line)
+Rt737 erd 0 500k          ; load: ROLLING DRUM. reading: Rt737 1M trimmer at mid-track, its wiper grounded as the others'. D623's line crosses the wiper's with no junction dot: D623 runs from the trigger input node to R751 22K

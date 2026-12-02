@@ -459,10 +459,13 @@ TEST(test_ringers_pitch)
 // ---- The three metals, as drawn (Task 6) ----
 
 namespace {
-struct Metal { Voice v; const char* vca; const char* follower; const char* l; const char* rl; const char* c; };
-constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621" },
-                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636" },
-                              { Cymbal2, "Tr621", "Tr620", "L605", "RL605", "C672" } };
+// hz: the tank's 1/(2 pi sqrt(LC)) at the tuned L and C (Task 7). Drawn: 17522.4 Hz (L601 25 mH, C621 3.3 nF),
+// 14338.9 Hz (L603 56 mH, C636 2.2 nF), 6786.4 Hz (L605 250 mH, C672 2.2 nF); tuned within tolerance: L601 27.4 mH,
+// C621 3.62 nF; L603 57.7 mH, C636 2.41 nF; L605 259.7 mH, C672 2.05 nF.
+struct Metal { Voice v; const char* vca; const char* follower; const char* l; const char* rl; const char* c; double hz; };
+constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621", 15980.5 },
+                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636", 13496.6 },
+                              { Cymbal2, "Tr621", "Tr620", "L605", "RL605", "C672", 6897.7 } };
 
 // A metal alone with the noise line running (Noise at kNoiseLevel, stepped every sample so two runs see the same
 // noise), driven as voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then
@@ -589,8 +592,8 @@ TEST(test_metals_fire)
 }
 
 // Each tank alone (its L, series RL and C, values from the netlist, the coil prewarped as there), let go from a DC
-// current through the coil, rings within 0.5% of its drawn 1/(2 pi sqrt(LC)): rising zero crossings over 20 periods
-// from 1 ms.
+// current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
+// over 20 periods from 1 ms.
 TEST(test_tanks_resonance)
 {
     for (const Metal& g : kMetals) {
@@ -609,9 +612,10 @@ TEST(test_tanks_resonance)
         std::vector<double> y((size_t)samples(0.01));
         for (double& s : y) { t.step(); s = t.v(t.node("a")); }
         const double hz = ringHz(y, f0 / 4, samples(0.001), 20);   // from 1 ms: past the high-pass's own start
-        std::printf("     %-10s %s %.4g H, %s %.4g F, %s %.0f ohms: drawn %.1f Hz, rings at %.1f Hz (%+.3f%%)\n",
-                    kNetlist[g.v], g.l, l, g.c, c, g.rl, rl, f0, hz, (hz / f0 - 1) * 100);
-        CHECK(std::isfinite(hz) && std::fabs(hz / f0 - 1) < 0.005, std::string(kNetlist[g.v]) + ": within 0.5%");
+        std::printf("     %-10s %s %.4g H, %s %.4g F, %s %.0f ohms: pinned %.1f Hz, rings at %.1f Hz (%+.3f%%)\n",
+                    kNetlist[g.v], g.l, l, g.c, c, g.rl, rl, g.hz, hz, (hz / g.hz - 1) * 100);
+        CHECK(std::fabs(f0 / g.hz - 1) < 1e-4, std::string(kNetlist[g.v]) + ": the netlist's L and C give the pinned tank");
+        CHECK(std::isfinite(hz) && std::fabs(hz / g.hz - 1) < 0.005, std::string(kNetlist[g.v]) + ": within 0.5%");
     }
 }
 
@@ -694,5 +698,60 @@ TEST(test_metals_report)
         CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
         CHECK(std::isfinite(edge), name + ": falling edge measured");
         CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
+    }
+}
+
+// Each metal through Machine (its row's step 1, its select pressed; less the same run without it): the body's -20 dB
+// time and the spectral centroid below 16 kHz, pinned within 10% of the tuned voice's (Task 7, measured with this
+// test at the commit). Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
+// it stands over a tenth of that (tools/voicecheck.py's body_measure, less its 1 kHz high-pass: our render has no
+// hum). Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
+TEST(test_metals_tuned)
+{
+    struct Pin { Voice v; double bodyMs, centroidHz; };
+    // Measured by this test at the tuning commit (2026-12-02, MSVC).
+    constexpr Pin kPins[] = { { Charleston, 59.4, 12273 }, { Cymbal1, 189.9, 10679 }, { Cymbal2, 306.5, 7575 } };
+    const double sr = 48000;
+    for (const Pin& p : kPins) {
+        const std::string name = kNetlist[p.v];
+        const MachineRun r = runMachine(kPairOf[p.v], { p.v }, 0.8), base = runMachine(kPairOf[p.v], {}, 0.8);
+        const long long at = firstFired(r, p.v);
+        CHECK(at > 0, name + " fires");
+        if (at <= 0) continue;
+        std::vector<double> y;
+        for (size_t i = (size_t)(at + r.latency); i < r.out.size(); ++i) y.push_back((double)r.out[i] - base.out[i]);
+        const int w = (int)(0.005 * sr);
+        std::vector<double> e(y.size());
+        double acc = 0;
+        for (size_t i = 0; i < y.size(); ++i) {
+            acc += y[i] * y[i];
+            if (i >= (size_t)w) acc -= y[i - w] * y[i - w];
+            e[i] = std::sqrt(std::max(acc, 0.0) / w);
+        }
+        std::vector<double> mid(e.begin() + (long)(0.010 * sr), e.begin() + (long)(0.030 * sr));
+        std::nth_element(mid.begin(), mid.begin() + (long)mid.size() / 2, mid.end());
+        const double body = mid[mid.size() / 2];
+        size_t last = 0;
+        for (size_t i = 0; i < e.size(); ++i) if (e[i] > 0.1 * body) last = i;
+        const double bodyMs = last * 1e3 / sr;
+        const int n = 8192;
+        double num = 0, den = 0;
+        for (int k = 1; k * sr / n <= 16000; ++k) {
+            double re = 0, im = 0;
+            for (int i = 0; i < n && i < (int)y.size(); ++i) {
+                const double h = 0.5 - 0.5 * std::cos(2 * kPi * i / n), ph = 2 * kPi * k * i / n;
+                re += h * y[(size_t)i] * std::cos(ph);
+                im -= h * y[(size_t)i] * std::sin(ph);
+            }
+            const double mag = std::sqrt(re * re + im * im);
+            num += k * sr / n * mag;
+            den += mag;
+        }
+        const double centroid = num / den;
+        std::printf("     %-10s body -20 dB at %.1f ms (pinned %.1f), centroid below 16 kHz %.0f Hz (pinned %.0f)\n",
+                    name.c_str(), bodyMs, p.bodyMs, centroid, p.centroidHz);
+        CHECK(p.bodyMs == 0 || std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": body -20 dB time within 10%");
+        CHECK(p.centroidHz == 0 || std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": centroid within 10%");
+        CHECK(r.caps == 0, name + ": no cap hits");
     }
 }
