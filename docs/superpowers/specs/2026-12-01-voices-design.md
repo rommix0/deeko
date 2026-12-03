@@ -403,11 +403,14 @@ content is gone when it should be there."
   The user: "F for both, but let's fix that click on both." F still clicks by ear, though
   the strike measure didn't show it.
 - The click was mostly the solver's: the two backward-Euler samples at the trigger's
-  falling edge damped F's 27-34 kHz tanks by about 15 dB (-12 / -8 dB re the hit). The fix
-  is a short backward-Euler sub-step on every step. A smaller lean on the strike
-  (5-9 dB toward 0.4-2.5 kHz) had a retune (F2). The user, between F1 (F as picked) and F2:
-  "F1 for both." F plays the hi-hat and CYMBAL 1 about 14-15 dB quieter in the mix; the
-  pattern round sets that.
+  falling edge damped F's 27-34 kHz tanks by about 15 dB (-12 / -8 dB re the hit). The fix:
+  a step's two backward-Euler samples apply only to capacitors at a diode's nodes (where the
+  doubling happens); tanks and other caps stay trapezoidal. Short sub-steps were tried and
+  over-charged the envelopes. The gate's end now adds -35 / -33 dB. A smaller lean on the
+  strike (5-9 dB toward 0.4-2.5 kHz) had a retune (F2). The user, between F1 (F as picked)
+  and F2: "F1 for both." F plays the hi-hat and CYMBAL 1 about 21-22 dB quieter in the mix;
+  the pattern round sets that. CYMBAL 1's body is 158 ms against 214; the trimmer reaches
+  about 171, so 214 would take a third departure.
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
