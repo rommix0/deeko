@@ -243,6 +243,9 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
 
     for (auto& q : bjt) { const auto& md = q.s > 0 ? npn : pnp; q.is = md.is; q.bf = q.bfOv > 0 ? q.bfOv : md.bf; q.br = md.br; }
     for (auto& d : dio) { d.is = dm.is; d.n = dm.n; }
+    for (auto& c : cap)
+        for (const auto& d : dio)
+            for (int n : { d.a, d.k }) if (n != 0 && (n == c.a || n == c.b)) c.diode = true;
     for (const auto& o : ov) {
         bool found = false;
         for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
@@ -339,7 +342,7 @@ void Circuit::assemble(bool dc, bool sparse)
     }
     if (!dc) {
         for (auto& c : cap) {
-            const double ieq = be ? c.geq * c.v : c.geq * c.v + c.i;
+            const double ieq = c.useBe ? c.geq * c.v : c.geq * c.v + c.i;
             if (c.a > 0) b[c.a - 1] += ieq;
             if (c.b > 0) b[c.b - 1] -= ieq;
             if (fast) continue;
@@ -708,15 +711,20 @@ int Circuit::firstCrossing(double& frac) const
 }
 
 // Sub-step length hh; backward Euler (after a discontinuity, where the trapezoidal rule would average in the
-// capacitor current from before the jump) or trapezoidal.
-void Circuit::setH(double hh, bool backward)
+// capacitor current from before the jump) or trapezoidal. stepMode (a step's two samples, armSteps): backward Euler
+// for the capacitors that share a node with a diode only, the trapezoidal rule for everything else.
+void Circuit::setH(double hh, bool backward, bool stepMode)
 {
     be = backward;
-    for (auto& c : cap) c.geq = (be ? 1 : 2) * c.c / hh;
+    for (auto& c : cap) {
+        c.useBe = backward || (stepMode && c.diode);
+        c.geq = (c.useBe ? 1 : 2) * c.c / hh;
+    }
     for (auto& l : ind) l.req = (be ? 1 : 2) * l.l * l.k / hh;
-    if (sparseOk && (hh != stampH || backward != stampBe)) {
+    if (sparseOk && (hh != stampH || backward != stampBe || stepMode != stampStep)) {
         stampH = hh;
         stampBe = backward;
+        stampStep = stepMode;
         buildStampBase();
     }
 }
@@ -855,7 +863,7 @@ void Circuit::capUpdate()
 {
     for (auto& c : cap) {
         const double vn = v(c.a) - v(c.b);
-        c.i = be ? c.geq * (vn - c.v) : c.geq * (vn - c.v) - c.i;
+        c.i = c.useBe ? c.geq * (vn - c.v) : c.geq * (vn - c.v) - c.i;
         c.v = vn;
     }
     for (auto& l : ind) { l.i = x[l.row]; l.v = v(l.a) - v(l.b); }
@@ -958,7 +966,11 @@ void Circuit::reset()
 // more) and closed, by more than 10x (a select switch: RTRIG 1e9 -> 1 k with the line already high). A capacitor
 // charged through a junction within one sample keeps, under the trapezoidal rule, the charging current as history
 // after the junction turns off, and the next sample doubles its voltage (a metal's envelope: 9.5 V became 17.9 V).
-// Backward Euler carries no current over, so the sample of the step and the next one use it.
+// Backward Euler carries no current over, so the sample of the step and the next one use it, for the capacitors that
+// share a node with a diode only (setH's stepMode): that is where a junction charges a capacitor within a sample (each
+// metal's envelope cap, through D605 / D611 / D619). Everything else keeps the trapezoidal rule. Whole-circuit backward
+// Euler (R19-R22) also damped every ringing LC by 1 / sqrt(1 + (w h)^2) a sample: a tank ringing at 34 kHz lost 15 dB
+// in the two samples, at the trigger's falling edge too, which is an audible click in a metal's noise body (round 5).
 // What doesn't count: the noise line moves millivolts; a voice output feeding Output moves every sample, so it isn't
 // held (a band-limited signal that moved under 1 mV in one sample and over 1 V in the next is a near-exact straddle
 // of a loud high peak; then two samples of Output's two capacitors run backward Euler); pots (SPEED, the roll's
@@ -987,12 +999,12 @@ void Circuit::step()
 {
     armSteps();
     const bool predicted = predict();
-    const bool useBe = beLeft > 0;            // a step (armSteps): this sample and the next by backward Euler
+    const bool useBe = beLeft > 0;            // a step (armSteps): this sample and the next in step mode (setH)
     if (useBe) --beLeft;
     if (inv.empty()) {
         // Newton from the prediction; if that fails, from the sample's start (where the reference starts); if
         // that fails too (a regenerative flip, say), the sample in backward-Euler sub-steps (subStep).
-        setH(h, useBe);
+        setH(h, false, useBe);
         bool ok = solve(false, kMaxIter);
         if (!ok && predicted) { restart(); ok = solve(false, kMaxIter); }
         if (ok) capUpdate();
@@ -1005,14 +1017,14 @@ void Circuit::step()
         double left = 1.0;                       // part of the sample still to solve
         for (int event = 0; event <= (int)inv.size() + 1; ++event) {
             saveState();
-            setH(h * left, useBe);
+            setH(h * left, false, useBe);
             if (!solve(false, kMaxIter)) ++nCap;
             double f;
             const int gi = firstCrossing(f);
             if (gi < 0 || event == (int)inv.size() + 1) { capUpdate(); break; }
             f = std::clamp(f, 1e-4, 1 - 1e-4);
             restoreState();
-            setH(h * left * (1 - f), useBe);
+            setH(h * left * (1 - f), false, useBe);
             if (!solve(false, kMaxIter)) ++nCap;
             capUpdate();
             for (auto& g : inv) g.vinPrev = v(g.in);

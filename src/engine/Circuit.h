@@ -81,7 +81,7 @@ public:
 
 private:
     struct Res { std::string name; int a, b; double r; double rLast = 0; };   // rLast: r at the last step()
-    struct Cap { std::string name; int a, b; double c, geq = 0, v = 0, i = 0; };
+    struct Cap { std::string name; int a, b; double c, geq = 0, v = 0, i = 0; bool diode = false, useBe = false; };   // diode: shares a (non-ground) node with a diode
     // e*: exp(junction voltage / slope) at the last assembly's linearisation point, reused by solve()'s check.
     // k*: a junction voltage solve()'s check evaluated exp() at, and that value (NaN key: none), reused by the next
     // assembly when it linearises at exactly that voltage.
@@ -113,7 +113,7 @@ private:
     bool invUpdate(bool atReset);          // true if a gate flipped
     void flip(Inv& g);
     int firstCrossing(double& frac) const;
-    void setH(double hh, bool backward);
+    void setH(double hh, bool backward, bool stepMode = false);   // stepMode: backward Euler for the diode capacitors only
     void buildStampBase();                     // the planned entries' constant part at the current step size
     bool be = false;                           // capacitors and inductors use backward Euler (after an edge, or a failed sample)
     void capUpdate();
@@ -129,7 +129,7 @@ private:
     std::vector<double> xDc, jDc, full;        // the last DC solution and its junctions; source stepping's targets
     bool haveDc = false;
     bool havePrev = false;
-    int beLeft = 0;                            // samples still to solve by backward Euler after a step
+    int beLeft = 0;                            // samples still to solve in step mode after a step (setH)
     void armSteps();                           // finds a step since the last sample (step())
     std::vector<char> flipped;                 // gates already switched in the current edge
     double ampA0 = 1e5, ampGbw = 3e6, ampLo = 0.7, ampHi = 5.3;
@@ -161,7 +161,7 @@ private:
     std::vector<int> dioIdx, bjtIdx, ampIdx;
     std::vector<int> capIdx, indIdx;
     double stampH = -1;
-    bool stampBe = false;
+    bool stampBe = false, stampStep = false;
     bool dcOk = false;
     long long nIter = 0, nCap = 0, nFact = 0;
 };

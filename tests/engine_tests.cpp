@@ -127,6 +127,31 @@ TEST(test_circuit_step_no_trapezoidal_doubling)
     CHECK(top < 10.0 && top > 9.0, "the cap charges to the source less a diode drop, no higher");
 }
 
+// A step elsewhere in the circuit leaves a ringing high-Q tank alone (R29): only the capacitors at a diode take a
+// step's two backward-Euler samples, so a 30 kHz ring loses nothing; whole-circuit backward Euler (R19-R22's rule)
+// took 20 dB off it at once.
+TEST(test_circuit_step_spares_a_ringing_tank)
+{
+    auto run = [](bool step) {
+        Circuit c;
+        CHECK(c.load("I1 0 a 1e-3\nR1 a 0 1e9\nL1 a m 10e-3 warp=C1\nRL m 0 1\nC1 a 0 2.8n\nV2 b 0 0\nR2 b 0 1k\n"), "load");
+        c.reset();
+        c.setSource(c.source("I1"), 0);                // the inductor's 1 mA now rings the tank (30.1 kHz, Q ~1900)
+        double after = 0;
+        for (int i = 0; i < 400; ++i) {
+            if (step && i == 200) c.setSource(c.source("V2"), 12.0);
+            c.step();
+            if (i > 200) after = std::max(after, std::fabs(c.v(c.node("a"))));
+        }
+        return after;
+    };
+    const double with = run(true), without = run(false);
+    const double loss = 20 * std::log10(without / with);
+    std::printf("     30 kHz tank, a 12 V step elsewhere: the ring's peak after it %.4f V, without the step %.4f V (%.3f dB)\n",
+                with, without, loss);
+    CHECK(std::isfinite(loss) && std::fabs(loss) < 0.5, "a step elsewhere costs a ringing tank under 0.5 dB");
+}
+
 TEST(test_circuit_diode_dc)
 {
     Circuit c;
@@ -1250,10 +1275,13 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 4, CYMBAL 2's body level): its input parts moved, and noise.cir's CYMBAL 2 load lines
 // mirror them, so the noise line under the unselected metals' junction caps changes. Output peak 0.181 unchanged.
 // Was 0x92ebf0c13ac26044 / 0xdc7967001d65c82e.
+// Re-pinned 2026-12-02 (R29, the solver: a step's two backward-Euler samples now apply to the capacitors at a diode
+// only, the trapezoidal rule everywhere else): the pattern's BASS DRUM and SNARE strikes, the select edges and the
+// clock's power-up move by their first samples. Output peak 0.181 -> 0.180. Was 0x9db7a33c12ec42ea / 0xbaae72e2ba6a9f97.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x9db7a33c12ec42eaull;
+constexpr uint64_t kGoldenMachine = 0xa4d9766c620d5aacull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xbaae72e2ba6a9f97ull;
+constexpr uint64_t kGoldenMachine = 0xb9beaefa18d228f5ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
