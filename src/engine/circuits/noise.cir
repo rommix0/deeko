@@ -33,7 +33,7 @@ C620 noise nch 3.208n     ; load: CHARLESTON. C620 3,3nF (tuned 3.208n, as charl
 R368 nch ech 1.101meg     ; load: CHARLESTON. R368 680K (R668 on the board; the by-ear 1.101M, as charleston.cir)
 C619 ech 0 93.54n         ; load: CHARLESTON. C619 100nF, the envelope (tuned 93.54n, as charleston.cir)
 R637 ech 0 718.1k         ; load: CHARLESTON. R637 1M trimmer's envelope-to-wiper half as tuned (charleston.cir)
-C625 noise nsn 6.8n       ; load: SNARE. C625 6,8nF
+C625 noise nsn 12n        ; load: SNARE. C625 drawn 6,8nF, the by-ear 12n (option B, as snare.cir)
 R645 nsn esn 1meg         ; load: SNARE. R645 1M
 C624 esn 0 220n           ; load: SNARE. C624 220nF, the envelope
 Rt644 esn 0 750k          ; load: SNARE. Rt644 1M trimmer's envelope-to-wiper half as tuned (snare.cir)

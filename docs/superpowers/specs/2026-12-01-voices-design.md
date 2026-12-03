@@ -274,16 +274,19 @@ comment.
   recording's tail) beside the metals' body measure, and `bands` prints tone against noise over
   the strike (0-8 ms) and the body (10-40 ms). Its weak attack is its noise body: the strike
   (the VCA switching on, an L dI/dt ring) matches the recording, but the body after it is 5-8 dB
-  low against the tone, and the tone rang 18 dB too long behind it. The body over the strike is
+  low against the hit's peak and the recording's, and the tone rang 18 dB too long behind it. The body over the strike is
   capped by the shared noise level (C625 and the diode's resistance set the noise current into
   the VCA's base, the base current sets the strike), so no in-tolerance part lifts it by more
   than about 2 dB. Tuned in tolerance: the tone's trimmer and C arm (224.8 Hz, -20 dB at 29 ms),
-  the envelope trimmer (body 147 ms). The body is two options for the user: one departure (R647
+  the envelope trimmer (body 147 ms). The body was two options for the user: one departure (R647
   22K as 220K: the body's level, a narrower tank) or two (C625 6.8n as 12n and R649 10K as 22K:
-  the strike, body and spectrum).
+  the strike, body and spectrum). The user picked the two (option B), applied and mirrored in
+  noise.cir.
 - The TRIANGLE's 3.4 kHz is Tr618, a twin-T oscillator with no trigger: once struck it runs on,
-  as its drawing intends (the recordings' steady 3.4 / 6.8 kHz whines, 3.6 kHz in the demo
-  video's unit, are most likely it leaking). The drawn tank (6.79 kHz) picks its second harmonic;
+  as its drawing intends. Its DC point is an unstable equilibrium: a bare Circuit starts it
+  10-20 ms after reset, while through VoiceBlock it stays put until struck. The recordings' steady
+  3.4 / 6.8 kHz whines (3.6 kHz in the demo video's unit) may be it leaking, but the drawn path
+  leaks about -120 dB re the hit against the whines' -66 dB, so the model doesn't reproduce them. The drawn tank (6.79 kHz) picks its second harmonic;
   with L604 and C656 +10% (6.17 kHz) and the coil's loss at its 200-ohm end, the fundamental
   leads by 2.3 dB (the recording's 3.0). No departure.
 - The ROLLING DRUM re-strikes every 21.8 ms in the recording and rolls 16-18 strikes (about

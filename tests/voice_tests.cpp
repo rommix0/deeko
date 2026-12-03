@@ -1059,6 +1059,9 @@ TEST(test_trio_report)
         CHECK(std::isfinite(edge) && edge < strike, name + ": the falling edge adds less than the strike");
         CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
         if (v == Triangle) {
+            // Tr618 runs on once struck (a twin-T oscillator with no trigger), so sleep, with its 1e-4 V band, is the
+            // only thing that stops it costing CPU after a hit.
+            CHECK(a.asleepAt >= 0, name + ": asleep after its strike, though Tr618 runs on");
             const double lo = peakHz(a.y, on, on + samples(0.03), 2000, 5000, 5), hi = peakHz(a.y, on, on + samples(0.03), 5000, 9000, 5);
             std::printf("     %-11s partials %.0f Hz (Tr618's twin-T) and %.0f Hz (%.3f x)\n", name.c_str(), lo, hi, hi / lo);
             CHECK(std::isfinite(lo) && std::isfinite(hi) && lo > 2000 && hi > 5000 && std::fabs(hi / lo / 2 - 1) < 0.03,
@@ -1080,7 +1083,9 @@ TEST(test_trio_report)
 TEST(test_trio_tuned)
 {
     constexpr double kSnareHz = 224.8, kTriLoHz = 3386, kTriHiHz = 6768;
-    constexpr double kSnareToneMs = 26.2, kSnareBodyMs = 147.0, kTriMs = 19.9;
+    // The SNARE re-pinned at option B (C625 12n, R649 22K, the user's pick): its noise body over the strike moves,
+    // its length barely (was 26.2 / 147.0 ms).
+    constexpr double kSnareToneMs = 26.2, kSnareBodyMs = 146.8, kTriMs = 19.9;
     const int on = samples(0.01);
     const TrioRun s = trioAlone(Snare, 0.5, on, kGateSamples), t = trioAlone(Triangle, 0.4, on, kGateSamples);
     if (s.y.empty() || t.y.empty()) return;

@@ -1,4 +1,4 @@
-* SNARE (page 2), Tr606 / Tr607 and the tone Tr603. Netlist conventions: Voices.h. Tuned (round 7): the tone's trimmer and arm, the envelope trimmer; values as drawn elsewhere.
+* SNARE (page 2), Tr606 / Tr607 and the tone Tr603. Netlist conventions: Voices.h. Tuned (round 7): the tone's trimmer and arm, the envelope trimmer; C625 and R649 by-ear departures (option B).
 * Noise part: the metals' shape (charleston.cir). The select switch's line through C623 into d (R641 to ground), D607
 * into the follower Tr606's base fb (R642 to ground); its emitter fe (R643 to ground) charges the envelope C624 through
 * D608, and the trimmer Rt644 discharges it. The envelope reaches the VCA Tr607's base b through R645 and D609 (R646 to
@@ -34,7 +34,7 @@ C624 env 0 220n  ; C624 220nF, the envelope
 Rt644a env 0 750k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.25 of the track (drawn: mid-track; round 7: the noise body's -20 dB time, 147 ms against the recording's 148)
 Rt644b 0 0 250k  ; trimmer 1M: the wiper to the far end, both on the ground rail
 R645 env n 1meg  ; R645 1M
-C625 nz n 6.8n  ; C625 6,8nF, from the noise line
+C625 nz n 12n  ; by-ear departure (round 7, 2026-12-02): drawn 6,8nF. Taken as 12n (option B, the user's pick): a slower VCA switch-on, so a smaller strike against the noise body; no in-tolerance part lifts the body over the strike more than about 2 dB
 D609 n b D  ; D609 D525A
 R646 b 0 470k  ; R646 470K
 Q607 c b 0 NPN bf=600  ; Tr607 BC173C, the VCA; beta 600 picked from the C grade (420-800)
@@ -46,7 +46,7 @@ RL602 cl c 150  ; reading: L602's series resistance, not drawn; 10-200 ohms (CYM
 C626 vcc c 2.2n  ; reading: C626 printed "2,2mF", 2.2 nF (the board prints 2,2nF; 2.2 mF is absurd here): 6.8 kHz with L602
 C627 c p 1n  ; C627 1nF
 R648 p out 47k  ; R648 47K
-R649 out 0 10k  ; R649 10K
+R649 out 0 22k  ; by-ear departure (round 7, 2026-12-02): drawn 10K. Taken as 22K (option B, with C625): the noise part's output divider, the body +6 dB against the tone, as the recording's
 RMIX out 0 47k  ; R650 47K, mixing resistor (output.cir has the same)
 R655 vcc tc 68k  ; R655 68K, the tone's collector load
 R654 tc tb 1.5meg  ; R654 1,5M, collector-to-base bias

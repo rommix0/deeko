@@ -1293,10 +1293,13 @@ TEST(test_machine_reprepare_keeps_state)
 // sounds as tuned, the unselected TRIANGLE's and ROLLING DRUM's rest residues move with their parts, and noise.cir's
 // SNARE load line mirrors its envelope trimmer, so the noise line under the unselected metals moves (-149 to -175 dBFS
 // in their solo renders). Output peak 0.180 unchanged. Was 0xd0306629e695b979 / 0xd566d18b22015f38.
+// Re-pinned 2026-12-02 (round 7, the SNARE's option B, the user's pick: C625 12n and R649 22K): the pattern's SNARE
+// sounds as picked, and noise.cir's SNARE load mirrors C625, so the noise line under the unselected metals moves.
+// Output peak 0.180 unchanged. Was 0x42e87eaccaa6cad9 / 0xa8ff0f449ec805ad.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x42e87eaccaa6cad9ull;
+constexpr uint64_t kGoldenMachine = 0x66265dd6b52c2d0dull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xa8ff0f449ec805adull;
+constexpr uint64_t kGoldenMachine = 0x2fce2d6122d57b7dull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

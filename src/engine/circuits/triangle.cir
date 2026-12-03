@@ -30,7 +30,7 @@ CBE617 b 0 8p  ; device: Tr617 (VCA) emitter-base capacitance, Cib 8 pF typ, BC1
 R704 vcc c 47k  ; R704 47K, across the tank
 L604 vcc cl 27.5e-3 warp=C656  ; L604 25mH; tuned: drawn 25 mH, +10% (tolerance 10%; round 7: with C656 and RL604, the tank off the tone's second harmonic, so the 3.4 kHz partial leads as in the recording)
 RL604 cl c 200  ; reading: L604's series resistance, not drawn; 10-200 ohms; tuned to 200 (30 untuned; round 7: the tank's loss, the second partial 2.3 dB under the first, the recording's 3.0)
-C656 vcc c 24.2n  ; C656 22nF: with L604, 6.8 kHz as drawn; tuned: drawn 22n, +10% (tolerance 10%; round 7: the tank at 6.15 kHz)
+C656 vcc c 24.2n  ; C656 22nF: with L604, 6.8 kHz as drawn; tuned: drawn 22n, +10% (tolerance 10%; round 7: with L604, 1/(2 pi sqrt(LC)) 6169 Hz; it rings at 6144 Hz with RL604's 200 ohms)
 C657 c p 10n  ; C657 10nF
 R706 p out 47k  ; R706 47K
 R705 out 0 2.2k  ; R705 2K2
