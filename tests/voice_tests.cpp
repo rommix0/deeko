@@ -624,13 +624,14 @@ TEST(test_metals_select_onto_high_line)
 // current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
 // over 20 periods from 1 ms. The metals', then the SNARE's, TRIANGLE's and ROLLING DRUM's (Task 8, as drawn: L602 and
 // L606 250 mH with 2.2 nF, L604 25 mH with 22 nF, all 6786.4 Hz; Task 9 tuned the TRIANGLE's to 27.5 mH with 24.2 nF,
-// 6169.4 Hz, its RL604 200 ohms pulling the ring 0.4% under it).
+// 6169.4 Hz, its RL604 200 ohms pulling the ring 0.4% under it; R36 tuned the ROLLING DRUM's to 225 mH with
+// 1.98 nF, 7540.4 Hz).
 TEST(test_tanks_resonance)
 {
     std::vector<Metal> tanks(std::begin(kMetals), std::end(kMetals));
     tanks.push_back({ Snare, "", "", "L602", "RL602", "C626", 6786.4 });
     tanks.push_back({ Triangle, "", "", "L604", "RL604", "C656", 6169.4 });
-    tanks.push_back({ RollingDrum, "", "", "L606", "RL606", "C676", 6786.4 });
+    tanks.push_back({ RollingDrum, "", "", "L606", "RL606", "C676", 7540.4 });
     for (const Metal& g : tanks) {
         Circuit v;
         std::string err;
@@ -855,9 +856,12 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
     return r;
 }
 
+// The mean re-strike period from the second strike on: the first lands wherever the astable's phase was when the
+// gate opened (it is frozen while the voice sleeps), so its interval to the next is a part of a period (R36: 0.35 ms
+// after the edge, against 9.3 ms before, moved the mean at SPEED 0.85 by 2.7%).
 double meanPeriodMs(const std::vector<int>& s)
 {
-    return s.size() < 2 ? NAN : (s.back() - s.front()) * 1e3 / kSimRate / (double)(s.size() - 1);
+    return s.size() < 3 ? NAN : (s.back() - s[1]) * 1e3 / kSimRate / (double)(s.size() - 2);
 }
 
 double ms(int n) { return n * 1e3 / kSimRate; }
