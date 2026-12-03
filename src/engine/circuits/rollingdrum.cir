@@ -1,5 +1,5 @@
 * ROLLING DRUM (page 2), the VCA Tr622, the tone Tr632 and the re-strike circuit Tr624-Tr632. Netlist conventions:
-* Voices.h. Tuned (round 7): the rate and hold trimmers, C683/C684, the tone's C arm and the noise part (R36) in tolerance, R768's by-ear departure.
+* Voices.h. Tuned (round 7): the rate and hold trimmers, C683/C684, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741 and C675.
 * The select switch's line (SW921) goes to the re-strike circuit only, straight onto the base of the follower Tr632b
 * (the drawing numbers it Tr632 too). Its emitter fr (R637 10K to ground; the CHARLESTON's number too) charges the hold
 * cap C685 through D624; the trimmer Rt766 discharges it, and so does Tr631, a sink whose base is set by the SPEED pot's
@@ -71,23 +71,23 @@ R753 b624 r753 10k  ; R753 10K
 Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, 21.1 ms against the recording's 21.8, with C683/C684 +10%)
 Rt768b vcc vcc 0.5k  ; trimmer 500K: the rest of the track, both ends on +12 V
 D621 tn env D  ; reading: D621 D525A, printed R621 on the drawing (D621 on the board)
-C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10% (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
-Rt737a env 0 999k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to its far end, 0.001 of the track (drawn: mid-track (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
+C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+Rt737a env 0 999k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to its far end, 0.001 of the track (drawn: mid-track; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
 Rt737b 0 0 1k  ; trimmer 1M: the wiper to the far end, both on the ground rail
 R737 env n 1meg  ; reading: R737, no value on the drawing; the board prints 1M
-C675 nz n 6.8n  ; C675 6,8nF, from the noise line
+C675 nz n 12n  ; by-ear departure (round 7, 2026-12-02): drawn 6,8nF. Taken as 12n (option B, with R741; the SNARE's C625 pair): more noise into the VCA's base, a softer switch-on click
 D622 n b D  ; reading: D622 D525A, printed R622 on the drawing (D622 on the board)
 R738 b 0 470k  ; R738 470K
-Q622 c b 0 NPN bf=800  ; Tr622 BC173C, the VCA; beta tuned to 800, the C grade's top (420-800; 600 untuned (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
+Q622 c b 0 NPN bf=800  ; Tr622 BC173C, the VCA; beta tuned to 800, the C grade's top (420-800; 600 untuned; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
 CCB622 c b 5p  ; device: Tr622 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
 CBE622 b 0 8p  ; device: Tr622 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
 R739 vcc c 22k  ; R739 22K, across the tank
-L606 vcc cl 225e-3 warp=C676  ; L606 250mH; tuned: drawn 250 mH, -10% (tolerance 10% (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
+L606 vcc cl 225e-3 warp=C676  ; L606 250mH; tuned: drawn 250 mH, -10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
 RL606 cl c 150  ; reading: L606's series resistance, not drawn; 10-200 ohms (CYMBAL 2's identical coil: 150 untuned)
 C676 vcc c 1.98n  ; C676 2,2nF: with L606, 6.8 kHz as drawn; tuned: drawn 2.2n, -10% (tolerance 10%; with L606, 7.54 kHz; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
 C677 c p 1n  ; C677 1nF
-R740 p out 44.65k  ; R740 47K; tuned: drawn 47k, -5% (tolerance 5% (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
-R741 out 0 10.5k  ; R741 10K; tuned: drawn 10k, +5% (tolerance 5% (round 7, R36: the roll's noise between strikes and its 5-12 kHz))
+R740 p out 44.65k  ; R740 47K; tuned: drawn 47k, -5% (tolerance 5%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+R741 out 0 22k  ; by-ear departure (round 7, 2026-12-02): drawn 10K. Taken as 22K (option B, the user's pick; 10.5k in tolerance before): the noise part's output divider, the hiss between strikes and at 5-12 kHz up about 3 dB, as the SNARE's R649
 RMIX out 0 47k  ; R742 47K, mixing resistor (output.cir has the same)
 R747 vcc tc 68k  ; R747 68K, the tone's collector load
 R742b tc tb 1.5meg  ; reading: R742 1,5M, collector-to-base bias; the drawing numbers it R742 too (R742 is also the 47K mixing resistor), so does the board

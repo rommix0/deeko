@@ -1299,10 +1299,13 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 7, R36: the ROLLING DRUM's noise part tuned in tolerance): the unselected roll's rest
 // residue moves, and noise.cir's ROLLING DRUM load mirrors C674 and Rt737, so the noise line under the unselected
 // metals moves. Output peak 0.180 unchanged. Was 0x66265dd6b52c2d0d / 0x2fce2d6122d57b7d.
+// Re-pinned 2026-12-02 (round 7, the ROLLING DRUM's option B, the user's pick: R741 22K and C675 12n): the unselected
+// roll's rest residue moves, and noise.cir's ROLLING DRUM load mirrors C675. Output peak 0.180 unchanged.
+// Was 0xd55e52c758b9625b / 0xfd7623fb947f10e1.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xd55e52c758b9625bull;
+constexpr uint64_t kGoldenMachine = 0xc19c8b8e3f1f26daull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xfd7623fb947f10e1ull;
+constexpr uint64_t kGoldenMachine = 0x7a571c07956c59c4ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
