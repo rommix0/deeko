@@ -265,6 +265,10 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
             for (const auto& q : cap) if (q.name == l.warp) c = &q;
             if (!c) return fail(warpLine[w], "warp: no capacitor " + l.warp);
             const double f0 = 1 / (2 * 3.14159265358979323846 * std::sqrt(l.l * c->c));
+            // At or above sr/2 the tangent folds over (k would come out wrong, even > 1): no prewarp can place it.
+            if (f0 >= sr / 2)
+                return fail(warpLine[w], "warp: " + l.name + " with " + l.warp + " rings at " + std::to_string((long)std::lround(f0))
+                            + " Hz, at or above half the sim rate (" + std::to_string((long)std::lround(sr / 2)) + " Hz)");
             const double fw = sr / 3.14159265358979323846 * std::tan(3.14159265358979323846 * f0 / sr);
             l.k = (f0 / fw) * (f0 / fw);
             ++w;

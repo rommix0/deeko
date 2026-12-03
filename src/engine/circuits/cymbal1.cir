@@ -33,7 +33,7 @@ Q610 c b 0 NPN bf=439  ; Tr610 BC173C, the VCA; tuned: beta 439 in the C grade (
 CCB610 c b 5p  ; device: Tr610 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE610 b 0 8p  ; device: Tr610 (VCA) emitter-base capacitance, Cib 8 pF typ
 R666 vcc c 33.31k  ; R666 33K, across the tank; tuned: drawn 33k, +0.9% (tolerance 5%; round 5, option F: 34.4k before)
-L603 vcc cl 9.085e-3 warp=C636  ; L603, prewarped against C636; by-ear departure (round 5, 2026-12-02): drawn 56mH; 9.085 mH puts the tank at 36.4 kHz, above the band: the body then matches the recording's 1-16 kHz 1/3 octaves within 4 dB (round 4: 57.7 mH, tank 13.5 kHz)
+L603 vcc cl 9.085e-3 warp=C636  ; L603, prewarped against C636; by-ear departure (round 5, 2026-12-02): drawn 56mH; taken as 9.085 mH, which puts the tank at 36.4 kHz, above the band: the body then matches the recording's 1-16 kHz 1/3 octaves within 4 dB (round 4: 57.7 mH, tank 13.5 kHz). What is simulated: with the warp at the 96 kHz sim rate the coil is scaled by k = 0.2247, so in the audible band it behaves as about kL = 2.041 mH while the tank rings at 36.4 kHz; no single coil does both, so the departure is tied to the 96 kHz sim rate (Circuit::load rejects it at 48 kHz)
 RL603 cl c 10.15  ; reading: L603's series resistance, not drawn; 10-200 ohms; tuned: 10.15 (60 untuned; round 5, option F: 116 before)
 C636 vcc c 2.1n  ; C636 2,2nF; tuned: drawn 2.2n, -4.5% (tolerance 10%; round 5, option F: 2.41n before)
 C637 c out 1.014n  ; C637 1nF, to the mixing resistor; tuned: drawn 1n, +1.4% (tolerance 10%; round 5, option F: 1n before)

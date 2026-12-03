@@ -395,6 +395,20 @@ TEST(test_circuit_prewarp_bad_cap)
     CHECK(!c.load("L1 a 0 25e-3 warp=R1\nR1 a 0 3.3n\n", kSimRate, {}, &err), "non-cap rejected");
 }
 
+// A warp= tank at or above half the sim rate is rejected, naming the coil: the hi-hat's 33.1 kHz tank loads at 96 kHz,
+// not at 48 kHz (and 50 kHz is out at 96 kHz too).
+TEST(test_circuit_prewarp_above_nyquist)
+{
+    Circuit c;
+    std::string err;
+    const char* hihat = "L601 a 0 6.89e-3 warp=C621\nC621 a 0 3.35n\n";   // 33.1 kHz
+    CHECK(c.load(hihat, 96000, {}, &err), "33.1 kHz at 96 kHz: " + err);
+    CHECK(!c.load(hihat, 48000, {}, &err), "33.1 kHz at 48 kHz rejected");
+    CHECK(err.find("L601") != std::string::npos && err.find("line 1") != std::string::npos, "error names the coil: " + err);
+    CHECK(!c.load("L1 a 0 1e-3 warp=C1\nC1 a 0 10.13n\n", 96000, {}, &err), "50.0 kHz at 96 kHz rejected");
+    CHECK(err.find("L1") != std::string::npos, "error names the coil: " + err);
+}
+
 // DC: an inductor is a short.
 TEST(test_circuit_inductor_dc)
 {
