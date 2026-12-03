@@ -1,4 +1,4 @@
-// Deeko Box engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
+// Deeko Box engine tests. Plain C++: prints ALL PASS (and the known gaps' count) and exits 0, or lists failures and exits 1.
 // Usage: engine_tests [name-filter]
 #include <algorithm>
 #include <array>
@@ -1350,7 +1350,7 @@ int main(int argc, char** argv)
         ++ran;
         std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", t.name);
     }
-    if (g_failures) { std::printf("%d FAILURE(S) in %d test(s)\n", g_failures, ran); return 1; }
-    std::printf("ALL PASS (%d tests)\n", ran);
+    if (g_failures) { std::printf("%d FAILURE(S) in %d test(s), %d known gap(s)\n", g_failures, ran, g_gaps); return 1; }
+    std::printf("ALL PASS (%d tests, %d known gaps)\n", ran, g_gaps);
     return 0;
 }
