@@ -419,6 +419,22 @@ tolerance), CYMBAL 2 with its body raised in tolerance, the solver's diode-node 
 the six ringers re-rendered on it. The user: "All accepted." The metals and the ringers are
 done. CYMBAL 1's short body (158 against 214 ms) and the metals' level in the mix stay as
 they are; the pattern round sets the levels.
+
+### Round 7, 2026-12-02: SNARE, TRIANGLE, ROLLING DRUM, untuned
+
+Drawn values, trimmers at mid-track, junction caps on the noise/tank transistors. Found while
+building: all three tones are twin-T; `out2` carries only the tone on the SNARE and ROLLING
+DRUM; D623/R751 strike the roll's tone, not its envelope; Dw901/1 sits in the roll's hold
+circuit (how long it lasts), not its astable (how fast), and its lug order is taken so the
+roll lengthens as SPEED turns up, the only order that can reach the recording's whole-step
+rolls (ruling R34; the drawing doesn't fix it). The SNARE's noise part is 30-50 dB under its
+tone; the TRIANGLE's tank makes 6.9 kHz loudest, the recording's 3.4 kHz; the roll re-strikes
+every 11 ms for 4 strikes, against about 22 ms over a whole step. The user:
+
+1. "snare attack is weird and it rings when it shouldn't", then corrected: "weak", not
+   "weird".
+2. "triangle tuned too high and decay slightly too long."
+3. "rollingdrum is not even close."
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
