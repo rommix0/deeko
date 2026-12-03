@@ -1060,7 +1060,9 @@ TEST(test_roll_speed_extremes)
 // recordings' whines; all three have a 6.8 kHz tank), its tone (the SNARE's and ROLLING DRUM's twin-T rings on out2,
 // the ROLLING DRUM's after its last strike; the TRIANGLE's two partials), whether it sleeps after its strike, and its
 // falling edge (the run with the step line's usual high time minus the same run with the line held high, over 20 ms
-// after the fall; the ROLLING DRUM's over 2 ms, before its hold runs down and its gate closes).
+// after the fall), held to the metals' -25 dB re the strike (test_metals_report: the R29 gate click; the SNARE's noise
+// part is the metals' topology, and the ROLLING DRUM's hold now lasts about 350 ms past the fall, so its 20 ms are
+// all before its gate closes).
 TEST(test_trio_report)
 {
     const int on = samples(0.5), fall = on + kGateSamples;
@@ -1076,9 +1078,7 @@ TEST(test_trio_report)
         for (double s : a.y) peak = std::max(peak, std::fabs(s));
         std::vector<double> d(a.y.size());
         for (size_t i = 0; i < d.size(); ++i) d[i] = a.y[i] - h.y[i];
-        // the ROLLING DRUM: 2 ms (its gate closes on the hold cap about 5 ms after the fall, which cuts a strike short)
-        const int end = fall + samples(v == RollingDrum ? 0.002 : 0.02);
-        const double edge = rms(d, fall, end);
+        const double edge = rms(d, fall, fall + samples(0.02));
         const std::string sleep = a.asleepAt < 0 ? "awake 1.5 s after its strike"
             : "asleep " + std::to_string((int)std::lround(ms(a.asleepAt - on))) + " ms after its strike";
         std::printf("     %-11s rest: leak %.0f dB re 1 V rms, 3.4 kHz %.0f dB, 6.8 kHz %.0f dB; strike %.3g V rms (peak %.3g V)\n",
@@ -1087,7 +1087,8 @@ TEST(test_trio_report)
                     a.asleepAtRest ? "asleep" : "awake", sleep.c_str());
         CHECK(std::isfinite(leak) && leak < 1e-3, name + ": leak at rest finite and under -60 dB");
         CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
-        CHECK(std::isfinite(edge) && edge < strike, name + ": the falling edge adds less than the strike");
+        CHECK(std::isfinite(edge) && edge < strike * std::pow(10.0, -25 / 20.0),
+              name + ": the gate's falling edge adds under -25 dB re the strike (as the metals)");
         CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
         if (v == Triangle) {
             // Tr618 runs on once struck (a twin-T oscillator with no trigger), so sleep, with its 1e-4 V band, is the
