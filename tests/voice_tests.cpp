@@ -152,6 +152,15 @@ TEST(test_voice_missing_netlist_is_silent)
     CHECK(b.asleep(), "counts as asleep");
 }
 
+// Voices::prepare loads all twelve netlists (a missing one is an error naming it, not a silent voice).
+TEST(test_voices_all_load)
+{
+    auto vs = std::make_unique<Voices>();
+    std::string err;
+    CHECK(vs->prepare(&err), err);
+    for (int v = 0; v < kVoices; ++v) CHECK((*vs)[(Voice)v].loaded(), std::string(kNetlist[v]) + " loaded");
+}
+
 TEST(test_voice_no_alloc)
 {
     VoiceBlock b;

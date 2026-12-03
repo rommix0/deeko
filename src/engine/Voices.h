@@ -63,8 +63,8 @@ private:
 
 class Voices {
 public:
-    // Loads circuitText(kNetlist[v]) into each voice that has one; a voice without a netlist stays silent.
-    // Allocates. false (err names the voice) if one doesn't prepare.
+    // Loads circuitText(kNetlist[v]) into each voice. Allocates. false (err names the voice) if one has no netlist
+    // or doesn't prepare.
     bool prepare(std::string* err = nullptr);
     VoiceBlock& operator[](Voice v) { return b[v]; }
     const VoiceBlock& operator[](Voice v) const { return b[v]; }

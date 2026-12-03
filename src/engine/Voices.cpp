@@ -81,7 +81,10 @@ bool Voices::prepare(std::string* err)
 {
     for (int v = 0; v < kVoices; ++v) {
         const std::string_view text = circuitText(kNetlist[v]);
-        if (text.empty()) continue;
+        if (text.empty()) {
+            if (err) *err = std::string(kNetlist[v]) + ": no netlist (circuits/" + kNetlist[v] + ".cir)";
+            return false;
+        }
         if (!b[v].prepare(text, {}, err)) {
             if (err) *err = std::string(kNetlist[v]) + ": " + *err;
             return false;
