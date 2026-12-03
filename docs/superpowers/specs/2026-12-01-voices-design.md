@@ -439,6 +439,7 @@ content is gone when it should be there."
   and F2: "F1 for both." F plays the hi-hat and CYMBAL 1 about 21-22 dB quieter in the mix;
   the pattern round sets that. CYMBAL 1's body is 158 ms against 214; the trimmer reaches
   about 171, so 214 would take a third departure.
+- CYMBAL 2: not commented on this round.
 
 ### Round 6, 2026-12-02: the metals with option F, and the ringers re-heard
 
@@ -463,7 +464,16 @@ every 11 ms for 4 strikes, against about 22 ms over a whole step. The user:
    "weird".
 2. "triangle tuned too high and decay slightly too long."
 3. "rollingdrum is not even close."
-- CYMBAL 2: not commented on this round.
+
+Tuned (Task 9): the SNARE's tone to 224.9 Hz and shortened; its weak attack was the noise
+body, 5-8 dB low, which tolerance can't lift: the user picked option B (C625 12n, R649 22K,
+two departures). The TRIANGLE's tank was sitting on the tone's second harmonic; moved within
+tolerance, partials 3386 / 6764 Hz. The ROLLING DRUM re-strikes every 21.1 ms (recording
+21.8) and rolls 18 strikes over about 355 ms, with one departure (R768 drawn 10K, taken as
+1K; three other single values give the same roll at the recorded tempo). Then the user:
+"rolling drum still don't sound good as it doesn't have enough noise. keep tuning that." The
+noise between strikes rose from -45.0 to -41.7 dB in tolerance (recording -39.3); options
+beyond tolerance (A: R741 22K; B: R741 22K and C675 12n) go to the user.
 
 ## Calls made by the designer (open to correction)
 
