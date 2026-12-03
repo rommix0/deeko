@@ -243,7 +243,7 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
 
     for (auto& q : bjt) { const auto& md = q.s > 0 ? npn : pnp; q.is = md.is; q.bf = q.bfOv > 0 ? q.bfOv : md.bf; q.br = md.br; }
     for (auto& d : dio) { d.is = dm.is; d.n = dm.n; }
-    for (auto& c : cap)
+    for (auto& c : cap)                         // a step's backward Euler (setH's stepMode, armSteps): topological
         for (const auto& d : dio)
             for (int n : { d.a, d.k }) if (n != 0 && (n == c.a || n == c.b)) c.diode = true;
     for (const auto& o : ov) {
@@ -967,13 +967,17 @@ void Circuit::reset()
 // charged through a junction within one sample keeps, under the trapezoidal rule, the charging current as history
 // after the junction turns off, and the next sample doubles its voltage (a metal's envelope: 9.5 V became 17.9 V).
 // Backward Euler carries no current over, so the sample of the step and the next one use it, for the capacitors that
-// share a node with a diode only (setH's stepMode): that is where a junction charges a capacitor within a sample (each
-// metal's envelope cap, through D605 / D611 / D619). Everything else keeps the trapezoidal rule. Whole-circuit backward
+// share a non-ground node with a D element only (setH's stepMode; the flag is set at load from the netlist's topology).
+// That covers each metal's envelope cap (charged through D605 / D611 / D619) and the caps at the voices' input diodes.
+// It would miss a capacitor charged within a sample through a transistor junction alone (a cap on an emitter
+// follower's emitter with no diode, a base-coupling cap). The voices built so far charge theirs through diodes (the
+// metals' envelope tests hold); a netlist that charges one through a transistor alone needs this rule extended. Everything else keeps the trapezoidal rule. Whole-circuit backward
 // Euler (R19-R22) also damped every ringing LC by 1 / sqrt(1 + (w h)^2) a sample: a tank ringing at 34 kHz lost 15 dB
 // in the two samples, at the trigger's falling edge too, which is an audible click in a metal's noise body (round 5).
 // What doesn't count: the noise line moves millivolts; a voice output feeding Output moves every sample, so it isn't
 // held (a band-limited signal that moved under 1 mV in one sample and over 1 V in the next is a near-exact straddle
-// of a loud high peak; then two samples of Output's two capacitors run backward Euler); pots (SPEED, the roll's
+// of a loud high peak; then that sample and the next are step mode, which changes nothing in output.cir, which has no
+// diode); pots (SPEED, the roll's
 // RDW901, the row levels, volume: 1 M at most here) never reach kOpenOhms, though a half near its end changes by a
 // large ratio; an INV gate's drive switches by design. Found here, not in setSource / setResistance, so a block that
 // slept through a change sees it on its first step against what it last solved.

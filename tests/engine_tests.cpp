@@ -1281,10 +1281,12 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 5, option F on the hi-hat and CYMBAL 1): their input parts moved, and noise.cir's load
 // lines mirror them, so the noise line under the unselected metals' junction caps changes. Output peak 0.180
 // unchanged. Was 0xa4d9766c620d5aac / 0xb9beaefa18d228f5.
+// Re-pinned 2026-12-02 (round 5 review: the hi-hat's C622 0.82n -> 0.9n, its 10% tolerance): the unselected hi-hat's
+// output at rest moves. Output peak 0.180 unchanged. Was 0xc10ff44cf03b421d / 0xb3751059f9931f14.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xc10ff44cf03b421dull;
+constexpr uint64_t kGoldenMachine = 0x732a05b6a0d17a1cull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xb3751059f9931f14ull;
+constexpr uint64_t kGoldenMachine = 0xbbcef181599070b9ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

@@ -718,7 +718,8 @@ TEST(test_metals_report)
                     db(edge / strike), a.asleepAtRest ? "asleep" : "awake", sleep.c_str());
         CHECK(std::isfinite(leak) && leak < 1e-3, name + ": leak at rest finite and under -60 dB");
         CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
-        CHECK(std::isfinite(edge), name + ": falling edge measured");
+        CHECK(std::isfinite(edge) && edge < strike * std::pow(10.0, -25 / 20.0),
+              name + ": the gate's falling edge adds under -25 dB re the strike (round 5: the click R29 removed)");
         CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
     }
 }
@@ -735,8 +736,9 @@ TEST(test_metals_tuned)
     // R24: the body held closer to the recording's from 50 to 300 ms, so the -20 dB time moves out; was 306.5 / 7575).
     // The hi-hat and CYMBAL 1 re-pinned at round 5 (option F: the tanks above the band and less VCA base current, for
     // the recordings' 1-16 kHz 1/3 octaves; was 59.4 / 12273 and 189.9 / 10679). CYMBAL 1's body is now short of the
-    // recording's 214 ms (body_measure), as option F was when picked.
-    constexpr Pin kPins[] = { { Charleston, 61.7, 11183 }, { Cymbal1, 157.7, 11042 }, { Cymbal2, 336.7, 7566 } };
+    // recording's 214 ms (body_measure), as option F was when picked. The hi-hat's centroid re-pinned after the review
+    // held C622 to its 10% (0.82n -> 0.9n; was 11183).
+    constexpr Pin kPins[] = { { Charleston, 61.7, 11146 }, { Cymbal1, 157.7, 11042 }, { Cymbal2, 336.7, 7566 } };
     const double sr = 48000;
     for (const Pin& p : kPins) {
         const std::string name = kNetlist[p.v];
