@@ -712,6 +712,28 @@ TEST(test_noise_loaded_dc_op)
     CHECK(ratio > 0.9 && ratio < 1.0, "the load lowers the noise line a little");
 }
 
+// noise.cir's load parts follow the voices' (Noise.h kLoads): each loaded value is its voice's part, noise.cir's own
+// copy equals it too (test_noise_loaded_dc_op loads that text as it is), and a voice's override (voicesim's) reaches
+// its load and nothing else.
+TEST(test_noise_loads_mirror_voices)
+{
+    Noise n, o;
+    std::string err;
+    CHECK(n.prepare(&err), err);
+    for (const NoiseLoad& l : kLoads) {
+        const std::string what = std::string(l.load) + " (" + l.voice + ".cir's " + l.part + ")";
+        double voice = NAN, copy = NAN;
+        CHECK(netlistValue(circuitText(l.voice), l.part, voice), what + ": in the voice");
+        CHECK(netlistValue(circuitText("noise"), l.load, copy), what + ": in noise.cir");
+        CHECK(n.circuit().value(l.load) == voice, what + ": loaded as the voice's");
+        CHECK(copy == voice, what + ": noise.cir's copy is the voice's");
+    }
+    CHECK(o.prepare(&err, 1, {}, "cymbal2", { { "C670", 400e-9 }, { "R735", 20e3 } }), err);
+    CHECK(o.circuit().value("C670") == 400e-9, "a CYMBAL 2 override reaches its load");
+    for (const NoiseLoad& l : kLoads)
+        if (std::string(l.load) != "C670") CHECK(o.circuit().value(l.load) == n.circuit().value(l.load), std::string(l.load) + " unmoved");
+}
+
 // Report (round 1 figures, not targets): each metal's leak at rest and its level at 3.4 and 6.8 kHz (the recordings'
 // whines; CYMBAL 2's tank is drawn at 6.8 kHz), whether it sleeps after its strike, and its falling edge (the run with
 // the step line's usual high time minus the same run with the line held high: what the falling edge adds).

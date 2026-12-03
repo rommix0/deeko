@@ -17,6 +17,10 @@ constexpr double kSimRate = 96000.0;
 // doesn't parse. Netlists and the tools share it.
 bool parseValue(const std::string& t, double& v);
 
+// The value of part `name` in a netlist's text, from the line whose first token is name (name a b value). false if
+// there's no such line or its value doesn't parse.
+bool netlistValue(std::string_view text, std::string_view name, double& v);
+
 // Replaces one part's value at load: R ohms, C farads, L henries, Q betaF, D saturation current, INV threshold volts.
 struct PartOverride { std::string name; double value; };
 

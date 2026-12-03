@@ -71,6 +71,18 @@ bool parseValue(const std::string& t, double& v)
     return true;
 }
 
+bool netlistValue(std::string_view text, std::string_view name, double& v)
+{
+    std::istringstream in { std::string(text) };
+    for (std::string raw; std::getline(in, raw);) {
+        std::istringstream ls(raw);
+        std::string t[4];
+        ls >> t[0] >> t[1] >> t[2] >> t[3];
+        if (t[0] == name && !t[3].empty() && t[3][0] != ';') return parseValue(t[3], v);
+    }
+    return false;
+}
+
 bool Circuit::inLinear(double vp) const
 {
     const double mid = 0.5 * (ampLo + ampHi), half = 0.5 * (ampHi - ampLo);

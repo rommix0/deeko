@@ -28,7 +28,8 @@ RT663b noise 0 400        ; Rt663: wiper to ground; the wiper is the noise line
 * mid-track: the envelope-to-wiper half, the wiper grounded). Past the coupling cap's node each path meets a diode into
 * the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear. Fixed: the voice's
 * own trimmer setting and its VCA conducting aren't fed back (spec, Blocks: noise input). Each line names its voice
-* after "load:". A voice's tuned input parts (coupling cap, envelope resistor and cap, trimmer half) must be mirrored here.
+* after "load:". Noise::prepare takes each load part's value from its voice's netlist (Noise.h kLoads), so the copies
+* here aren't authoritative; test_noise_loads_mirror_voices fails if one differs (a raw load of this file uses them).
 C620 noise nch 3.208n     ; load: CHARLESTON. C620 3,3nF (tuned 3.208n, as charleston.cir)
 R368 nch ech 1.101meg     ; load: CHARLESTON. R368 680K (R668 on the board; the by-ear 1.101M, as charleston.cir)
 C619 ech 0 93.54n         ; load: CHARLESTON. C619 100nF, the envelope (tuned 93.54n, as charleston.cir)

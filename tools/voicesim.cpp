@@ -8,7 +8,8 @@
 // while low, selected throughout (VoiceBlock turns that into RTRIG's resistance), high from 10 ms for --gate-ms
 // (default: the step line's high time at that SPEED, see kGateMs); a Noise block at its default level feeds the
 // voices that use one. noise:level=<A RMS> sets its level, noise:<Part>=value overrides a part of noise.cir and
-// noise:trim:<Name>=pos sets one of its trimmers (noise:trim:RT663=pos), as for the voice.
+// noise:trim:<Name>=pos sets one of its trimmers (noise:trim:RT663=pos), as for the voice. The voice's overrides reach
+// noise.cir's load too (Noise::prepare mirrors the voice's input parts there).
 // Writes a 44.1 kHz mono 32-bit float WAV (through the engine's Resampler, latency removed): the voice's
 // out + (RMIX / RMIX2) * out2, each with its rest level taken off (out2 reaches the mix through 100 k, out through its
 // own RMIX, so the weight follows the netlist), normalised to -1 dBFS peak unless --raw (then volts). The output is
@@ -54,26 +55,6 @@ bool number(const char* s, double& v)
     char* end = nullptr;
     v = std::strtod(s, &end);
     return end != s && *end == 0 && std::isfinite(v);
-}
-
-// The value token of the netlist line whose first token is `name` (name n1 n2 value).
-bool partValue(const std::string& text, const std::string& name, double& v)
-{
-    size_t at = 0;
-    while (at < text.size()) {
-        size_t eol = text.find('\n', at);
-        if (eol == std::string::npos) eol = text.size();
-        const std::string line = text.substr(at, eol - at);
-        at = eol + 1;
-        size_t i = 0;
-        std::string tok[4];
-        for (std::string& t : tok) {
-            while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) ++i;
-            while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r') t += line[i++];
-        }
-        if (tok[0] == name && !tok[3].empty()) return parseValue(tok[3], v);
-    }
-    return false;
 }
 
 bool writeWav(const char* path, const std::vector<float>& x, int sr)
@@ -132,7 +113,7 @@ int main(int argc, char** argv)
             double ra = 0, rb = 0;
             if (v < 0 || v > 1) return fail("trim position must be 0..1: " + a);
             v = std::clamp(v, 1e-3, 1 - 1e-3);
-            if (!partValue(src, name + "a", ra) || !partValue(src, name + "b", rb))
+            if (!netlistValue(src, name + "a", ra) || !netlistValue(src, name + "b", rb))
                 return fail("no trimmer " + name + "a / " + name + "b in " + (toNoise ? "noise" : argv[1]));
             dst.push_back({ name + "a", (1 - v) * (ra + rb) });
             dst.push_back({ name + "b", v * (ra + rb) });
@@ -145,7 +126,7 @@ int main(int argc, char** argv)
     vb.setSpeed(taperA(speed));
     Noise noise;
     if (vb.usesNoise()) {
-        if (!noise.prepare(&err, 1, nov)) return fail("noise: " + err);
+        if (!noise.prepare(&err, 1, nov, kNetlist[vi], ov)) return fail("noise: " + err);   // ov reaches noise.cir's load too
         noise.setLevel(noiseLevel);
     }
 
