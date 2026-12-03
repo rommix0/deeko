@@ -394,6 +394,14 @@ content is gone when it should be there."
   much out of the region below 16 kHz; B also clicks. Next: match the recordings'
   1/3-octave shape across about 8-16 kHz with a broadened tank between round 4's and B's,
   no click.
+- Re-measured over the strike and the body separately (the reference files carry 0.4 s of
+  background after the hit), round 4's body was 7-12 dB low below 8 kHz (hi-hat) and 5-22 dB
+  low (CYMBAL 1). B's click: with the tank at 53 kHz, the VCA switching on passes through
+  the coil as one L·dI/dt pulse (0.6 ms, 0.5-4 kHz) instead of a 0.25 ms ring at the tank.
+  Options D (tank about 13 / 10 kHz), E (about 11 kHz; CYMBAL 1's a six-value probe) and F
+  (about 33 kHz: within 2 dB of the recordings from 1 to 16 kHz, 24 / 42 % above 16 kHz).
+  The user: "F for both, but let's fix that click on both." F still clicks by ear, though
+  the strike measure didn't show it.
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
