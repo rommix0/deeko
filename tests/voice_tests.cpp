@@ -748,20 +748,22 @@ TEST(test_metals_report)
 }
 
 // Each metal through Machine (its row's step 1, its select pressed; less the same run without it): the body's -20 dB
-// time and the spectral centroid below 16 kHz, pinned within 10% of the tuned voice's (Task 7, measured with this
-// test at the commit). Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
+// time and the spectral centroid below 16 kHz, regression pins within 10% of the tuned voice's (Task 7, measured with
+// this test at the commit): they catch a change, not a move away from the recording. Beside each body pin the test
+// prints the recording's -20 dB time (the spec: hi-hat 60 ms, CYMBAL 1 216 ms, CYMBAL 2 317 ms) and the gap. CYMBAL 1's
+// shortfall (about -27%) was accepted by ear with option F (round 5): a documented gap, not a KNOWN_GAP. Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
 // it stands over a tenth of that. Like tools/voicecheck.py's body_measure but on the whole band: without its 1 kHz
 // high-pass (our render has no hum) or its 16 kHz low-pass. Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
 TEST(test_metals_tuned)
 {
-    struct Pin { Voice v; double bodyMs, centroidHz; };
+    struct Pin { Voice v; double bodyMs, centroidHz, recordedMs; };
     // Measured by this test at the tuning commit (2026-12-02, MSVC). CYMBAL 2 re-pinned at round 4 (its body level,
     // R24: the body held closer to the recording's from 50 to 300 ms, so the -20 dB time moves out; was 306.5 / 7575).
     // The hi-hat and CYMBAL 1 re-pinned at round 5 (option F: the tanks above the band and less VCA base current, for
     // the recordings' 1-16 kHz 1/3 octaves; was 59.4 / 12273 and 189.9 / 10679). CYMBAL 1's body is now short of the
-    // recording's 214 ms (body_measure), as option F was when picked. The hi-hat's centroid re-pinned after the review
+    // recording's 216 ms (the spec; body_measure gave 214), as option F was when picked, by ear. The hi-hat's centroid re-pinned after the review
     // held C622 to its 10% (0.82n -> 0.9n; was 11183).
-    constexpr Pin kPins[] = { { Charleston, 61.7, 11146 }, { Cymbal1, 157.7, 11042 }, { Cymbal2, 336.7, 7566 } };
+    constexpr Pin kPins[] = { { Charleston, 61.7, 11146, 60 }, { Cymbal1, 157.7, 11042, 216 }, { Cymbal2, 336.7, 7566, 317 } };
     const double sr = 48000;
     for (const Pin& p : kPins) {
         const std::string name = kNetlist[p.v];
@@ -799,10 +801,11 @@ TEST(test_metals_tuned)
             den += mag;
         }
         const double centroid = num / den;
-        std::printf("     %-10s body -20 dB at %.1f ms (pinned %.1f), centroid below 16 kHz %.0f Hz (pinned %.0f)\n",
-                    name.c_str(), bodyMs, p.bodyMs, centroid, p.centroidHz);
-        CHECK(std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": body -20 dB time within 10%");
-        CHECK(std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": centroid within 10%");
+        std::printf("     %-10s body -20 dB at %.1f ms (pinned %.1f; the recording's %.0f ms, %+.0f%%), centroid below 16 kHz %.0f Hz "
+                    "(pinned %.0f)\n", name.c_str(), bodyMs, p.bodyMs, p.recordedMs, (bodyMs / p.recordedMs - 1) * 100, centroid,
+                    p.centroidHz);
+        CHECK(std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": regression pin: body -20 dB time within 10% of the tuned render's");
+        CHECK(std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": regression pin: centroid within 10% of the tuned render's");
         CHECK(r.caps == 0, name + ": no cap hits");
     }
 }
@@ -1105,15 +1108,20 @@ TEST(test_trio_report)
 
 // SNARE and TRIANGLE as tuned (Task 9, round 7), against the sale video's solo runs. The SNARE's tone (out2, its ring
 // from 5 ms on) within 1% of the recording's 224.8 Hz (seven clean hits, the first 100 ms); the TRIANGLE's partials
-// (the first 30 ms) within 2% of the recording's 3386 and 6768 Hz (three hits, the first 20 ms). Decays within 10% of
-// the tuned renders' (measured by this test at the tuning, MSVC): the SNARE's tone (out2) to -20 dB, its noise part
-// (out) to its body less 20 dB (body_measure's way; the recording's 148 ms), and the TRIANGLE to -20 dB.
+// (the first 30 ms) within 2% of the recording's 3386 and 6768 Hz (three hits, the first 20 ms). The decays are
+// regression pins, within 10% of the tuned renders' (measured by this test at the tuning, MSVC): they catch a change,
+// not a move away from the recording. The SNARE's tone (out2) to -20 dB, its noise part (out) to its body less 20 dB
+// (body_measure's way), and the TRIANGLE to -20 dB. Beside each the test prints the recording's figure and the gap:
+// the SNARE's tone 28.8 ms and body 148 ms (the spec's 29 and 148; Task 9's table), the TRIANGLE's 3.4 kHz partial down
+// 20 dB at 17.5-18.3 ms (Task 9, 3 hits; 17.9, the middle, printed). The recordings' are band-passed (voicecheck), the
+// pins' whole-band, so a few % of the gap is the measure's.
 TEST(test_trio_tuned)
 {
     constexpr double kSnareHz = 224.8, kTriLoHz = 3386, kTriHiHz = 6768;
     // The SNARE re-pinned at option B (C625 12n, R649 22K, the user's pick): its noise body over the strike moves,
     // its length barely (was 26.2 / 147.0 ms).
     constexpr double kSnareToneMs = 26.2, kSnareBodyMs = 146.8, kTriMs = 19.9;
+    constexpr double kRecToneMs = 28.8, kRecBodyMs = 148, kRecTriMs = 17.9;   // the recording's
     const int on = samples(0.01);
     const TrioRun s = trioAlone(Snare, 0.5, on, kGateSamples), t = trioAlone(Triangle, 0.4, on, kGateSamples);
     if (s.y.empty() || t.y.empty()) return;
@@ -1122,17 +1130,18 @@ TEST(test_trio_tuned)
     const double lo = peakHz(t.y, on, on + samples(0.03), 2000, 5000, 2);
     const double hi = peakHz(t.y, on, on + samples(0.03), 5000, 9000, 2);
     const double triMs = decayMs(t.y, on, -20);
-    std::printf("     snare: tone %.1f Hz, the recording %.1f Hz (%+.2f%%); tone -20 dB at %.1f ms (pinned %.1f), noise body "
-                "-20 dB at %.1f ms (pinned %.1f)\n", hz, kSnareHz, (hz / kSnareHz - 1) * 100, toneMs, kSnareToneMs, bodyMs,
-                kSnareBodyMs);
+    std::printf("     snare: tone %.1f Hz, the recording %.1f Hz (%+.2f%%); tone -20 dB at %.1f ms (pinned %.1f; the recording's "
+                "%.1f, %+.0f%%), noise body -20 dB at %.1f ms (pinned %.1f; the recording's %.0f, %+.0f%%)\n", hz, kSnareHz,
+                (hz / kSnareHz - 1) * 100, toneMs, kSnareToneMs, kRecToneMs, (toneMs / kRecToneMs - 1) * 100, bodyMs, kSnareBodyMs,
+                kRecBodyMs, (bodyMs / kRecBodyMs - 1) * 100);
     std::printf("     triangle: partials %.0f and %.0f Hz, the recording %.0f and %.0f (%+.2f%%, %+.2f%%); -20 dB at %.1f ms "
-                "(pinned %.1f)\n", lo, hi, kTriLoHz, kTriHiHz, (lo / kTriLoHz - 1) * 100, (hi / kTriHiHz - 1) * 100, triMs,
-                kTriMs);
+                "(pinned %.1f; the recording's %.1f, %+.0f%%)\n", lo, hi, kTriLoHz, kTriHiHz, (lo / kTriLoHz - 1) * 100,
+                (hi / kTriHiHz - 1) * 100, triMs, kTriMs, kRecTriMs, (triMs / kRecTriMs - 1) * 100);
     CHECK(std::isfinite(hz) && std::fabs(hz / kSnareHz - 1) < 0.01, "snare: the tone within 1% of the recording's");
     CHECK(std::fabs(lo / kTriLoHz - 1) < 0.02 && std::fabs(hi / kTriHiHz - 1) < 0.02,
           "triangle: both partials within 2% of the recording's");
-    CHECK(std::fabs(toneMs / kSnareToneMs - 1) <= 0.1, "snare: the tone's decay within 10% of the tuned render's");
-    CHECK(std::fabs(bodyMs / kSnareBodyMs - 1) <= 0.1, "snare: the noise body's decay within 10% of the tuned render's");
-    CHECK(std::fabs(triMs / kTriMs - 1) <= 0.1, "triangle: the decay within 10% of the tuned render's");
+    CHECK(std::fabs(toneMs / kSnareToneMs - 1) <= 0.1, "snare: regression pin: the tone's decay within 10% of the tuned render's");
+    CHECK(std::fabs(bodyMs / kSnareBodyMs - 1) <= 0.1, "snare: regression pin: the noise body's decay within 10% of the tuned render's");
+    CHECK(std::fabs(triMs / kTriMs - 1) <= 0.1, "triangle: regression pin: the decay within 10% of the tuned render's");
     CHECK(s.caps == 0 && t.caps == 0, "no cap hits");
 }
