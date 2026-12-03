@@ -402,6 +402,12 @@ content is gone when it should be there."
   (about 33 kHz: within 2 dB of the recordings from 1 to 16 kHz, 24 / 42 % above 16 kHz).
   The user: "F for both, but let's fix that click on both." F still clicks by ear, though
   the strike measure didn't show it.
+- The click was mostly the solver's: the two backward-Euler samples at the trigger's
+  falling edge damped F's 27-34 kHz tanks by about 15 dB (-12 / -8 dB re the hit). The fix
+  is a short backward-Euler sub-step on every step. A smaller lean on the strike
+  (5-9 dB toward 0.4-2.5 kHz) had a retune (F2). The user, between F1 (F as picked) and F2:
+  "F1 for both." F plays the hi-hat and CYMBAL 1 about 14-15 dB quieter in the mix; the
+  pattern round sets that.
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
