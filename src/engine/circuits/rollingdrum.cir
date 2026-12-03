@@ -1,0 +1,107 @@
+* ROLLING DRUM (page 2), the VCA Tr622, the tone Tr632 and the re-strike circuit Tr624-Tr632. Netlist conventions:
+* Voices.h. As drawn: trimmers at mid-track, untuned.
+* The select switch's line (SW921) goes to the re-strike circuit only, straight onto the base of the follower Tr632b
+* (the drawing numbers it Tr632 too). Its emitter fr (R637 10K to ground; the CHARLESTON's number too) charges the hold
+* cap C685 through D624; the trimmer Rt766 discharges it, and so does Tr631, a sink whose base is set by the SPEED pot's
+* ganged half: so SPEED sets how long the roll lasts, not its rate (the spec: the rate). C685 holds Tr629 on through
+* R762 220K; Tr629's collector, through R757, holds Tr626 off; Tr626 off lets the astable Tr624/Tr625 (C683/C684 47n,
+* R752/R755 4K7, R754 100K, R753 10K and the rheostat Rt768 500K lin: its rate) reach Tr627 through R756 and R758.
+* Tr627 drives Tr628, whose collector tn (R760 4K7 to +12 V) is the voice's own trigger: high while Tr625 is off. When
+* C685 has run down, Tr626 turns on and holds tn low. The astable runs all the time; only its path is gated.
+* SPEED's half: Tr631's base (Rt765 10K to ground, its wiper to Dw901/1's one end) is fed by the follower Tr630 through
+* R764 100K (R768 10K from Tr630's emitter to ground); Tr630's base hangs on R762b 47K from Dw901/1's wiper w, which
+* R901 100K ties to Dw901/1's other end on +12 V.
+* Noise part: from tn through D621 onto the envelope C674 (no follower: the metals' follower's job is Tr628's), which the
+* trimmer Rt737 discharges; the envelope reaches the VCA Tr622's base b through R737 and D622 (R738 to ground); the
+* noise line comes in through C675 at n (the diode's anode, as in the metals). Tr622's collector load is the tank
+* L606 || C676 || R739 to +12 V. Output: C677, then R740 to out, R741 10K from out to ground, and the mixing resistor
+* R742 from out.
+* Tone: a twin-T ringer on Tr632 (the six ringers' topology, timbale2.cir; the spec says bridged-T): the collector
+* couples through C679 into a; R arm R744, R745 (C682 from their middle m to ground); C arm C680, C681 (k to ground
+* through R746 and R747b); R742b biases it; the emitter goes to ground through the trimmer Rt684 (printed Tr684), its
+* wiper grounded. Trigger: from tn through D623 and R751 22K into the C arm's leg at j (D623's line crosses Rt737's
+* wiper line with no junction dot), not into the envelope (the spec). Output: from a through C678 to out2, the second
+* mixing resistor R743. So out (R742) carries the noise part only and out2 (R743) the tone only.
+* The drawing prints D621 and D622 as R621 and R622 (the board: D621, D622) and the trimmer Rt765 as Tr765 on the
+* board. R737 has no value on the drawing; the board prints 1M. Every other value matches the board (page 11).
+* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the VCA Tr622 and on the follower Tr632b; none
+* on the tone Tr632 (the accepted ringers have none) or the re-strike's switching transistors Tr624-Tr631.
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+VNOISE nz 0 0             ; the noise line (Rt663's wiper), its rest level taken off (VoiceBlock::setNoise)
+Q632b vcc tin fr NPN bf=600  ; reading: Tr632 (the tone's number too), the re-strike's follower, its base straight on SW921; BC173C, beta 600 picked from the C grade (420-800)
+CCB632b vcc tin 5p  ; device: Tr632b (follower) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
+CBE632b tin fr 8p  ; device: Tr632b (follower) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
+R637 fr 0 10k  ; R637 10K, the follower's emitter load
+D624 fr h D  ; D624 D525A (1N4148 on the board)
+C685 h 0 10u  ; C685 10mF 10-15V (10 uF), the hold cap: how long the roll lasts
+Rt766a h 0 23.5k  ; trimmer 47K: the hold end to the wiper (grounded with Tr631's emitter); mid-track
+Rt766b 0 0 23.5k  ; trimmer 47K: the wiper to the far end, both on the ground rail
+Q631 h b631 0 NPN bf=600  ; Tr631 BC173C, the hold cap's sink; beta 600 picked from the C grade (420-800)
+Rt765a b631 pw 5k  ; trimmer 10K (Tr765 on the board): Tr631's base end to the wiper; mid-track
+Rt765b pw 0 5k  ; trimmer 10K: the wiper to the far end on ground; the wiper goes to Dw901/1's one end
+R764 e630 b631 100k  ; R764 100K
+R768 e630 0 10k  ; R768 10K (not the rheostat Rt768)
+Q630 vcc b630 e630 NPN bf=600  ; Tr630 BC173C, follower; beta 600 picked from the C grade (420-800)
+R762b w b630 47k  ; reading: R762 47K; the drawing numbers it R762 too (R762 is also the 220K), so does the board
+RDW901a vcc w 235k  ; reading: Dw901/1 470K A (SPEED's ganged half), VoiceBlock::setSpeed sets both halves: its end on +12 V to the wiper w. The drawing has no lug order; this one shortens the roll as SPEED turns up (see the header)
+RDW901b w pw 235k  ; Dw901/1: the wiper to its end at Rt765's wiper (the A taper's low end)
+R901 w vcc 100k  ; R901 100K, across Dw901/1's wiper and its +12 V end
+R762 h b629 220k  ; R762 220K, the hold cap to Tr629's base
+Q629 g b629 0 NPN bf=600  ; Tr629 BC173C, the gate; beta 600 picked from the C grade (420-800)
+R761 vcc g 10k  ; R761 10K
+R757 g b626 100k  ; R757 100K
+Q626 q b626 0 NPN bf=600  ; Tr626 BC173C, shorts the astable's path while the hold cap is low; beta 600 (C grade)
+R756 q c625 22k  ; R756 22K, from the astable's Tr625 collector
+R758 q b627 22k  ; R758 22K
+Q627 c627 b627 0 NPN bf=600  ; Tr627 BC173C; beta 600 (C grade)
+R759 vcc c627 22k  ; R759 22K
+Q628 tn c627 0 NPN bf=600  ; Tr628 BC173C; its collector is the voice's trigger node; beta 600 (C grade)
+R760 vcc tn 4.7k  ; R760 4K7
+R755 vcc c625 4.7k  ; R755 4K7, Tr625's collector load
+Q625 c625 b625 0 NPN bf=600  ; Tr625 BC173C, astable; beta 600 (C grade)
+R754 vcc b625 100k  ; R754 100K, Tr625's base
+C683 b625 c624 47n  ; C683 47nF, Tr624's collector to Tr625's base
+R752 vcc c624 4.7k  ; R752 4K7, Tr624's collector load
+Q624 c624 b624 0 NPN bf=600  ; Tr624 BC173C, astable; beta 600 (C grade)
+C684 c625 b624 47n  ; C684 47nF, Tr625's collector to Tr624's base
+R753 b624 r753 10k  ; R753 10K
+Rt768a vcc r753 250k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; mid-track (the re-strike rate)
+Rt768b vcc vcc 250k  ; trimmer 500K: the rest of the track, both ends on +12 V
+D621 tn env D  ; D621 D525A (printed R621 on the drawing)
+C674 env 0 100n  ; C674 100nF, the envelope
+Rt737a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+Rt737b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R737 env n 1meg  ; reading: R737, no value on the drawing; the board prints 1M
+C675 nz n 6.8n  ; C675 6,8nF, from the noise line
+D622 n b D  ; D622 D525A (printed R622 on the drawing)
+R738 b 0 470k  ; R738 470K
+Q622 c b 0 NPN bf=600  ; Tr622 BC173C, the VCA; beta 600 picked from the C grade (420-800)
+CCB622 c b 5p  ; device: Tr622 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
+CBE622 b 0 8p  ; device: Tr622 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
+R739 vcc c 22k  ; R739 22K, across the tank
+L606 vcc cl 250e-3 warp=C676  ; L606 250mH
+RL606 cl c 150  ; reading: L606's series resistance, not drawn; 10-200 ohms (CYMBAL 2's identical coil: 150 untuned)
+C676 vcc c 2.2n  ; C676 2,2nF: with L606, 6.8 kHz
+C677 c p 1n  ; C677 1nF
+R740 p out 47k  ; R740 47K
+R741 out 0 10k  ; R741 10K
+RMIX out 0 47k  ; R742 47K, mixing resistor (output.cir has the same)
+R747 vcc tc 68k  ; R747 68K, the tone's collector load
+R742b tc tb 1.5meg  ; reading: R742 1,5M, collector-to-base bias; the drawing numbers it R742 too (R742 is also the 47K mixing resistor), so does the board
+Q632 tc tb te NPN bf=600  ; Tr632 BC173C, the tone; beta 600 picked from the C grade (420-800)
+Rt684a te 0 1.1k  ; trimmer 2K2 (printed Tr684): the emitter end to the wiper (grounded); mid-track
+Rt684b 0 0 1.1k  ; trimmer 2K2: the wiper to the far end, both on the ground rail
+C679 tc a 47n  ; C679 47nF, collector coupling
+R744 a m 56k  ; R744 56K, R arm, collector side
+R745 m tb 56k  ; R745 56K, R arm, base side
+C682 m 0 33n  ; C682 33nF, R arm middle to ground
+C680 a k 15n  ; C680 15nF, C arm, collector side
+C681 tb k 15n  ; C681 15nF, C arm, base side
+R746 k j 6.8k  ; R746 6K8, C arm middle to j
+R747b j 0 10k  ; reading: R747 10K, j to ground; the drawing numbers it R747 too (R747 is also the 68K), so does the board
+D623 tn dj D  ; D623 D525A, from the trigger node tn
+R751 dj j 22k  ; R751 22K, into the C arm's leg
+C678 a out2 4.7n  ; C678 4,7nF, the tone to its mixing resistor
+RMIX2 out2 0 100k  ; R743 100K, second mixing resistor (output.cir has the same)

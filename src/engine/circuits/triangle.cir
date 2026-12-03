@@ -1,0 +1,51 @@
+* TRIANGLE (page 2), Tr617 and the tone Tr618. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* Envelope: the select switch's line through C653 into d (R701 to ground), then D615 straight onto the envelope C654
+* (no follower), which the trimmer R702 discharges. The envelope reaches the VCA Tr617's base b through R703 and D616
+* (R704b to ground); the tone comes in through C655 at n, between R703 and D616 (the metals' noise entry). Tr617's
+* emitter is grounded; its collector load is the tank L604 || C656 || R704 to +12 V (R704 47K across the tank: not in
+* the spec). Output: C657, then R706 to out, R705 2K2 from out to ground, and the mixing resistor R708 from out.
+* Tone: a twin-T on Tr618 (the six ringers' topology, timbale2.cir; the spec says bridged-T): the collector (R713 load,
+* C662 to +12 V) couples through C661 into node a; from a the R arm (R711, R712, C658 from their middle m to ground,
+* not in the spec) and the C arm (C655b, C660, its middle k to ground through R715) reach the base; R714 biases it from
+* the collector. The emitter is grounded: no trimmer and no trigger, so nothing strikes it: it runs free if its loop
+* gain allows, and the VCA gates it. It reaches the VCA from a through R710 47K into x (R709 4K7 to ground), then C655.
+* Board (page 11): every value as drawn; it names Tr617 Tr616 and R701 R671.
+* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the tank-loaded Tr617; none on the tone
+* Tr618 (the accepted ringers have none).
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+C653 tin d 47n  ; C653 47nF, coupling cap from the trigger line
+R701 d 0 47k  ; R701 47K, d to ground (R671 on the board)
+D615 d env D  ; D615 D525A (1N4148 on the board), straight onto the envelope
+C654 env 0 100n  ; C654 100nF, the envelope
+R702a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+R702b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R703 env n 330k  ; R703 330K
+D616 n b D  ; D616 D525A
+R704b b 0 470k  ; reading: R704 470K; the drawing numbers it R704 too (R704 is also the 47K across the tank), so does the board
+Q617 c b 0 NPN bf=600  ; Tr617 BC173C (Tr616 on the board), the VCA; beta 600 picked from the C grade (420-800)
+CCB617 c b 5p  ; device: Tr617 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
+CBE617 b 0 8p  ; device: Tr617 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
+R704 vcc c 47k  ; R704 47K, across the tank
+L604 vcc cl 25e-3 warp=C656  ; L604 25mH
+RL604 cl c 30  ; reading: L604's series resistance, not drawn; 10-200 ohms (the CHARLESTON's 25 mH coil: 30 untuned)
+C656 vcc c 22n  ; C656 22nF: with L604, 6.8 kHz
+C657 c p 10n  ; C657 10nF
+R706 p out 47k  ; R706 47K
+R705 out 0 2.2k  ; R705 2K2
+RMIX out 0 47k  ; R708 47K, mixing resistor (output.cir has the same)
+C655 n x 5.6n  ; C655 5,6nF, the tone into the VCA's diode
+R709 x 0 4.7k  ; R709 4,7K
+R710 x a 47k  ; R710 47K, from the tone's node a
+R713 vcc tc 33k  ; R713 33K, the tone's collector load
+C662 vcc tc 2.2n  ; C662 2,2nF, collector to +12 V
+R714 tc tb 1.5meg  ; R714 1,5M, collector-to-base bias
+Q618 tc tb 0 NPN bf=600  ; Tr618 BC173C, the tone; emitter grounded; beta 600 picked from the C grade (420-800)
+C661 tc a 47n  ; C661 47nF, collector coupling
+R711 a m 33k  ; R711 33K, R arm, collector side
+R712 m tb 33k  ; R712 33K, R arm, base side
+C658 m 0 4.7n  ; C658 4,7nF, R arm middle to ground
+C655b a k 1n  ; reading: C655 1nF, C arm, collector side; the drawing numbers it C655 too (C655 is also the 5,6nF), so does the board
+C660 tb k 1n  ; C660 1nF, C arm, base side
+R715 k 0 15k  ; R715 15K, C arm middle to ground

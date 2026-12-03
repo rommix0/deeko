@@ -1283,10 +1283,14 @@ TEST(test_machine_reprepare_keeps_state)
 // unchanged. Was 0xa4d9766c620d5aac / 0xb9beaefa18d228f5.
 // Re-pinned 2026-12-02 (round 5 review: the hi-hat's C622 0.82n -> 0.9n, its 10% tolerance): the unselected hi-hat's
 // output at rest moves. Output peak 0.180 unchanged. Was 0xc10ff44cf03b421d / 0xb3751059f9931f14.
+// Re-pinned 2026-12-02 (Task 8, the SNARE's, TRIANGLE's and ROLLING DRUM's netlists, as drawn): the pattern's SNARE
+// (selected, row 5 steps 3 and 11) now sounds, and the unselected TRIANGLE and ROLLING DRUM sit at rest under it with
+// a round-off residue on their outputs; with the three outputs held at 0 the old hash comes back. Output peak 0.180
+// unchanged. Was 0x732a05b6a0d17a1c / 0xbbcef181599070b9.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x732a05b6a0d17a1cull;
+constexpr uint64_t kGoldenMachine = 0xd266bd89f07b5e80ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xbbcef181599070b9ull;
+constexpr uint64_t kGoldenMachine = 0xd566d18b22015f38ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

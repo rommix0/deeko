@@ -523,9 +523,10 @@ double toneAmp(const std::vector<double>& y, int from, int to, double hz)
 
 double db(double v) { return 20 * std::log10(v + 1e-30); }
 
-// The metal's out at rest, never sleeping (its Circuit stepped directly): selected, line low (RTRIG kLowOhms, 0.05 V),
-// the noise line running, for secs; less its mean.
-std::vector<double> metalAtRest(Voice v, double secs)
+// The voice's output at rest, never sleeping (its Circuit stepped directly): selected, line low (RTRIG kLowOhms,
+// 0.05 V), the noise line running (if it has one), for secs; out + RMIX / RMIX2 x out2 (voicesim's mix; out alone
+// without out2), less its mean.
+std::vector<double> voiceAtRest(Voice v, double secs)
 {
     Circuit c;
     Noise nz;
@@ -538,14 +539,15 @@ std::vector<double> metalAtRest(Voice v, double secs)
     c.setResistance(c.resistor("RTRIG"), kLowOhms);
     c.setSource(c.source("VTRIG"), 0.05);
     c.reset();
-    const int vn = c.source("VNOISE"), out = c.node("out");
+    const int vn = c.source("VNOISE"), out = c.node("out"), out2 = c.node("out2");
+    const double w2 = out2 >= 0 ? c.value("RMIX") / c.value("RMIX2") : 0;
     std::vector<double> y((size_t)samples(secs));
     double mean = 0;
     for (double& s : y) {
         nz.step();
-        c.setSource(vn, nz.ac());
+        if (vn >= 0) c.setSource(vn, nz.ac());
         c.step();
-        mean += s = c.v(out);
+        mean += s = c.v(out) + w2 * c.v(out2);
     }
     mean /= (double)y.size();
     for (double& s : y) s -= mean;
@@ -595,30 +597,40 @@ TEST(test_metals_fire)
 
 // The select pressed while the line is already high, the voice awake: RTRIG steps from open to 1 k with no source
 // moving, and the follower charges the envelope cap within one sample. The envelope stays under the drive (about
-// 9.5 V); under the trapezoidal rule it doubled on the next sample (17.9 / 17.0 / 16.0 V).
+// 9.5 V); under the trapezoidal rule it doubled on the next sample (17.9 / 17.0 / 16.0 V). The same for the SNARE's
+// envelope (the metals' follower) and the ROLLING DRUM's hold cap C685 (its follower Tr632b, then D624: the drive is
+// about 10.6 V, so the bound is 11 V).
 TEST(test_metals_select_onto_high_line)
 {
-    for (const Metal& g : kMetals) {
+    struct Cap { Voice v; const char* node; double drive; };
+    constexpr Cap kCaps[] = { { Charleston, "env", 10 }, { Cymbal1, "env", 10 }, { Cymbal2, "env", 10 },
+                              { Snare, "env", 10 }, { RollingDrum, "h", 11 } };
+    for (const Cap& g : kCaps) {
         const std::string name = kNetlist[g.v];
         VoiceBlock b;
         std::string err;
         CHECK(b.prepare(circuitText(kNetlist[g.v]), {}, &err), name + ": " + err);
-        const int env = b.circuit().node("env");
+        const int env = b.circuit().node(g.node);
         for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, false); b.step(); }   // released, line high
         CHECK(!b.asleep(), name + ": awake when the select is pressed");
         double top = 0;
         for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, true); b.step(); top = std::max(top, b.circuit().v(env)); }
-        std::printf("     %-10s select pressed onto a high line: envelope peaks at %.2f V\n", name.c_str(), top);
-        CHECK(top > 5 && top < 10, name + ": the envelope charges, and no higher than its drive");
+        std::printf("     %-11s select pressed onto a high line: %s peaks at %.2f V\n", name.c_str(), g.node, top);
+        CHECK(top > 5 && top < g.drive, name + ": the envelope charges, and no higher than its drive");
     }
 }
 
 // Each tank alone (its L, series RL and C, values from the netlist, the coil prewarped as there), let go from a DC
 // current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
-// over 20 periods from 1 ms.
+// over 20 periods from 1 ms. The metals', then the SNARE's, TRIANGLE's and ROLLING DRUM's (Task 8, as drawn: L602 and
+// L606 250 mH with 2.2 nF, L604 25 mH with 22 nF, all 6786.4 Hz).
 TEST(test_tanks_resonance)
 {
-    for (const Metal& g : kMetals) {
+    std::vector<Metal> tanks(std::begin(kMetals), std::end(kMetals));
+    tanks.push_back({ Snare, "", "", "L602", "RL602", "C626", 6786.4 });
+    tanks.push_back({ Triangle, "", "", "L604", "RL604", "C656", 6786.4 });
+    tanks.push_back({ RollingDrum, "", "", "L606", "RL606", "C676", 6786.4 });
+    for (const Metal& g : tanks) {
         Circuit v;
         std::string err;
         CHECK(v.load(circuitText(kNetlist[g.v]), kSimRate, {}, &err), err);
@@ -699,8 +711,8 @@ TEST(test_metals_report)
         const std::string name = kNetlist[g.v];
         const MetalRun a = metalAlone(g.v, 4.5, on, len), h = metalAlone(g.v, 4.5, on, -1);
         if (a.y.empty() || h.y.empty()) continue;
-        // At rest, 0.1-0.5 s of metalAtRest (VoiceBlock would hold out once asleep).
-        const std::vector<double> q = metalAtRest(g.v, 0.5);
+        // At rest, 0.1-0.5 s of voiceAtRest (VoiceBlock would hold out once asleep).
+        const std::vector<double> q = voiceAtRest(g.v, 0.5);
         if (q.empty()) continue;
         const int r0 = samples(0.1), r1 = samples(0.5), fall = on + len;
         const double leak = rms(q, r0, r1), t34 = toneAmp(q, r0, r1, 3400), t68 = toneAmp(q, r0, r1, 6800);
@@ -781,5 +793,244 @@ TEST(test_metals_tuned)
         CHECK(std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": body -20 dB time within 10%");
         CHECK(std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": centroid within 10%");
         CHECK(r.caps == 0, name + ": no cap hits");
+    }
+}
+
+// ---- SNARE, TRIANGLE and ROLLING DRUM, as drawn (Task 8) ----
+
+namespace {
+constexpr Voice kTrio[] = { Snare, Triangle, RollingDrum };
+const int kGateSamples = (int)std::lround(kGateMs * 1e-3 * kSimRate);
+
+// A trio voice alone with the noise line running (as metalAlone) and SPEED's ganged half at taperA(speed), driven as
+// voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then low. y: out + RMIX /
+// RMIX2 x out2 (voicesim's mix); out2: out2 alone; each less its level at the sample before `on`. The ROLLING DRUM's
+// strikes: the samples its trigger node tn rises through 6 V at (from `on`); hold: samples from the line's fall until
+// its hold cap C685 (node h) is under 1 V (-1: never).
+struct TrioRun {
+    std::vector<double> y, out2;
+    std::vector<int> strikes;
+    int hold = -1, asleepAt = -1;
+    bool asleepAtRest = false;
+    long long caps = 0;
+};
+TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
+{
+    TrioRun r;
+    VoiceBlock b;
+    Noise nz;
+    std::string err;
+    if (!b.prepare(circuitText(kNetlist[v]), {}, &err) || !nz.prepare(&err)) {
+        CHECK(false, std::string(kNetlist[v]) + ": " + err);
+        return r;
+    }
+    nz.setLevel(kNoiseLevel);
+    b.setSpeed(taperA(speed));
+    const Circuit& c = b.circuit();
+    const double w2 = c.node("out2") >= 0 ? c.value("RMIX") / c.value("RMIX2") : 0;
+    const int tn = c.node("tn"), h = c.node("h"), n = samples(secs), off = len < 0 ? n : on + len;
+    r.y.resize((size_t)n);
+    r.out2.resize((size_t)n);
+    double rest = 0, rest2 = 0, last = c.v(tn);
+    for (int i = 0; i < n; ++i) {
+        b.setTrigger(i >= on && i < off ? 12 : 0.05, true);
+        nz.step();
+        b.setNoise(nz.ac());
+        b.step();
+        if (i == on - 1) { rest = b.out(); rest2 = b.out2(); r.asleepAtRest = b.asleep(); }
+        if (i > on && r.asleepAt < 0 && b.asleep()) r.asleepAt = i;
+        r.y[(size_t)i] = b.out() + w2 * b.out2();
+        r.out2[(size_t)i] = b.out2();
+        if (tn >= 0) {
+            if (i >= on && last < 6 && c.v(tn) >= 6) r.strikes.push_back(i);
+            last = c.v(tn);
+            if (i >= off && r.hold < 0 && c.v(h) < 1) r.hold = i - off;
+        }
+    }
+    for (size_t i = 0; i < r.y.size(); ++i) { r.y[i] -= rest + w2 * rest2; r.out2[i] -= rest2; }
+    r.caps = c.capHits();
+    return r;
+}
+
+double meanPeriodMs(const std::vector<int>& s)
+{
+    return s.size() < 2 ? NAN : (s.back() - s.front()) * 1e3 / kSimRate / (double)(s.size() - 1);
+}
+
+double ms(int n) { return n * 1e3 / kSimRate; }
+
+// Where in [lo, hi] (step Hz) toneAmp over [from, to) peaks.
+double peakHz(const std::vector<double>& y, int from, int to, double lo, double hi, double step)
+{
+    double best = 0, at = NAN;
+    for (double f = lo; f <= hi; f += step) {
+        const double a = toneAmp(y, from, to, f);
+        if (a > best) { best = a; at = f; }
+    }
+    return at;
+}
+}
+
+// Each voice at its DC point (switch released, as prepare solves it): the VCA (and the SNARE's and ROLLING DRUM's
+// followers) cut off, its collector at the rail through the coil; each tone transistor active; the ROLLING DRUM's
+// re-strike path shut (Tr626 and Tr628 on, the hold cap empty).
+TEST(test_trio_dc_op)
+{
+    for (Voice v : kTrio) {
+        const std::string name = kNetlist[v];
+        VoiceBlock b;
+        std::string err;
+        CHECK(b.prepare(circuitText(name), {}, &err), name + ": " + err);
+        if (!b.loaded()) continue;
+        const Circuit& c = b.circuit();
+        auto V = [&](const char* n) { return c.v(c.node(n)); };   // 0 for a node the voice doesn't have
+        const double vb = V("b"), vc = V("c"), tbe = V("tb") - V("te"), tce = V("tc") - V("te");
+        std::printf("     %-11s VCA Vbe %.4f V, Vc %.3f V; tone Vbe %.3f V, Vce %.3f V", name.c_str(), vb, vc, tbe, tce);
+        if (v == Snare) std::printf("; follower Vbe %.4f V", V("fb") - V("fe"));
+        if (v == RollingDrum)
+            std::printf("; follower Vbe %.4f V; hold %.4f V, Tr626 Vce %.4f V, trigger node %.4f V", V("tin") - V("fr"),
+                        V("h"), V("q"), V("tn"));
+        std::printf("\n");
+        CHECK(vb > -0.1 && vb < 0.5, name + ": the VCA cut off (Vbe < 0.5 V)");
+        CHECK(vc > 11.9 && vc <= 12, name + ": the VCA's collector at the rail through the coil");
+        CHECK(tbe > 0.5 && tbe < 0.8, name + ": the tone's Vbe in 0.5-0.8 V");
+        CHECK(tce > 0.3, name + ": the tone's Vce over 0.3 V");
+        if (v == Snare) CHECK(V("fb") - V("fe") < 0.5, name + ": the follower cut off");
+        if (v == RollingDrum) {
+            CHECK(V("tin") - V("fr") < 0.5, name + ": the follower cut off");
+            CHECK(V("h") < 0.1 && V("q") < 0.2 && V("tn") < 0.2, name + ": the re-strike path shut at rest");
+        }
+    }
+}
+
+// Each voice through the machine: its switch pressed, its row's step 1 set, SPEED 0.904572. Its trigger fires and the
+// output strikes, from quiet: within 2 ms of the audio that trigger starts, the ROLLING DRUM within 25 ms (its strikes
+// come from its astable, which runs free behind the gate, so the first lands up to one period, 11.4 ms as drawn, after
+// the trigger).
+TEST(test_trio_fire)
+{
+    for (Voice v : kTrio) {
+        const std::string name = kNetlist[v];
+        const MachineRun r = runMachine(kPairOf[v], { v }, 0.5), base = runMachine(kPairOf[v], {}, 0.5);
+        const long long at = firstFired(r, v);
+        CHECK(at > 2400, name + " fires");
+        if (at <= 2400) continue;
+        auto voice = [&](long long i) { return (double)r.out[(size_t)i] - base.out[(size_t)i]; };
+        const long long a = at + r.latency, win = v == RollingDrum ? 1200 : 96;
+        double before = 0, hit = 0;
+        for (long long i = a - 2400; i < a; ++i) before = std::max(before, std::fabs(voice(i)));
+        for (long long i = a; i < a + win; ++i) hit = std::max(hit, std::fabs(voice(i)));
+        std::printf("     %-11s fired at %.2f ms; its output peaks at %.3g in the 50 ms before, %.3g in the %.0f ms after\n",
+                    name.c_str(), at * 1e3 / 48000, before, hit, win / 48.0);
+        CHECK(hit > 1e-3 && hit > 10 * before, name + " strikes, from quiet");
+        CHECK(r.caps == 0, name + ": no cap hits");
+    }
+}
+
+// The SNARE's and ROLLING DRUM's second outputs move on a hit: out2 swings over 10 mV. As drawn, each tone reaches
+// its second mixing resistor (R651 / R743) through C628 / C678, so out2 carries the tone and out the noise part.
+TEST(test_second_outputs)
+{
+    for (Voice v : { Snare, RollingDrum }) {
+        const TrioRun r = trioAlone(v, 0.3, samples(0.01), kGateSamples);
+        double peak = 0;
+        for (double s : r.out2) peak = std::max(peak, std::fabs(s));
+        std::printf("     %-11s out2 swings %.3f V on a hit\n", kNetlist[v], peak);
+        CHECK(std::isfinite(peak) && peak > 0.01, std::string(kNetlist[v]) + ": out2 moves over 10 mV");
+    }
+}
+
+// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it: at least three strikes (its trigger node tn rising,
+// the astable Tr624/Tr625 let through), their mean period within a factor of 2 of the recording's ~22 ms (Task 9 tunes
+// it: Rt768), and the roll over and the output asleep within 3 s. Printed: the hold (the line's fall to C685 under 1 V).
+TEST(test_roll_restrike)
+{
+    const TrioRun r = trioAlone(RollingDrum, 3.0, samples(0.01), kGateSamples);
+    const double p = meanPeriodMs(r.strikes);
+    std::printf("     rollingdrum: %zu strikes every %.2f ms (the first %.2f ms after the edge); hold %.2f ms after the line "
+                "falls; asleep %.0f ms after the edge\n", r.strikes.size(), p,
+                r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)), ms(r.hold), ms(r.asleepAt - samples(0.01)));
+    CHECK(r.strikes.size() >= 3, "it re-strikes");
+    CHECK(std::isfinite(p) && p > 11 && p < 44, "the re-strike period within a factor of 2 of 22 ms");
+    CHECK(r.asleepAt >= 0, "the roll stops and the output sleeps within 3 s");
+    CHECK(r.caps == 0, "no cap hits");
+}
+
+// SPEED's ganged half Dw901/1 sits in the roll's hold circuit (it biases Tr631, the hold cap's sink), not in its
+// astable, as drawn: the re-strike period at SPEED 0.95 is the one at 0.85 (within 2%), and the hold, so the roll, is
+// shorter at 0.95 (the lug order picked: the roll shortens as the tempo rises). The brief's "the period is shorter at
+// 0.95" doesn't hold for the drawing (Task 8 report).
+TEST(test_roll_speed_direction)
+{
+    const TrioRun a = trioAlone(RollingDrum, 0.5, samples(0.01), kGateSamples, 0.85),
+                  b = trioAlone(RollingDrum, 0.5, samples(0.01), kGateSamples, 0.95);
+    const double pa = meanPeriodMs(a.strikes), pb = meanPeriodMs(b.strikes);
+    std::printf("     rollingdrum: SPEED 0.85: %zu strikes every %.2f ms, hold %.2f ms; SPEED 0.95: %zu strikes every %.2f ms, "
+                "hold %.2f ms\n", a.strikes.size(), pa, ms(a.hold), b.strikes.size(), pb, ms(b.hold));
+    CHECK(std::isfinite(pa) && std::isfinite(pb) && std::fabs(pb / pa - 1) < 0.02, "the period doesn't follow SPEED");
+    CHECK(a.hold > 0 && b.hold > 0 && b.hold < a.hold, "the roll is shorter at SPEED 0.95 than at 0.85");
+    CHECK(a.caps == 0 && b.caps == 0, "no cap hits");
+}
+
+// SPEED at its ends (Dw901/1's halves at 1 ohm and 470 k): the netlist converges with no cap hits, the output stays
+// finite, and it strikes.
+TEST(test_roll_speed_extremes)
+{
+    for (double s : { 0.0, 1.0 }) {
+        const TrioRun r = trioAlone(RollingDrum, 1.0, samples(0.01), kGateSamples, s);
+        bool finite = !r.y.empty();
+        for (double y : r.y) finite = finite && std::isfinite(y);
+        std::printf("     rollingdrum: SPEED %.0f: %zu strikes, hold %.2f ms, cap hits %lld\n", s, r.strikes.size(), ms(r.hold),
+                    r.caps);
+        CHECK(finite, "the output stays finite");
+        CHECK(r.caps == 0, "no cap hits");
+        CHECK(!r.strikes.empty(), "it strikes");
+    }
+}
+
+// Report (untuned figures, not targets), each voice: its leak at rest and its level there at 3.4 and 6.8 kHz (the
+// recordings' whines; all three have a 6.8 kHz tank), its tone (the SNARE's and ROLLING DRUM's twin-T rings on out2,
+// the ROLLING DRUM's after its last strike; the TRIANGLE's two partials), whether it sleeps after its strike, and its
+// falling edge (the run with the step line's usual high time minus the same run with the line held high, over 20 ms
+// after the fall; the ROLLING DRUM's over 2 ms, before its hold runs down and its gate closes).
+TEST(test_trio_report)
+{
+    const int on = samples(0.5), fall = on + kGateSamples;
+    for (Voice v : kTrio) {
+        const std::string name = kNetlist[v];
+        const TrioRun a = trioAlone(v, 2.0, on, kGateSamples), h = trioAlone(v, 2.0, on, -1);
+        const std::vector<double> q = voiceAtRest(v, 0.5);
+        if (a.y.empty() || h.y.empty() || q.empty()) continue;
+        const int r0 = samples(0.1), r1 = samples(0.5);
+        const double leak = rms(q, r0, r1), t34 = toneAmp(q, r0, r1, 3400), t68 = toneAmp(q, r0, r1, 6800);
+        const double strike = rms(a.y, on, on + samples(0.02));
+        double peak = 0;
+        for (double s : a.y) peak = std::max(peak, std::fabs(s));
+        std::vector<double> d(a.y.size());
+        for (size_t i = 0; i < d.size(); ++i) d[i] = a.y[i] - h.y[i];
+        // the ROLLING DRUM: 2 ms (its gate closes on the hold cap about 5 ms after the fall, which cuts a strike short)
+        const int end = fall + samples(v == RollingDrum ? 0.002 : 0.02);
+        const double edge = rms(d, fall, end);
+        const std::string sleep = a.asleepAt < 0 ? "awake 1.5 s after its strike"
+            : "asleep " + std::to_string((int)std::lround(ms(a.asleepAt - on))) + " ms after its strike";
+        std::printf("     %-11s rest: leak %.0f dB re 1 V rms, 3.4 kHz %.0f dB, 6.8 kHz %.0f dB; strike %.3g V rms (peak %.3g V)\n",
+                    name.c_str(), db(leak), db(t34), db(t68), strike, peak);
+        std::printf("     %-11s falling edge adds %.0f dB re the strike; %s at rest; %s\n", name.c_str(), db(edge / strike),
+                    a.asleepAtRest ? "asleep" : "awake", sleep.c_str());
+        CHECK(std::isfinite(leak) && leak < 1e-3, name + ": leak at rest finite and under -60 dB");
+        CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
+        CHECK(std::isfinite(edge) && edge < strike, name + ": the falling edge adds less than the strike");
+        CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
+        if (v == Triangle) {
+            const double lo = peakHz(a.y, on, on + samples(0.03), 2000, 5000, 5), hi = peakHz(a.y, on, on + samples(0.03), 5000, 9000, 5);
+            std::printf("     %-11s partials %.0f Hz (Tr618's twin-T) and %.0f Hz (%.3f x)\n", name.c_str(), lo, hi, hi / lo);
+            CHECK(std::isfinite(lo) && std::isfinite(hi) && lo > 2000 && hi > 5000 && std::fabs(hi / lo / 2 - 1) < 0.03,
+                  name + ": the tone's partial in 2-5 kHz, the tank's at its second harmonic");
+        } else {
+            const int from = (v == RollingDrum ? (a.strikes.empty() ? on : a.strikes.back()) : on) + samples(0.005);
+            const double hz = ringHz(a.out2, 100, from, 10);
+            std::printf("     %-11s tone (out2) rings at %.1f Hz\n", name.c_str(), hz);
+            CHECK(std::isfinite(hz) && hz > 150 && hz < 400, name + ": the tone in 150-400 Hz");
+        }
     }
 }

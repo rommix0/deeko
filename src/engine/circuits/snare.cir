@@ -1,0 +1,66 @@
+* SNARE (page 2), Tr606 / Tr607 and the tone Tr603. Netlist conventions: Voices.h. As drawn: trimmers at mid-track, untuned.
+* Noise part: the metals' shape (charleston.cir). The select switch's line through C623 into d (R641 to ground), D607
+* into the follower Tr606's base fb (R642 to ground); its emitter fe (R643 to ground) charges the envelope C624 through
+* D608, and the trimmer Rt644 discharges it. The envelope reaches the VCA Tr607's base b through R645 and D609 (R646 to
+* ground); the noise line comes in through C625 at n, between R645 and D609 (the diode's anode, as in the metals).
+* Tr607's collector load is the tank L602 || C626 || R647 to +12 V (R647 22K across the tank: not in the spec). Output:
+* C627, then R648 to out, R649 10K from out to ground, and the mixing resistor R650 from out (CYMBAL 2's divider shape).
+* Tone: a twin-T ringer on Tr603 (the number is the CLAVE's too), the six ringers' topology (timbale2.cir), not the
+* spec's bridged-T: the collector couples through C631 into node a; from a the R arm (R652, R653, C629 from their
+* middle m to ground) and the C arm (C630, C632, its middle k to ground through R657 and R658) reach the base; R654
+* biases it from the collector; the emitter goes to ground through the trimmer Rt656, its wiper grounded. Trigger:
+* from the follower's emitter fe through R659 22K into the C arm's leg at j (R659 crosses the ground rail with no
+* junction dot). Output: from a through C628 to out2, the second mixing resistor R651. So out (R650) carries the
+* noise part only and out2 (R651) the tone only; the spec has the noise part on both.
+* Board (page 11): every value as drawn except L602, printed 56mH (the drawing 250mH: kept).
+* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the follower Tr606 and the VCA Tr607, as in
+* the metals; none on the tone ringer Tr603 (the accepted ringers have none).
+* The drawing also prints an unattached "R635 470K" in this voice's corner, beside Tr606: no part, CHARLESTON's
+* R635b's label repeated (reading).
+VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
+VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
+RTRIG trig tin 1k         ; the line's impedance: R505 etc. while high
+VNOISE nz 0 0             ; the noise line (Rt663's wiper), its rest level taken off (VoiceBlock::setNoise)
+C623 tin d 47n  ; C623 47nF, coupling cap from the trigger line
+R641 d 0 47k  ; R641 47K, d to ground
+D607 d fb D  ; D607 D525A (1N4148 on the board)
+R642 fb 0 47k  ; R642 47K, the follower's base to ground
+Q606 vcc fb fe NPN bf=600  ; Tr606 BC173C, emitter follower; beta 600 picked from the C grade (420-800)
+CCB606 vcc fb 5p  ; device: Tr606 (follower) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
+CBE606 fb fe 8p  ; device: Tr606 (follower) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
+R643 fe 0 10k  ; R643 10K, the follower's emitter load
+D608 fe env D  ; D608 D525A
+C624 env 0 220n  ; C624 220nF, the envelope
+Rt644a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
+Rt644b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R645 env n 1meg  ; R645 1M
+C625 nz n 6.8n  ; C625 6,8nF, from the noise line
+D609 n b D  ; D609 D525A
+R646 b 0 470k  ; R646 470K
+Q607 c b 0 NPN bf=600  ; Tr607 BC173C, the VCA; beta 600 picked from the C grade (420-800)
+CCB607 c b 5p  ; device: Tr607 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
+CBE607 b 0 8p  ; device: Tr607 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
+R647 vcc c 22k  ; R647 22K, across the tank
+L602 vcc cl 250e-3 warp=C626  ; reading: L602 250mH on the drawing (printed above the tank), 56mH on the board; the drawing kept (R33)
+RL602 cl c 150  ; reading: L602's series resistance, not drawn; 10-200 ohms (CYMBAL 2's identical coil: 150 untuned)
+C626 vcc c 2.2n  ; reading: C626 printed "2,2mF", 2.2 nF (the board prints 2,2nF; 2.2 mF is absurd here): 6.8 kHz with L602
+C627 c p 1n  ; C627 1nF
+R648 p out 47k  ; R648 47K
+R649 out 0 10k  ; R649 10K
+RMIX out 0 47k  ; R650 47K, mixing resistor (output.cir has the same)
+R655 vcc tc 68k  ; R655 68K, the tone's collector load
+R654 tc tb 1.5meg  ; R654 1,5M, collector-to-base bias
+Q603 tc tb te NPN bf=600  ; Tr603 BC173C (the CLAVE's number too), the tone; beta 600 picked from the C grade (420-800)
+Rt656a te 0 1.1k  ; trimmer 2K2: the emitter end to the wiper (grounded); mid-track
+Rt656b 0 0 1.1k  ; trimmer 2K2: the wiper to the far end, both on the ground rail
+C631 tc a 47n  ; C631 47nF, collector coupling
+R652 a m 56k  ; R652 56K, R arm, collector side
+R653 m tb 56k  ; R653 56K, R arm, base side
+C629 m 0 33n  ; C629 33nF, R arm middle to ground (not in the spec)
+C630 a k 15n  ; C630 15nF, C arm, collector side
+C632 tb k 15n  ; C632 15nF, C arm, base side
+R657 k j 6.8k  ; R657 6K8, C arm middle to j
+R658 j 0 10k  ; R658 10K, j to ground
+R659 j fe 22k  ; R659 22K, the trigger from the follower's emitter (not in the spec)
+C628 a out2 4.7n  ; C628 4,7nF, the tone to its mixing resistor
+RMIX2 out2 0 100k  ; R651 100K, second mixing resistor (output.cir has the same)
