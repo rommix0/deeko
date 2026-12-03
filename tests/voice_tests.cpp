@@ -951,6 +951,7 @@ TEST(test_roll_restrike)
                 "falls; asleep %.0f ms after the edge\n", r.strikes.size(), p,
                 r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)), ms(r.hold), ms(r.asleepAt - samples(0.01)));
     CHECK(r.strikes.size() >= 3, "it re-strikes");
+    // As drawn the period is 11.2 ms, 2% inside the bound; Task 9 tunes it (Rt768) and re-pins this.
     CHECK(std::isfinite(p) && p > 11 && p < 44, "the re-strike period within a factor of 2 of 22 ms");
     CHECK(r.asleepAt >= 0, "the roll stops and the output sleeps within 3 s");
     CHECK(r.caps == 0, "no cap hits");
@@ -958,7 +959,8 @@ TEST(test_roll_restrike)
 
 // SPEED's ganged half Dw901/1 sits in the roll's hold circuit (it biases Tr631, the hold cap's sink), not in its
 // astable, as drawn: the re-strike period at SPEED 0.95 is the one at 0.85 (within 2%), and the hold, so the roll, is
-// shorter at 0.95 (the lug order picked: the roll shortens as the tempo rises). The brief's "the period is shorter at
+// longer at 0.95 (ruling R34's lug order: the roll lengthens as SPEED turns up, the only order that reaches the
+// recording's whole-step rolls; the drawing has no lug order). The brief's "the period is shorter at
 // 0.95" doesn't hold for the drawing (Task 8 report).
 TEST(test_roll_speed_direction)
 {
@@ -968,7 +970,7 @@ TEST(test_roll_speed_direction)
     std::printf("     rollingdrum: SPEED 0.85: %zu strikes every %.2f ms, hold %.2f ms; SPEED 0.95: %zu strikes every %.2f ms, "
                 "hold %.2f ms\n", a.strikes.size(), pa, ms(a.hold), b.strikes.size(), pb, ms(b.hold));
     CHECK(std::isfinite(pa) && std::isfinite(pb) && std::fabs(pb / pa - 1) < 0.02, "the period doesn't follow SPEED");
-    CHECK(a.hold > 0 && b.hold > 0 && b.hold < a.hold, "the roll is shorter at SPEED 0.95 than at 0.85");
+    CHECK(a.hold > 0 && b.hold > 0 && b.hold > a.hold, "the roll is longer at SPEED 0.95 than at 0.85 (R34)");
     CHECK(a.caps == 0 && b.caps == 0, "no cap hits");
 }
 

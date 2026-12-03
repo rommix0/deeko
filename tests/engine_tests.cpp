@@ -1287,8 +1287,10 @@ TEST(test_machine_reprepare_keeps_state)
 // (selected, row 5 steps 3 and 11) now sounds, and the unselected TRIANGLE and ROLLING DRUM sit at rest under it with
 // a round-off residue on their outputs; with the three outputs held at 0 the old hash comes back. Output peak 0.180
 // unchanged. Was 0x732a05b6a0d17a1c / 0xbbcef181599070b9.
+// Re-pinned 2026-12-02 (Task 8 fix round 1, R34: Dw901/1's lug order flipped): the unselected ROLLING DRUM's rest
+// residue moves on MSVC (GCC's hash unchanged). Output peak 0.180 unchanged. Was 0xd266bd89f07b5e80 (MSVC).
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xd266bd89f07b5e80ull;
+constexpr uint64_t kGoldenMachine = 0xd0306629e695b979ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
 constexpr uint64_t kGoldenMachine = 0xd566d18b22015f38ull;
 #else
