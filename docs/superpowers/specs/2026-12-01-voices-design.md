@@ -289,13 +289,16 @@ comment.
   leaks about -120 dB re the hit against the whines' -66 dB, so the model doesn't reproduce them. The drawn tank (6.79 kHz) picks its second harmonic;
   with L604 and C656 +10% (6.17 kHz) and the coil's loss at its 200-ohm end, the fundamental
   leads by 2.3 dB (the recording's 3.0). No departure.
-- The ROLLING DRUM re-strikes every 21.8 ms in the recording and rolls 16-18 strikes (about
-  355 ms) per trigger. Rt768 at its full track and C683/C684 +10% give 21.1 ms. The roll's
-  length is set by Tr631, which SPEED's half biases near its threshold at the sale video's
-  SPEED: every in-tolerance part at its limit reaches 14 strikes. Its one by-ear departure:
-  R768 drawn 10K (the number is also the rheostat Rt768's), taken as 1K; 18 strikes with Rt766
-  at mid-track. R764 150K, R764 112K and R901 1M reach the same roll at that SPEED and differ
-  only at others.
+- The ROLLING DRUM, counted by hits (the noise burst with the tone strike; round 7, R38): in the
+  recording a hit every 43.6 ms, 7-9 hits, the last at 307-351 ms, and halfway between hits a
+  tone-only click. (Its events every 21.8 ms, first taken as the re-strike rate, alternate hit
+  and click.) Ours (option C): a hit every 22.2 ms, 17 hits, no click between. No value within
+  tolerance gets the rate much slower than about 22 ms; the suite lists the recording's rate and
+  hit count as known gaps until the user's pick lands. The roll's length is set by Tr631, which SPEED's half biases near its
+  threshold at the sale video's SPEED; the drawn R768 10K stops it at 88 ms (5 hits). By-ear
+  departure: R768 drawn 10K (the number is also the rheostat Rt768's), taken as 1K; the last
+  hit then lands at 354 ms. R764 150K, R764 112K and R901 1M reach the same length at that
+  SPEED and differ only at others.
 
 ### Order of work and listening rounds
 
@@ -475,6 +478,27 @@ tolerance, partials 3386 / 6764 Hz. The ROLLING DRUM re-strikes every 21.1 ms (r
 noise between strikes rose from -45.0 to -41.7 dB in tolerance (recording -39.3); options
 beyond tolerance (A: R741 22K; B: R741 22K and C675 12n) go to the user.
 
+The user picked B, "but still sounds too fast and buzzy compared to the reference." Traced: the
+recording has a second tone kick too (the timer's falling edge, 3.0 ms after a hit); the buzz
+was a third event, Tr632 saturating. Option C (C683 back to its drawn 47n, C684 taken as 56n)
+tamed it. The user: "apply C. still too fast. I think you're confusing the clicks between hits
+as attacks." Right: measured by hits alone, the recording hits every 43.6 ms (above), ours
+every 22.2 ms. Two options reach that rate, rendered and not applied: D (C684 taken as 120n: a
+hit every 43.8 ms, 9 hits, nothing between) and E (R754 taken as 680K, C684 as 62n: a symmetric
+timer, a hit every 43 ms with a tone-only click halfway, the recording's pattern). Pending the
+user's pick.
+
+Audit (2026-12-03, the user: "let's check to make sure our code doesn't use band-aid fixes"):
+seven findings, none an unmarked out-of-tolerance value. Fixed without changing the sound (the
+golden hash held): the roll's test checks the recording's figures as known gaps rather than
+its own output; the solver's steps are marked by the code that switches rather than guessed
+from value changes; a `warp=` tank at or above half the sim rate is rejected, and L601's and
+L603's notes say what is simulated (in the audible band the coil acts as k L, tied to 96 kHz);
+the noise line's load parts come from the voices' netlists; the decay pins are labelled as
+regression pins beside the recordings' figures; the snare and roll falling edges are held to
+the metals' -25 dB; a missing netlist is an error. Left for later, since each changes the
+sound: taking the warp off the hi-hat's and CYMBAL 1's above-band tanks, and oversampling.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
@@ -496,7 +520,8 @@ beyond tolerance (A: R741 22K; B: R741 22K and C675 12n) go to the user.
   the trapezoidal rule, an envelope cap charged through a diode within one sample doubled on
   the next sample. The ringers' renders moved by -19 to -50 dB; their pitches didn't move, their
   band-passed decays by up to 0.3 ms. A select switch moving between open and closed is a step
-  too.
+  too. Since the audit (2026-12-03) the code that switches marks the step (a breakpoint), as
+  SPICE does; the solver no longer guesses it from value changes.
 - Transistor junction capacitances as explicit capacitors at datasheet values (Task 7).
 
 ## Left to the builder
