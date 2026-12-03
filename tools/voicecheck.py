@@ -5,6 +5,7 @@ Usage (from the repo root; numpy and scipy needed, so run with python -P, not -I
     python -P tools/voicecheck.py bands [renders_dir] [voice ...]  1/3-octave difference + attack click
     python -P tools/voicecheck.py ab voice [voice ...]             build/ab/<voice>_ab.wav: original, ours, x3
     python -P tools/voicecheck.py tune voice [--maxiter N] [--popsize N]
+    python -P tools/voicecheck.py gateclick voice [voice ...]   what the trigger's falling edge adds (needs "render")
     python -P tools/voicecheck.py selftest
   Preset machines (patterns as the reference; see references/preset-machines.md), no config needed:
     python -P tools/voicecheck.py hits recording.wav out_dir [--bpm B] [--steps-per-beat 4]
@@ -31,7 +32,9 @@ that band, don't lengthen the target). "bursts" adds the 30 ms burst envelope (m
 "body": true (the metals) takes the loss's decay from body_measure instead: the body's -20 dB time and the strike
 over the body, both on the signal high-passed at 1 kHz with the excluded bands filtered out, so the recordings' hum
 and whines don't lengthen them. compare prints them and the share of energy above 16 kHz for every voice, and
-"loud": BS.1770 momentary loudness against the sample peak (loud_db), what a peak-matched A/B hears.
+"loud": BS.1770 momentary loudness against the sample peak (loud_db), what a peak-matched A/B hears. "win_ms" (the
+metals): the body window of strike_body; compare then prints the RMS of ours - ref over the strike's and the body's
+1/3 octaves from 1 to 16 kHz, and every voice's strike_tilt (the click); bands prints them band by band.
 "exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
 centroid) and, through time-domain band-stops, of the loss's band envelopes, in the reference and in our render
 (mains hum and whines the real unit's recording carries). The FFT of the signal is never zeroed: decays, attack,
@@ -233,6 +236,45 @@ def loud_db(x):
     return -0.691 + 10 * np.log10(ms + 1e-30) - 20 * np.log10(np.abs(x).max() + 1e-30)
 
 
+SB_CENTRES = CENTRES[(CENTRES >= 1000) & (CENTRES <= 16000)]
+
+
+def sb_bands(x, a_ms, b_ms, exclude=None):
+    """Energy per 1/3 octave from 1 to 16 kHz (the top band cut at 16 kHz), then 16-20 kHz, of x from a_ms to b_ms
+    (x normalised, from its onset), dB re the sample peak: the levels a peak-matched A/B hears. Excluded bins between
+    1 and 16 kHz (the whines) take their band's mean, so a band keeps its width."""
+    x = x / (np.abs(x).max() or 1.0)
+    y = x[int(a_ms * MS):int(b_ms * MS)]
+    p = np.abs(np.fft.rfft(y)) ** 2 / max(len(y), 1)
+    f = np.fft.rfftfreq(len(y), 1 / SR)
+    for lo, hi in exclude or []:
+        if lo > 1000 and hi < 16000:
+            p[(f >= lo) & (f <= hi)] = np.nan
+    edges = [(c / 2 ** (1 / 6), min(c * 2 ** (1 / 6), 16000)) for c in SB_CENTRES] + [(16000, 20000)]
+    out = []
+    for lo, hi in edges:
+        k = (f >= lo) & (f < hi)
+        out.append(10 * np.log10(np.nanmean(p[k]) * k.sum() + 1e-30) if k.any() else -300.0)
+    return np.array(out)
+
+
+def strike_body(x, win_ms, exclude=None):
+    """sb_bands over the strike (0-8 ms) and the body (10 ms to win_ms). Ours minus the recording's, band by band, is
+    the metals' spectral guide (round 5): body_measure's levels are broadband, measure()'s bands are one spectrum of
+    the whole file, where a reference's background after the hit fills the low bands."""
+    return sb_bands(x, 0, 8, exclude), sb_bands(x, 10, win_ms, exclude)
+
+
+def strike_tilt(x):
+    """The click (round 5): the first 2 ms's energy in 0.4-2.5 kHz over 4-12 kHz, dB (x from its onset). A metal's
+    strike is its tank rung by the VCA switching on; with no in-band resonance the switch-on reaches the output as a
+    bare L*dI/dt pulse, low and mid, which the ear hears as a click. Ours minus the recording's over about +2 dB."""
+    y = x[:2 * MS]
+    p = np.abs(np.fft.rfft(y, 8192)) ** 2
+    f = np.fft.rfftfreq(8192, 1 / SR)
+    return float(10 * np.log10((p[(f >= 400) & (f < 2500)].sum() + 1e-30) / (p[(f >= 4000) & (f < 12000)].sum() + 1e-30)))
+
+
 def measure(x, band, exclude=None):
     """x: normalised, starting at onset. exclude: [[lo, hi], ...] Hz left out of the band levels and the centroid
     (their bins zeroed in the spectrum); the peak (pitch) and the time-domain measures use everything."""
@@ -250,7 +292,7 @@ def measure(x, band, exclude=None):
     click, body20 = body_measure(x, exclude)
     return {
         "click": click, "body20": body20,
-        "hi16": hi_share(x, 16000), "loud": loud_db(x),
+        "hi16": hi_share(x, 16000), "loud": loud_db(x), "tilt": strike_tilt(x),
         "peak": peak,
         "centroid": float(np.sum(freqs * spec) / np.sum(spec)),
         "d20": decay_ms(x, -20), "d40": decay_ms(x, -40),
@@ -346,21 +388,27 @@ def cmd_compare(cfg, args):
     renders = args[0] if args else cfg["renders"]
     print(f"{'voice':5} {'peak Hz':>15} {'centroid Hz':>15} {'-20dB ms':>13} {'-40dB ms':>13} "
           f"{'smooth-20 ms':>13} {'bp-20 ms':>13} {'bp-40 ms':>13} {'onset-pk ms':>11} {'band dist dB':>12} "
-          f"{'body-20 ms':>13} {'click dB':>11} {'>16 kHz %':>11} {'loud dB':>13}")
+          f"{'body-20 ms':>13} {'click dB':>11} {'>16 kHz %':>11} {'loud dB':>13} {'tilt dB':>13} {'strk/body':>9}")
     print(f"{'':5} {'ours / ref':>15} {'ours / ref':>15}" + f" {'ours / ref':>13}" * 5 + f" {'ours / ref':>11} {'':>12}"
-          f" {'ours / ref':>13} {'ours / ref':>11} {'ours / ref':>11} {'ours / ref':>13}")
+          f" {'ours / ref':>13} {'ours / ref':>11} {'ours / ref':>11} {'ours / ref':>13} {'ours / ref':>13} {'dB rms':>9}")
     for name in cfg["voices"]:
         v, path = voice_cfg(cfg, name), os.path.join(renders, f"{name}.wav")
         if not os.path.exists(path):
             print(f"{name:5} (no render yet)")
             continue
         ex = v.get("exclude")
-        o, r = measure(from_onset(load_ours(path, v)), v["band"], ex), measure(from_onset(load_ref(cfg, v)), v["band"], ex)
+        xo, xr = from_onset(load_ours(path, v)), from_onset(load_ref(cfg, v))
+        o, r = measure(xo, v["band"], ex), measure(xr, v["band"], ex)
+        sb = "-"
+        if v.get("win_ms"):  # the metals: ours - ref per band, RMS over 1-16 kHz, strike / body
+            d = [a - b for a, b in zip(strike_body(xo, v["win_ms"], ex), strike_body(xr, v["win_ms"], ex))]
+            sb = f"{np.sqrt(np.mean(d[0][:-1] ** 2)):.1f}/{np.sqrt(np.mean(d[1][:-1] ** 2)):.1f}"
         print(f"{name:5} {o['peak']:7.0f}/{r['peak']:<7.0f} {o['centroid']:7.0f}/{r['centroid']:<7.0f} "
               f"{o['d20']:6.1f}/{r['d20']:<6.1f} {o['d40']:6.1f}/{r['d40']:<6.1f} "
               f"{o['sd20']:6.1f}/{r['sd20']:<6.1f} {o['bp20']:6.1f}/{r['bp20']:<6.1f} {o['bp40']:6.1f}/{r['bp40']:<6.1f} "
               f"{o['tpk']:5.1f}/{r['tpk']:<5.1f} {band_dist(o, r):12.1f} {o['body20']:6.1f}/{r['body20']:<6.1f} "
-              f"{o['click']:5.1f}/{r['click']:<5.1f} {o['hi16']:5.1f}/{r['hi16']:<5.2f} {o['loud']:6.1f}/{r['loud']:<6.1f}")
+              f"{o['click']:5.1f}/{r['click']:<5.1f} {o['hi16']:5.1f}/{r['hi16']:<5.2f} {o['loud']:6.1f}/{r['loud']:<6.1f} "
+              f"{o['tilt']:6.1f}/{r['tilt']:<6.1f} {sb:>9}")
 
 
 def cmd_bands(cfg, args):
@@ -371,6 +419,17 @@ def cmd_bands(cfg, args):
         ours, ref = from_onset(load_ours(os.path.join(renders, f"{name}.wav"), v)), from_onset(load_ref(cfg, v))
         d = measure(ours, v["band"], v.get("exclude"))["bands"] - measure(ref, v["band"], v.get("exclude"))["bands"]
         print(f"{name:8s} " + " ".join(f"{x:+6.1f}" for x in d) + f"   click {click_db(ours):+.1f} / {click_db(ref):+.1f} dB")
+    metals = [n for n in args[1:] or list(cfg["voices"]) if voice_cfg(cfg, n).get("win_ms")]
+    if metals:
+        print("strike (0-8 ms) and body (10 ms - win_ms), ours - ref, dB per band re the peak:")
+        print("band kHz        " + " ".join(f"{c / 1000:>6.3g}" for c in SB_CENTRES) + "  16-20")
+    for name in metals:
+        v = voice_cfg(cfg, name)
+        ours, ref = from_onset(load_ours(os.path.join(renders, f"{name}.wav"), v)), from_onset(load_ref(cfg, v))
+        for part, a, b in zip(("strike", "body"), strike_body(ours, v["win_ms"], v.get("exclude")),
+                              strike_body(ref, v["win_ms"], v.get("exclude"))):
+            print(f"{name:8s} {part:6s} " + " ".join(f"{x:+6.1f}" for x in a - b))
+        print(f"{name:8s} tilt   {strike_tilt(ours) - strike_tilt(ref):+.1f} dB (ours - ref; a click over about +2)")
 
 
 def write_ab(orig_path, ours_path, out_path):
@@ -479,16 +538,39 @@ def cmd_pairs(_cfg, args):
               f"{r['tpk']:5.1f}/{o['tpk']:<5.1f} {band_dist(o, r):12.1f}")
 
 
-def render(cfg, voice, parts):
+def render(cfg, voice, parts, extra=()):
     v = voice_cfg(cfg, voice)
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "x.wav")
         cmd = cfg["render"].format(voice=voice, seconds=v.get("seconds", 1.0), out=out).split()
         cmd[0] = os.path.normpath(cmd[0])  # Windows won't start "build/Release/x.exe" with forward slashes
-        r = subprocess.run(cmd + [f"{k}={val:.6g}" for k, val in parts.items()], capture_output=True, text=True)
+        r = subprocess.run(cmd + [f"{k}={val:.6g}" for k, val in parts.items()] + list(extra), capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(r.stderr.strip())
         return load_ours(out, v)
+
+
+def gate_click(a, b):
+    """What the trigger's falling edge adds (round 5): a is the hit with its normal gate, b the same hit with the gate
+    held long, both normalised the same way (the strike, before the gate ends, sets both peaks). Returns the difference's
+    5 ms RMS over a's 5 ms RMS there (dB) and where (ms from a's onset). A physical gate end moves a metal's body
+    little; a solver artefact (backward Euler damping a tank that rings near Nyquist) reads -15 dB or more."""
+    n = min(len(a), len(b))
+    d = a[:n] - b[:n]
+    o = int(np.argmax(np.abs(a) > 0.05 * np.abs(a).max()))
+    if not np.any(d):
+        return -300.0, 0.0
+    i = int(np.argmax(np.abs(d)))
+    w = slice(max(0, i - 2 * MS), i + 3 * MS)
+    return (20 * np.log10(np.sqrt(np.mean(d[w] ** 2)) / (np.sqrt(np.mean(a[w] ** 2)) + 1e-30) + 1e-30),
+            1000.0 * (i - o) / SR)
+
+
+def cmd_gateclick(cfg, args):
+    """voicecheck gateclick voice [voice ...]: renders each twice (its gate, then --gate-ms 1000) and prints gate_click."""
+    for name in args:
+        lvl, at = gate_click(render(cfg, name, {}), render(cfg, name, {}, ["--gate-ms", "1000"]))
+        print(f"{name:10s} the gate's end adds {lvl:+6.1f} dB re the hit, at {at:6.1f} ms")
 
 
 def cmd_tune(cfg, args):
@@ -649,6 +731,33 @@ def cmd_selftest(_cfg, _args):
     spiked[100] = 4 * np.abs(hit).max()
     dl = loud_db(hit) - loud_db(spiked)
     assert 10.5 < dl < 12.5, dl
+    # strike_body: a hit against itself is 0 in every band; 1-2 kHz noise added to the body only lifts the body's
+    # 1-2 kHz bands, not its 8 kHz one nor the strike.
+    nz = rng.standard_normal(SR // 2)
+    metal = sosfilt(butter(4, 6000, "high", fs=SR, output="sos"), nz) * np.exp(-np.arange(SR // 2) / SR / 0.05)
+    s0, b0 = strike_body(metal / np.abs(metal).max(), 200)
+    assert all(np.all(np.abs(u - w) < 1e-9) for u, w in zip(strike_body(metal, 200), (s0, b0)))
+    mid = sosfilt(butter(4, [1000, 2000], "band", fs=SR, output="sos"), rng.standard_normal(SR // 2))
+    mid[:10 * MS] = 0
+    s1, b1 = strike_body(metal + 0.2 * np.abs(metal).max() * mid / np.abs(mid).max(), 200)
+    k12 = (SB_CENTRES > 1100) & (SB_CENTRES < 1800)
+    k8 = np.append(SB_CENTRES == SB_CENTRES[np.argmin(np.abs(SB_CENTRES - 8000))], False)
+    assert np.all(b1[:-1][k12] - b0[:-1][k12] > 6), b1 - b0
+    assert np.all(np.abs(b1[k8] - b0[k8]) < 1) and np.all(np.abs(s1 - s0) < 1), (s1 - s0, b1 - b0)
+    # strike_tilt: an 8 kHz ring (a tank rung by the switch-on) reads far lower than the same with a 0.5 ms
+    # half-sine pulse under it (the bare L*dI/dt pulse: a click).
+    tt = np.arange(SR // 10) / SR
+    ring = np.sin(2 * np.pi * 8000 * tt) * np.exp(-tt / 0.0005)
+    pulse = np.where(tt < 0.0005, np.sin(np.pi * tt / 0.0005), 0.0)
+    assert strike_tilt(ring + 0.5 * pulse) - strike_tilt(ring) > 10, (strike_tilt(ring), strike_tilt(ring + 0.5 * pulse))
+    # gate_click: identical runs read nothing; a noise body cut to a fifth for two samples at 30 ms (what backward
+    # Euler does to a tank ringing near Nyquist) reads over -30 dB, at 30 ms.
+    a = metal.copy()
+    assert gate_click(a, a)[0] < -200
+    cut = a.copy()
+    cut[30 * MS:30 * MS + 2] *= 0.2
+    lvl, at = gate_click(cut, a)
+    assert lvl > -30 and abs(at - 30) < 0.1, (lvl, at)
     print("SELFTEST OK")
 
 
@@ -660,6 +769,7 @@ def main():
         config = argv[i + 1]
         del argv[i:i + 2]
     cmds = {"compare": cmd_compare, "bands": cmd_bands, "ab": cmd_ab, "tune": cmd_tune, "selftest": cmd_selftest,
+            "gateclick": cmd_gateclick,
             "abpair": cmd_abpair, "hits": cmd_hits, "pairs": cmd_pairs}
     if not argv or argv[0] not in cmds:
         sys.exit(__doc__)
