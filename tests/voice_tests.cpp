@@ -807,7 +807,9 @@ const int kGateSamples = (int)std::lround(kGateMs * 1e-3 * kSimRate);
 // A trio voice alone with the noise line running (as metalAlone) and SPEED's ganged half at taperA(speed), driven as
 // voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then low. y: out + RMIX /
 // RMIX2 x out2 (voicesim's mix); out1, out2: each output alone; each less its level at the sample before `on`. The ROLLING DRUM's
-// strikes: the samples its trigger node tn rises through 6 V at (from `on`); hold: samples from the line's fall until
+// strikes: its hits (round 7, R38: hits, not clicks), the samples its envelope C674 (node env) starts rising at: tn's
+// rise re-fires it through D621 (the noise burst) and kicks the tone; tn's fall only kicks the tone (a click, not
+// counted). From `on`. hold: samples from the line's fall until
 // its hold cap C685 (node h) is under 1 V (-1: never).
 struct TrioRun {
     std::vector<double> y, out1, out2;
@@ -834,7 +836,8 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
     r.y.resize((size_t)n);
     r.out1.resize((size_t)n);
     r.out2.resize((size_t)n);
-    double rest = 0, rest2 = 0, last = c.v(tn);
+    const int env = c.node("env");
+    double rest = 0, rest2 = 0, lastEnv = env >= 0 ? c.v(env) : 0, lastD = 0;
     for (int i = 0; i < n; ++i) {
         b.setTrigger(i >= on && i < off ? 12 : 0.05, true);
         nz.step();
@@ -846,8 +849,10 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
         r.out1[(size_t)i] = b.out();
         r.out2[(size_t)i] = b.out2();
         if (tn >= 0) {
-            if (i >= on && last < 6 && c.v(tn) >= 6) r.strikes.push_back(i);
-            last = c.v(tn);
+            const double d = c.v(env) - lastEnv;   // the envelope rises only while D621 conducts
+            if (i >= on && d > 0.01 && lastD <= 0.01) r.strikes.push_back(i);
+            lastD = d;
+            lastEnv = c.v(env);
             if (i >= off && r.hold < 0 && c.v(h) < 1) r.hold = i - off;
         }
     }
@@ -975,22 +980,24 @@ TEST(test_second_outputs)
     }
 }
 
-// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it (Task 9, round 7): its trigger node tn rising (the
-// astable Tr624/Tr625 let through) every 21.8 ms within 5% (the recording: a line fitted to the noise strikes of each of
-// the sale video's seven rolls, 21.62-21.93 ms; tuned 21.1: Rt768 at its full track, C683/C684 +10%), 16-20 strikes
-// (the recording's rolls: 16-18 in five of seven; R768's by-ear departure), the hold (the line's fall to C685 under
-// 1 V) within 10% of the tuned render's, and the roll over and the output asleep within 3 s.
+// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it (Task 9, round 7, R38): its hits (trioAlone: the
+// envelope re-fired at tn's rise; tn's fall only kicks the tone, a click) every 22.2 ms within 5%, 15-19 of them, the
+// hold (the line's fall to C685 under 1 V) within 10% of the tuned render's, and the roll over and the output asleep
+// within 3 s. The recording, counted the same way (its >4 kHz noise rising at a hit, not at a click): a hit every
+// 43.6 ms (its >4 kHz envelope repeats at 43-44 ms; the events 21.6-21.9 ms apart alternate hit and click), 7-9 hits,
+// the last at 307-351 ms. Nothing in tolerance reaches that rate (Rt768 at its full track); the options that do (C684
+// or R754 beyond tolerance) wait on the user's pick, so the pins hold the applied state (option C) until then.
 TEST(test_roll_restrike)
 {
     const TrioRun r = trioAlone(RollingDrum, 3.0, samples(0.01), kGateSamples);
-    constexpr double kRecordedMs = 21.8, kHoldMs = 349.1;   // the hold: measured by this test at the tuning (MSVC)
+    constexpr double kTunedMs = 22.2, kRecordedMs = 43.6, kHoldMs = 349.1;   // tuned: measured by this test (MSVC)
     const double p = meanPeriodMs(r.strikes);
-    std::printf("     rollingdrum: %zu strikes every %.2f ms, the recording %.1f ms (%+.1f%%; the first %.2f ms after the "
-                "edge); hold %.2f ms after the line falls (pinned %.1f); asleep %.0f ms after the edge\n", r.strikes.size(),
-                p, kRecordedMs, (p / kRecordedMs - 1) * 100, r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)),
-                ms(r.hold), kHoldMs, ms(r.asleepAt - samples(0.01)));
-    CHECK(std::isfinite(p) && std::fabs(p / kRecordedMs - 1) < 0.05, "the re-strike period within 5% of the recording's");
-    CHECK(r.strikes.size() >= 16 && r.strikes.size() <= 20, "16-20 strikes, as the recording's rolls");
+    std::printf("     rollingdrum: %zu hits every %.2f ms (pinned %.1f; the recording's hits every %.1f ms, %+.0f%%; the first "
+                "%.2f ms after the edge); hold %.2f ms after the line falls (pinned %.1f); asleep %.0f ms after the edge\n",
+                r.strikes.size(), p, kTunedMs, kRecordedMs, (p / kRecordedMs - 1) * 100,
+                r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)), ms(r.hold), kHoldMs, ms(r.asleepAt - samples(0.01)));
+    CHECK(std::isfinite(p) && std::fabs(p / kTunedMs - 1) < 0.05, "the hit period within 5% of the tuned render's");
+    CHECK(r.strikes.size() >= 15 && r.strikes.size() <= 19, "15-19 hits, as the tuned render's 17");
     CHECK(r.hold > 0 && std::fabs(ms(r.hold) / kHoldMs - 1) <= 0.1, "the hold within 10% of the tuned render's");
     CHECK(r.asleepAt >= 0, "the roll stops and the output sleeps within 3 s");
     CHECK(r.caps == 0, "no cap hits");
