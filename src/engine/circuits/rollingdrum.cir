@@ -1,5 +1,5 @@
 * ROLLING DRUM (page 2), the VCA Tr622, the tone Tr632 and the re-strike circuit Tr624-Tr632. Netlist conventions:
-* Voices.h. Tuned (round 7): the rate and hold trimmers, C683/C684, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741 and C675.
+* Voices.h. Tuned (round 7): the rate and hold trimmers, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741, C675 and C684.
 * The select switch's line (SW921) goes to the re-strike circuit only, straight onto the base of the follower Tr632b
 * (the drawing numbers it Tr632 too). Its emitter fr (R637 10K to ground; the CHARLESTON's number too) charges the hold
 * cap C685 through D624; the trimmer Rt766 discharges it, and so does Tr631, a sink whose base is set by the SPEED pot's
@@ -63,12 +63,12 @@ R760 vcc tn 4.7k  ; R760 4K7
 R755 vcc c625 4.7k  ; R755 4K7, Tr625's collector load
 Q625 c625 b625 0 NPN bf=600  ; Tr625 BC173C, astable; beta 600 (C grade)
 R754 vcc b625 100k  ; R754 100K, Tr625's base
-C683 b625 c624 51.7n  ; C683 47nF, Tr624's collector to Tr625's base; tuned: drawn 47n, +10% (tolerance 10%; round 7: the re-strike period)
+C683 b625 c624 47n  ; C683 47nF, Tr624's collector to Tr625's base; as drawn (round 7, option C: back from its +10%, the tone's second kick 3.0 ms after each strike, as the recording's)
 R752 vcc c624 4.7k  ; R752 4K7, Tr624's collector load
 Q624 c624 b624 0 NPN bf=600  ; Tr624 BC173C, astable; beta 600 (C grade)
-C684 c625 b624 51.7n  ; C684 47nF, Tr625's collector to Tr624's base; tuned: drawn 47n, +10% (tolerance 10%; round 7: the re-strike period)
+C684 c625 b624 56n  ; by-ear departure (round 7, 2026-12-02): drawn 47n. Taken as 56n (option C, the user's pick; +10% in tolerance before): with C683 as drawn, the period 22.2 ms and the second kick at 3.0 ms, as the recording's
 R753 b624 r753 10k  ; R753 10K
-Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, 21.1 ms against the recording's 21.8, with C683/C684 +10%)
+Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, with C684)
 Rt768b vcc vcc 0.5k  ; trimmer 500K: the rest of the track, both ends on +12 V
 D621 tn env D  ; reading: D621 D525A, printed R621 on the drawing (D621 on the board)
 C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
