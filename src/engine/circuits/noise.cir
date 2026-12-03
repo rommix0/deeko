@@ -29,18 +29,18 @@ RT663b noise 0 400        ; Rt663: wiper to ground; the wiper is the noise line
 * the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear. Fixed: the voice's
 * own trimmer setting and its VCA conducting aren't fed back (spec, Blocks: noise input). Each line names its voice
 * after "load:". A voice's tuned input parts (coupling cap, envelope resistor and cap, trimmer half) must be mirrored here.
-C620 noise nch 3.05n      ; load: CHARLESTON. C620 3,3nF (tuned 3.05n, as charleston.cir)
-R368 nch ech 682k         ; load: CHARLESTON. R368 680K (R668 on the board; tuned 682k, as charleston.cir)
-C619 ech 0 107n           ; load: CHARLESTON. C619 100nF, the envelope (tuned 107n, as charleston.cir)
-R637 ech 0 500k           ; load: CHARLESTON. R637 1M trimmer at mid-track (as tuned)
+C620 noise nch 3.208n     ; load: CHARLESTON. C620 3,3nF (tuned 3.208n, as charleston.cir)
+R368 nch ech 1.101meg     ; load: CHARLESTON. R368 680K (R668 on the board; the by-ear 1.101M, as charleston.cir)
+C619 ech 0 93.54n         ; load: CHARLESTON. C619 100nF, the envelope (tuned 93.54n, as charleston.cir)
+R637 ech 0 718.1k         ; load: CHARLESTON. R637 1M trimmer's envelope-to-wiper half as tuned (charleston.cir)
 C625 noise nsn 6.8n       ; load: SNARE. C625 6,8nF
 R645 nsn esn 1meg         ; load: SNARE. R645 1M
 C624 esn 0 220n           ; load: SNARE. C624 220nF, the envelope
 Rt644 esn 0 500k          ; load: SNARE. Rt644 1M trimmer at mid-track
-C635 noise ncy1 3.61n     ; load: CYMBAL 1. C635 "0,0033" (3.3 nF; tuned 3.61n, as cymbal1.cir)
-R663 ncy1 ecy1 1.027meg   ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above; tuned 1.027M, as cymbal1.cir)
-C634 ecy1 0 242n          ; load: CYMBAL 1. C634 220nF, the envelope (tuned 242n, as cymbal1.cir)
-Rt644b ecy1 0 993.6k      ; load: CYMBAL 1. reading: the drawing numbers this 1M trimmer Rt644 too (the SNARE's); its envelope-to-wiper half as tuned (cymbal1.cir)
+C635 noise ncy1 3.31n     ; load: CYMBAL 1. C635 "0,0033" (3.3 nF; tuned 3.31n, as cymbal1.cir)
+R663 ncy1 ecy1 1.75meg    ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above; the by-ear 1.75M, as cymbal1.cir)
+C634 ecy1 0 237.3n        ; load: CYMBAL 1. C634 220nF, the envelope (tuned 237.3n, as cymbal1.cir)
+Rt644b ecy1 0 882.5k      ; load: CYMBAL 1. reading: the drawing numbers this 1M trimmer Rt644 too (the SNARE's); its envelope-to-wiper half as tuned (cymbal1.cir)
 C671 noise ncy2 7.461n    ; load: CYMBAL 2. C671 6,8n (tuned 7.461n, as cymbal2.cir)
 R730 ncy2 ecy2 473.1k     ; load: CYMBAL 2. R730 470K (tuned 473.1k, as cymbal2.cir)
 C670 ecy2 0 496.2n        ; load: CYMBAL 2. C670 drawn 47nF, the by-ear 470n tuned to 496.2n (as cymbal2.cir)

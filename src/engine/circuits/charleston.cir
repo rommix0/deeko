@@ -23,18 +23,18 @@ CCB604 vcc fb 5p  ; device: Tr604 (follower) collector-base capacitance, Cob 5 p
 CBE604 fb fe 8p  ; device: Tr604 (follower) emitter-base capacitance, Cib 8 pF typ
 R636 fe 0 10k  ; R636 10K, the follower's emitter load
 D605 fe env D  ; D605 D525A
-C619 env 0 107n  ; C619 100nF, the envelope; tuned: drawn 100n, +7% (tolerance 10%)
-R637a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned: mid-track (tune: 0.4999 of the track)
-R637b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail
-R368 env n 682k  ; reading: R368 680K on the drawing (out of the 600 series), R668 680K on the board; tuned: drawn 680k, +0.2% (tolerance 5%)
-C620 nz n 3.05n  ; C620 3,3nF, from the noise line; tuned: drawn 3.3n, -7.6% (tolerance 10%)
+C619 env 0 93.54n  ; C619 100nF, the envelope; tuned: drawn 100n, -6.5% (tolerance 10%; round 5, option F: 107n before)
+R637a env 0 718.1k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.2819 of the track (round 5, option F: mid-track before)
+R637b 0 0 281.9k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R368 env n 1.101meg  ; by-ear departure (round 5, 2026-12-02): drawn 680K (R368 on the drawing, out of the 600 series; R668 680K on the board), +62%: less base current for the VCA, which brings the noise body up against the strike with the tank above the band (round 4: 682k)
+C620 nz n 3.208n  ; C620 3,3nF, from the noise line; tuned: drawn 3.3n, -2.8% (tolerance 10%; round 5, option F: 3.05n before)
 D606 n b D  ; D606 D525A
-R635b b 0 470k  ; reading: the drawing numbers it R635 too (R635 is also the 47K); the board prints both as R635
-Q605 c b 0 NPN bf=797  ; Tr605 BC173C, the VCA; tuned: beta 797 in the C grade (420-800; drawn: unspecified, 600 untuned)
+R635b b 0 460.1k  ; reading: the drawing numbers it R635 too (R635 is also the 47K); the board prints both as R635; tuned: drawn 470k, -2.1% (tolerance 5%; round 5, option F: 470k before)
+Q605 c b 0 NPN bf=434  ; Tr605 BC173C, the VCA; tuned: beta 434 in the C grade (420-800; 600 untuned; round 5, option F: 797 before)
 CCB605 c b 5p  ; device: Tr605 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE605 b 0 8p  ; device: Tr605 (VCA) emitter-base capacitance, Cib 8 pF typ
-L601 vcc cl 27.4e-3 warp=C621  ; L601 25mH, prewarped against C621; tuned: drawn 25 mH, +9.6% (tolerance 10%)
-RL601 cl c 90  ; reading: L601's series resistance, not drawn; 10-200 ohms; tuned: 90 (30 untuned)
-C621 vcc c 3.62n  ; reading: C621 3,3nF on the drawing, 2,2nF on the board (the drawing kept: 21.4 kHz with 2,2nF); tuned: drawn 3.3n, +9.7% (tolerance 10%)
-C622 c out 1n  ; C622 1n, to the mixing resistor
+L601 vcc cl 6.89e-3 warp=C621  ; L601, prewarped against C621; by-ear departure (round 5, 2026-12-02): drawn 25mH; 6.89 mH puts the tank at 33.1 kHz, above the band: the body then matches the recording's 1-16 kHz 1/3 octaves within 2 dB (round 4: 27.4 mH, tank 16 kHz)
+RL601 cl c 10.58  ; reading: L601's series resistance, not drawn; 10-200 ohms; tuned: 10.58 (30 untuned; round 5, option F: 90 before)
+C621 vcc c 3.35n  ; reading: C621 3,3nF on the drawing, 2,2nF on the board (the drawing kept); tuned: drawn 3.3n, +1.5% (tolerance 10%; round 5, option F: 3.62n before)
+C622 c out 0.82n  ; C622 1n, to the mixing resistor; tuned: drawn 1n, -18% (tolerance 20%, read as ceramic: a 1 nF coupling cap; 10% if film; round 5, option F: 1n before)
 RMIX out 0 47k  ; R640 47K, mixing resistor (output.cir has the same)

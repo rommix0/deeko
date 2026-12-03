@@ -460,12 +460,13 @@ TEST(test_ringers_pitch)
 
 namespace {
 // hz: the tank's 1/(2 pi sqrt(LC)) at the tuned L and C (Task 7). Drawn: 17522.4 Hz (L601 25 mH, C621 3.3 nF),
-// 14338.9 Hz (L603 56 mH, C636 2.2 nF), 6786.4 Hz (L605 250 mH, C672 2.2 nF); tuned within tolerance: L601 27.4 mH,
-// C621 3.62 nF; L603 57.7 mH, C636 2.41 nF; L605 252.4 mH, C672 2.015 nF (round 4, CYMBAL 2's body level; 259.7 mH and
-// 2.05 nF, 6897.7 Hz, before).
+// 14338.9 Hz (L603 56 mH, C636 2.2 nF), 6786.4 Hz (L605 250 mH, C672 2.2 nF); tuned: L601 6.89 mH,
+// C621 3.35 nF and CYMBAL 1's L603 9.085 mH, C636 2.1 nF (round 5, option F: L601 and L603 by-ear departures, the tanks
+// above the band; 27.4 mH / 3.62 nF, 15980.5 Hz and 57.7 mH / 2.41 nF, 13496.6 Hz before); L605 252.4 mH, C672 2.015 nF
+// (round 4, CYMBAL 2's body level; 259.7 mH and 2.05 nF, 6897.7 Hz, before).
 struct Metal { Voice v; const char* vca; const char* follower; const char* l; const char* rl; const char* c; double hz; };
-constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621", 15980.5 },
-                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636", 13496.6 },
+constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621", 33127.5 },
+                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636", 36437.5 },
                               { Cymbal2, "Tr621", "Tr620", "L605", "RL605", "C672", 7057.3 } };
 
 // A metal alone with the noise line running (Noise at kNoiseLevel, stepped every sample so two runs see the same
@@ -732,7 +733,10 @@ TEST(test_metals_tuned)
     struct Pin { Voice v; double bodyMs, centroidHz; };
     // Measured by this test at the tuning commit (2026-12-02, MSVC). CYMBAL 2 re-pinned at round 4 (its body level,
     // R24: the body held closer to the recording's from 50 to 300 ms, so the -20 dB time moves out; was 306.5 / 7575).
-    constexpr Pin kPins[] = { { Charleston, 59.4, 12273 }, { Cymbal1, 189.9, 10679 }, { Cymbal2, 336.7, 7566 } };
+    // The hi-hat and CYMBAL 1 re-pinned at round 5 (option F: the tanks above the band and less VCA base current, for
+    // the recordings' 1-16 kHz 1/3 octaves; was 59.4 / 12273 and 189.9 / 10679). CYMBAL 1's body is now short of the
+    // recording's 214 ms (body_measure), as option F was when picked.
+    constexpr Pin kPins[] = { { Charleston, 61.7, 11183 }, { Cymbal1, 157.7, 11042 }, { Cymbal2, 336.7, 7566 } };
     const double sr = 48000;
     for (const Pin& p : kPins) {
         const std::string name = kNetlist[p.v];

@@ -1278,10 +1278,13 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (R29, the solver: a step's two backward-Euler samples now apply to the capacitors at a diode
 // only, the trapezoidal rule everywhere else): the pattern's BASS DRUM and SNARE strikes, the select edges and the
 // clock's power-up move by their first samples. Output peak 0.181 -> 0.180. Was 0x9db7a33c12ec42ea / 0xbaae72e2ba6a9f97.
+// Re-pinned 2026-12-02 (round 5, option F on the hi-hat and CYMBAL 1): their input parts moved, and noise.cir's load
+// lines mirror them, so the noise line under the unselected metals' junction caps changes. Output peak 0.180
+// unchanged. Was 0xa4d9766c620d5aac / 0xb9beaefa18d228f5.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xa4d9766c620d5aacull;
+constexpr uint64_t kGoldenMachine = 0xc10ff44cf03b421dull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xb9beaefa18d228f5ull;
+constexpr uint64_t kGoldenMachine = 0xb3751059f9931f14ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
