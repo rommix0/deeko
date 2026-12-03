@@ -20,6 +20,7 @@ bool Clock::prepare(std::string* err)
     c.setSource(vcc, 0);
     c.reset();
     c.setSource(vcc, 5);
+    c.breakpoint();                            // the rail's step: the first sample solves it as one
     prev = c.v(ckNode);
     level = prev > kTtlThreshold;
     frac = 0;

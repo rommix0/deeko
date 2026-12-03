@@ -34,8 +34,9 @@ public:
     // point doesn't converge.
     bool prepare(std::string_view netlist, const std::vector<PartOverride>& ov = {}, std::string* err = nullptr);
     // RTRIG: 1 k (R505) while selected and lineVolts > 6 V, kLowOhms while selected and low, 1e9 while released.
-    // A new resistance (select, or the line crossing 6 V) wakes the block, and so does the line moving more than
-    // 0.1 V while selected; a released voice ignores its partner's edges.
+    // A new resistance (select, or the line crossing 6 V) wakes the block and is a solver breakpoint
+    // (Circuit::breakpoint); the line moving more than 0.1 V while selected wakes it too. A released voice ignores
+    // its partner's edges (no wake, no breakpoint: RTRIG is open).
     void setTrigger(double lineVolts, bool selected);
     void setNoise(double volts);               // VNOISE: the noise line less its DC point (Noise::ac()); ignored without it
     // RDW901a/b (Clock::speedHalf()); a new value wakes the block. Ignored without them; kept across prepare.

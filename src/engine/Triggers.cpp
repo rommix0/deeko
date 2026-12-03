@@ -23,7 +23,12 @@ bool Triggers::prepare(std::string* err)
 
 void Triggers::setRowLines(uint8_t lines)
 {
-    for (int r = 0; r < 6; ++r) c.setSource(src[r], (lines >> r & 1) ? kVoh : 0.0);
+    for (int r = 0; r < 6; ++r) {
+        const double v = (lines >> r & 1) ? kVoh : 0.0;
+        if (v == c.sourceValue(src[r])) continue;
+        c.setSource(src[r], v);
+        c.breakpoint();                        // a TTL edge
+    }
 }
 
 void Triggers::setSelect(int pair, bool upper, bool lower)

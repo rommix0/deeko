@@ -18,7 +18,7 @@ class Triggers {
 public:
     // Loads circuits/triggers.cir at kSimRate. Allocates. false if it doesn't load or its DC point doesn't converge.
     bool prepare(std::string* err = nullptr);
-    void setRowLines(uint8_t lines);           // bit r = row line E(r+1) high (StepMemory::rowLines)
+    void setRowLines(uint8_t lines);           // bit r = row line E(r+1) high (StepMemory::rowLines); an edge is a breakpoint
     void setSelect(int pair, bool upper, bool lower); // the pair's two latching switches, true = pressed
     void step();                               // one sample
     // The select switch's output: the trigger line while pressed, 0 V while released (the voice input is left open).

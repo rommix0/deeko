@@ -114,21 +114,28 @@ TEST(test_circuit_rc_step)
 
 // A 10 V step charges 100 nF through a diode within one sample, then the diode turns off. The cap can't rise above
 // the source (less the diode's drop): under the trapezoidal rule the charging current was carried into the next
-// sample and doubled it (about 18 V); Circuit solves a source step's sample and the next by backward Euler.
+// sample and doubled it (about 18 V); the step marked with breakpoint(), Circuit solves its sample and the next by
+// backward Euler. Unmarked, the trapezoidal rule's doubling shows (the caller must mark its steps).
 TEST(test_circuit_step_no_trapezoidal_doubling)
 {
-    Circuit c;
-    CHECK(c.load("V1 in 0 0\nD1 in a\nC1 a 0 100n\nR1 a 0 500k\n"), "load");
-    c.reset();
-    c.setSource(c.source("V1"), 10.0);
-    double top = 0;
-    for (int i = 0; i < 100; ++i) { c.step(); top = std::max(top, c.v(c.node("a"))); }
-    std::printf("     diode-C step: the cap peaks at %.3f V from a 10 V step\n", top);
-    CHECK(top < 10.0 && top > 9.0, "the cap charges to the source less a diode drop, no higher");
+    auto top = [](bool mark) {
+        Circuit c;
+        CHECK(c.load("V1 in 0 0\nD1 in a\nC1 a 0 100n\nR1 a 0 500k\n"), "load");
+        c.reset();
+        c.setSource(c.source("V1"), 10.0);
+        if (mark) c.breakpoint();
+        double t = 0;
+        for (int i = 0; i < 100; ++i) { c.step(); t = std::max(t, c.v(c.node("a"))); }
+        return t;
+    };
+    const double marked = top(true), unmarked = top(false);
+    std::printf("     diode-C step: the cap peaks at %.3f V from a 10 V step (%.3f V unmarked)\n", marked, unmarked);
+    CHECK(marked < 10.0 && marked > 9.0, "the cap charges to the source less a diode drop, no higher");
+    CHECK(unmarked > 15.0, "without breakpoint() the trapezoidal rule doubles it");
 }
 
-// A step elsewhere in the circuit leaves a ringing high-Q tank alone (R29): only the capacitors at a diode take a
-// step's two backward-Euler samples, so a 30 kHz ring loses nothing; whole-circuit backward Euler (R19-R22's rule)
+// A step (a breakpoint) elsewhere in the circuit leaves a ringing high-Q tank alone (R29): only the capacitors at a
+// diode take a breakpoint's two backward-Euler samples, so a 30 kHz ring loses nothing; whole-circuit backward Euler (R19-R22's rule)
 // took 20 dB off it at once.
 TEST(test_circuit_step_spares_a_ringing_tank)
 {
@@ -139,7 +146,7 @@ TEST(test_circuit_step_spares_a_ringing_tank)
         c.setSource(c.source("I1"), 0);                // the inductor's 1 mA now rings the tank (30.1 kHz, Q ~1900)
         double after = 0;
         for (int i = 0; i < 400; ++i) {
-            if (step && i == 200) c.setSource(c.source("V2"), 12.0);
+            if (step && i == 200) { c.setSource(c.source("V2"), 12.0); c.breakpoint(); }
             c.step();
             if (i > 200) after = std::max(after, std::fabs(c.v(c.node("a"))));
         }
@@ -230,6 +237,7 @@ TEST(test_circuit_newton_cap)
     c.reset();
     for (int i = 0; i < 1000; ++i) {
         c.setSource(c.source("V1"), (i / 100) % 2 ? -6.0 : 6.0);
+        if (i % 100 == 0) c.breakpoint();      // each edge
         c.step();
     }
     CHECK(c.capHits() == 0, "no Newton cap hits (" + std::to_string(c.capHits()) + ")");

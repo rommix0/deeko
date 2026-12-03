@@ -63,6 +63,9 @@ public:
     int resistor(std::string_view name) const; // -1 if absent
     // A resistor's new value (ohms > 0), from the next step() on. No allocation.
     void setResistance(int idx, double ohms);
+    // The source or switch just changed jumped (an edge, not a sampled signal): the next step() solves it as a
+    // breakpoint (see step()). Held until that step(); reset() clears it.
+    void breakpoint() { brk = true; }
     double resistance(int idx) const { return res[idx].r; } // the current value
     int sourceCount() const { return (int)src.size(); }
     double sourceValue(int idx) const { return src[idx].v; }
@@ -85,7 +88,7 @@ public:
     const std::string& nodeName(int n) const { return nodeNames[n]; }
 
 private:
-    struct Res { std::string name; int a, b; double r; double rLast = 0; };   // rLast: r at the last step()
+    struct Res { std::string name; int a, b; double r; };
     struct Cap { std::string name; int a, b; double c, geq = 0, v = 0, i = 0; bool diode = false, useBe = false; };   // diode: shares a (non-ground) node with a diode
     // e*: exp(junction voltage / slope) at the last assembly's linearisation point, reused by solve()'s check.
     // k*: a junction voltage solve()'s check evaluated exp() at, and that value (NaN key: none), reused by the next
@@ -95,9 +98,7 @@ private:
     struct Bjt { std::string name; int c, b, e; double s; double is = 1e-14, bf = 200, br = 4, vbe = 0, vbc = 0, bfOv = -1, vc = 0, ef = 1, er = 1,
                  kbe = std::numeric_limits<double>::quiet_NaN(), keBe = 0, kbc = std::numeric_limits<double>::quiet_NaN(), keBc = 0; };
     // An I source (amps) has no equation row (row -1).
-    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false;
-                 double vLast = 0, moveLast = 0;   // v at the last step(), and how far it moved into that step
-                 bool gate = false; };             // an INV gate's drive (it switches by design: never a step)
+    struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false; };
     // An inductor's equation row: v(a) - v(b) - req i = rhs; req = 2L/h (trapezoidal) or L/h (backward Euler), 0 at DC.
     struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; std::string warp; double k = 1; };   // k: prewarp factor on l
     struct Inv { std::string name; int in, src; double vdd, vth, vinPrev = 0; bool high = true; };
@@ -134,8 +135,8 @@ private:
     std::vector<double> xDc, jDc, full;        // the last DC solution and its junctions; source stepping's targets
     bool haveDc = false;
     bool havePrev = false;
-    int beLeft = 0;                            // samples still to solve in step mode after a step (setH)
-    void armSteps();                           // finds a step since the last sample (step())
+    int beLeft = 0;                            // samples still to solve in step mode after a breakpoint (setH)
+    bool brk = false;                          // breakpoint() since the last step()
     std::vector<char> flipped;                 // gates already switched in the current edge
     double ampA0 = 1e5, ampGbw = 3e6, ampLo = 0.7, ampHi = 5.3;
     double vcritQ = 0, vcritD = 0;

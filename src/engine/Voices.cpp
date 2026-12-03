@@ -38,8 +38,9 @@ void VoiceBlock::setTrigger(double lineVolts, bool selected)
 {
     if (!ok) return;
     const double r = !selected ? kOpen : lineVolts > kHalfSupply ? kHigh : kLowOhms;
-    if (r != ohms) {
+    if (r != ohms) {                           // the switch moved, or the line jumped through 6 V: a breakpoint
         c.setResistance(rtrig, r);
+        c.breakpoint();
         ohms = r;
         lineRef = lineVolts;
         wake();
