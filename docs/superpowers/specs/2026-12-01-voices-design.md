@@ -411,6 +411,14 @@ content is gone when it should be there."
   and F2: "F1 for both." F plays the hi-hat and CYMBAL 1 about 21-22 dB quieter in the mix;
   the pattern round sets that. CYMBAL 1's body is 158 ms against 214; the trimmer reaches
   about 171, so 214 would take a third departure.
+
+### Round 6, 2026-12-02: the metals with option F, and the ringers re-heard
+
+The hi-hat and CYMBAL 1 as option F (two departures each, C622 held to its film
+tolerance), CYMBAL 2 with its body raised in tolerance, the solver's diode-node step rule;
+the six ringers re-rendered on it. The user: "All accepted." The metals and the ringers are
+done. CYMBAL 1's short body (158 against 214 ms) and the metals' level in the mix stay as
+they are; the pattern round sets the levels.
 - CYMBAL 2: not commented on this round.
 
 ## Calls made by the designer (open to correction)
