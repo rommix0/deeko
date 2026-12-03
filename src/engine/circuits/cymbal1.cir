@@ -1,4 +1,4 @@
-* CYMBAL 1 (page 2), Tr609 / Tr610. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* CYMBAL 1 (page 2), Tr609 / Tr610. Netlist conventions: Voices.h. Tuned (Task 7, rounds 4-5): the decay trimmer and the envelope, tank and output parts in tolerance; R663 and L603 by-ear departures (round 5, option F).
 * Topology: the CHARLESTON's (charleston.cir). The select switch's line through C633 into d (R660 to ground), D610 into
 * the follower Tr609's base fb (R661 to ground); its emitter fe (R662 to ground) charges the envelope C634 through
 * D611, and the trimmer Rt644 discharges it. The envelope reaches the VCA Tr610's base b through R663 and D612 (R645

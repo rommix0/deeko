@@ -1,4 +1,4 @@
-* CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. Tuned (Task 7, rounds 4-5): the decay trimmer and the envelope, noise, tank and output parts in tolerance; R368 and L601 by-ear departures (round 5, option F).
 * Topology (the same in all three metals): the select switch's line through C618 into d (R634 to ground), D604 into the
 * base fb of the emitter follower Tr604 (R635 to ground); its emitter fe (R636 to ground) charges the envelope C619
 * through D605, and the trimmer R637 discharges it (the decay). The envelope reaches the VCA Tr605's base b through

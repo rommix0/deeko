@@ -41,7 +41,8 @@ private:
     bool haveSpare = false;
 };
 
-// The junction's noise current Machine starts with (A RMS): piece 1's noise DC test value. Task 7 tunes it.
+// The junction's noise current Machine starts with (A RMS): piece 1's noise DC test value, kept. Task 7 set the noise
+// line's level with the trimmer Rt663 (noise.cir) instead.
 constexpr double kNoiseLevel = 1e-8;
 
 class Noise {
