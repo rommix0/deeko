@@ -623,12 +623,13 @@ TEST(test_metals_select_onto_high_line)
 // Each tank alone (its L, series RL and C, values from the netlist, the coil prewarped as there), let go from a DC
 // current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
 // over 20 periods from 1 ms. The metals', then the SNARE's, TRIANGLE's and ROLLING DRUM's (Task 8, as drawn: L602 and
-// L606 250 mH with 2.2 nF, L604 25 mH with 22 nF, all 6786.4 Hz).
+// L606 250 mH with 2.2 nF, L604 25 mH with 22 nF, all 6786.4 Hz; Task 9 tuned the TRIANGLE's to 27.5 mH with 24.2 nF,
+// 6169.4 Hz, its RL604 200 ohms pulling the ring 0.4% under it).
 TEST(test_tanks_resonance)
 {
     std::vector<Metal> tanks(std::begin(kMetals), std::end(kMetals));
     tanks.push_back({ Snare, "", "", "L602", "RL602", "C626", 6786.4 });
-    tanks.push_back({ Triangle, "", "", "L604", "RL604", "C656", 6786.4 });
+    tanks.push_back({ Triangle, "", "", "L604", "RL604", "C656", 6169.4 });
     tanks.push_back({ RollingDrum, "", "", "L606", "RL606", "C676", 6786.4 });
     for (const Metal& g : tanks) {
         Circuit v;
@@ -804,11 +805,11 @@ const int kGateSamples = (int)std::lround(kGateMs * 1e-3 * kSimRate);
 
 // A trio voice alone with the noise line running (as metalAlone) and SPEED's ganged half at taperA(speed), driven as
 // voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then low. y: out + RMIX /
-// RMIX2 x out2 (voicesim's mix); out2: out2 alone; each less its level at the sample before `on`. The ROLLING DRUM's
+// RMIX2 x out2 (voicesim's mix); out1, out2: each output alone; each less its level at the sample before `on`. The ROLLING DRUM's
 // strikes: the samples its trigger node tn rises through 6 V at (from `on`); hold: samples from the line's fall until
 // its hold cap C685 (node h) is under 1 V (-1: never).
 struct TrioRun {
-    std::vector<double> y, out2;
+    std::vector<double> y, out1, out2;
     std::vector<int> strikes;
     int hold = -1, asleepAt = -1;
     bool asleepAtRest = false;
@@ -830,6 +831,7 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
     const double w2 = c.node("out2") >= 0 ? c.value("RMIX") / c.value("RMIX2") : 0;
     const int tn = c.node("tn"), h = c.node("h"), n = samples(secs), off = len < 0 ? n : on + len;
     r.y.resize((size_t)n);
+    r.out1.resize((size_t)n);
     r.out2.resize((size_t)n);
     double rest = 0, rest2 = 0, last = c.v(tn);
     for (int i = 0; i < n; ++i) {
@@ -840,6 +842,7 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
         if (i == on - 1) { rest = b.out(); rest2 = b.out2(); r.asleepAtRest = b.asleep(); }
         if (i > on && r.asleepAt < 0 && b.asleep()) r.asleepAt = i;
         r.y[(size_t)i] = b.out() + w2 * b.out2();
+        r.out1[(size_t)i] = b.out();
         r.out2[(size_t)i] = b.out2();
         if (tn >= 0) {
             if (i >= on && last < 6 && c.v(tn) >= 6) r.strikes.push_back(i);
@@ -847,7 +850,7 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
             if (i >= off && r.hold < 0 && c.v(h) < 1) r.hold = i - off;
         }
     }
-    for (size_t i = 0; i < r.y.size(); ++i) { r.y[i] -= rest + w2 * rest2; r.out2[i] -= rest2; }
+    for (size_t i = 0; i < r.y.size(); ++i) { r.y[i] -= rest + w2 * rest2; r.out1[i] -= rest; r.out2[i] -= rest2; }
     r.caps = c.capHits();
     return r;
 }
@@ -858,6 +861,34 @@ double meanPeriodMs(const std::vector<int>& s)
 }
 
 double ms(int n) { return n * 1e3 / kSimRate; }
+
+// y's 5 ms trailing RMS from `from` on: the last time (ms after `from`) it is above `ref` (ref <= 0: its maximum)
+// times 10^(dB/20).
+double decayMs(const std::vector<double>& y, int from, double dB, double ref = 0)
+{
+    const int w = samples(0.005);
+    std::vector<double> e;
+    double acc = 0;
+    for (size_t i = (size_t)from; i < y.size(); ++i) {
+        acc += y[i] * y[i];
+        if (i >= (size_t)(from + w)) acc -= y[i - w] * y[i - w];
+        e.push_back(std::sqrt(std::max(acc, 0.0) / w));
+    }
+    if (ref <= 0) for (double v : e) ref = std::max(ref, v);
+    size_t last = 0;
+    for (size_t i = 0; i < e.size(); ++i) if (e[i] > ref * std::pow(10.0, dB / 20)) last = i;
+    return ms((int)last);
+}
+
+// body_measure's body (voicecheck): the median of y's 5 ms trailing RMS over 10-30 ms after `from`.
+double bodyLevel(const std::vector<double>& y, int from)
+{
+    std::vector<double> e;
+    const int w = samples(0.005);
+    for (int i = from + samples(0.010); i < from + samples(0.030); ++i) e.push_back(rms(y, i - w, i));
+    std::nth_element(e.begin(), e.begin() + (long)e.size() / 2, e.end());
+    return e[e.size() / 2];
+}
 
 // Where in [lo, hi] (step Hz) toneAmp over [from, to) peaks.
 double peakHz(const std::vector<double>& y, int from, int to, double lo, double hi, double step)
@@ -905,7 +936,7 @@ TEST(test_trio_dc_op)
 
 // Each voice through the machine: its switch pressed, its row's step 1 set, SPEED 0.904572. Its trigger fires and the
 // output strikes, from quiet: within 2 ms of the audio that trigger starts, the ROLLING DRUM within 25 ms (its strikes
-// come from its astable, which runs free behind the gate, so the first lands up to one period, 11.4 ms as drawn, after
+// come from its astable, which runs free behind the gate, so the first lands up to one period, 21 ms as tuned, after
 // the trigger).
 TEST(test_trio_fire)
 {
@@ -940,19 +971,23 @@ TEST(test_second_outputs)
     }
 }
 
-// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it: at least three strikes (its trigger node tn rising,
-// the astable Tr624/Tr625 let through), their mean period within a factor of 2 of the recording's ~22 ms (Task 9 tunes
-// it: Rt768), and the roll over and the output asleep within 3 s. Printed: the hold (the line's fall to C685 under 1 V).
+// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it (Task 9, round 7): its trigger node tn rising (the
+// astable Tr624/Tr625 let through) every 21.8 ms within 5% (the recording: a line fitted to the noise strikes of each of
+// the sale video's seven rolls, 21.62-21.93 ms; tuned 21.1: Rt768 at its full track, C683/C684 +10%), 16-20 strikes
+// (the recording's rolls: 16-18 in five of seven; R768's by-ear departure), the hold (the line's fall to C685 under
+// 1 V) within 10% of the tuned render's, and the roll over and the output asleep within 3 s.
 TEST(test_roll_restrike)
 {
     const TrioRun r = trioAlone(RollingDrum, 3.0, samples(0.01), kGateSamples);
+    constexpr double kRecordedMs = 21.8, kHoldMs = 349.1;   // the hold: measured by this test at the tuning (MSVC)
     const double p = meanPeriodMs(r.strikes);
-    std::printf("     rollingdrum: %zu strikes every %.2f ms (the first %.2f ms after the edge); hold %.2f ms after the line "
-                "falls; asleep %.0f ms after the edge\n", r.strikes.size(), p,
-                r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)), ms(r.hold), ms(r.asleepAt - samples(0.01)));
-    CHECK(r.strikes.size() >= 3, "it re-strikes");
-    // As drawn the period is 11.2 ms, 2% inside the bound; Task 9 tunes it (Rt768) and re-pins this.
-    CHECK(std::isfinite(p) && p > 11 && p < 44, "the re-strike period within a factor of 2 of 22 ms");
+    std::printf("     rollingdrum: %zu strikes every %.2f ms, the recording %.1f ms (%+.1f%%; the first %.2f ms after the "
+                "edge); hold %.2f ms after the line falls (pinned %.1f); asleep %.0f ms after the edge\n", r.strikes.size(),
+                p, kRecordedMs, (p / kRecordedMs - 1) * 100, r.strikes.empty() ? NAN : ms(r.strikes[0] - samples(0.01)),
+                ms(r.hold), kHoldMs, ms(r.asleepAt - samples(0.01)));
+    CHECK(std::isfinite(p) && std::fabs(p / kRecordedMs - 1) < 0.05, "the re-strike period within 5% of the recording's");
+    CHECK(r.strikes.size() >= 16 && r.strikes.size() <= 20, "16-20 strikes, as the recording's rolls");
+    CHECK(r.hold > 0 && std::fabs(ms(r.hold) / kHoldMs - 1) <= 0.1, "the hold within 10% of the tuned render's");
     CHECK(r.asleepAt >= 0, "the roll stops and the output sleeps within 3 s");
     CHECK(r.caps == 0, "no cap hits");
 }
@@ -964,8 +999,8 @@ TEST(test_roll_restrike)
 // 0.95" doesn't hold for the drawing (Task 8 report).
 TEST(test_roll_speed_direction)
 {
-    const TrioRun a = trioAlone(RollingDrum, 0.5, samples(0.01), kGateSamples, 0.85),
-                  b = trioAlone(RollingDrum, 0.5, samples(0.01), kGateSamples, 0.95);
+    const TrioRun a = trioAlone(RollingDrum, 1.5, samples(0.01), kGateSamples, 0.85),
+                  b = trioAlone(RollingDrum, 1.5, samples(0.01), kGateSamples, 0.95);   // 1.5 s: the tuned roll's hold
     const double pa = meanPeriodMs(a.strikes), pb = meanPeriodMs(b.strikes);
     std::printf("     rollingdrum: SPEED 0.85: %zu strikes every %.2f ms, hold %.2f ms; SPEED 0.95: %zu strikes every %.2f ms, "
                 "hold %.2f ms\n", a.strikes.size(), pa, ms(a.hold), b.strikes.size(), pb, ms(b.hold));
@@ -990,7 +1025,7 @@ TEST(test_roll_speed_extremes)
     }
 }
 
-// Report (untuned figures, not targets), each voice: its leak at rest and its level there at 3.4 and 6.8 kHz (the
+// Report (figures, not targets; the tuned pins are test_trio_tuned's and test_roll_restrike's), each voice: its leak at rest and its level there at 3.4 and 6.8 kHz (the
 // recordings' whines; all three have a 6.8 kHz tank), its tone (the SNARE's and ROLLING DRUM's twin-T rings on out2,
 // the ROLLING DRUM's after its last strike; the TRIANGLE's two partials), whether it sleeps after its strike, and its
 // falling edge (the run with the step line's usual high time minus the same run with the line held high, over 20 ms
@@ -1035,4 +1070,36 @@ TEST(test_trio_report)
             CHECK(std::isfinite(hz) && hz > 150 && hz < 400, name + ": the tone in 150-400 Hz");
         }
     }
+}
+
+// SNARE and TRIANGLE as tuned (Task 9, round 7), against the sale video's solo runs. The SNARE's tone (out2, its ring
+// from 5 ms on) within 1% of the recording's 224.8 Hz (seven clean hits, the first 100 ms); the TRIANGLE's partials
+// (the first 30 ms) within 2% of the recording's 3386 and 6768 Hz (three hits, the first 20 ms). Decays within 10% of
+// the tuned renders' (measured by this test at the tuning, MSVC): the SNARE's tone (out2) to -20 dB, its noise part
+// (out) to its body less 20 dB (body_measure's way; the recording's 148 ms), and the TRIANGLE to -20 dB.
+TEST(test_trio_tuned)
+{
+    constexpr double kSnareHz = 224.8, kTriLoHz = 3386, kTriHiHz = 6768;
+    constexpr double kSnareToneMs = 26.2, kSnareBodyMs = 147.0, kTriMs = 19.9;
+    const int on = samples(0.01);
+    const TrioRun s = trioAlone(Snare, 0.5, on, kGateSamples), t = trioAlone(Triangle, 0.4, on, kGateSamples);
+    if (s.y.empty() || t.y.empty()) return;
+    const double hz = ringHz(s.out2, 100, on + samples(0.005), 10);
+    const double toneMs = decayMs(s.out2, on, -20), bodyMs = decayMs(s.out1, on, -20, bodyLevel(s.out1, on));
+    const double lo = peakHz(t.y, on, on + samples(0.03), 2000, 5000, 2);
+    const double hi = peakHz(t.y, on, on + samples(0.03), 5000, 9000, 2);
+    const double triMs = decayMs(t.y, on, -20);
+    std::printf("     snare: tone %.1f Hz, the recording %.1f Hz (%+.2f%%); tone -20 dB at %.1f ms (pinned %.1f), noise body "
+                "-20 dB at %.1f ms (pinned %.1f)\n", hz, kSnareHz, (hz / kSnareHz - 1) * 100, toneMs, kSnareToneMs, bodyMs,
+                kSnareBodyMs);
+    std::printf("     triangle: partials %.0f and %.0f Hz, the recording %.0f and %.0f (%+.2f%%, %+.2f%%); -20 dB at %.1f ms "
+                "(pinned %.1f)\n", lo, hi, kTriLoHz, kTriHiHz, (lo / kTriLoHz - 1) * 100, (hi / kTriHiHz - 1) * 100, triMs,
+                kTriMs);
+    CHECK(std::isfinite(hz) && std::fabs(hz / kSnareHz - 1) < 0.01, "snare: the tone within 1% of the recording's");
+    CHECK(std::fabs(lo / kTriLoHz - 1) < 0.02 && std::fabs(hi / kTriHiHz - 1) < 0.02,
+          "triangle: both partials within 2% of the recording's");
+    CHECK(std::fabs(toneMs / kSnareToneMs - 1) <= 0.1, "snare: the tone's decay within 10% of the tuned render's");
+    CHECK(std::fabs(bodyMs / kSnareBodyMs - 1) <= 0.1, "snare: the noise body's decay within 10% of the tuned render's");
+    CHECK(std::fabs(triMs / kTriMs - 1) <= 0.1, "triangle: the decay within 10% of the tuned render's");
+    CHECK(s.caps == 0 && t.caps == 0, "no cap hits");
 }

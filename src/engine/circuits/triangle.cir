@@ -1,4 +1,4 @@
-* TRIANGLE (page 2), Tr617 and the tone Tr618. Netlist conventions: Voices.h. As drawn: the decay trimmer at mid-track, untuned.
+* TRIANGLE (page 2), Tr617 and the tone Tr618. Netlist conventions: Voices.h. Tuned (round 7): the decay trimmer, the tank and the tone's C arm in tolerance.
 * Envelope: the select switch's line through C653 into d (R701 to ground), then D615 straight onto the envelope C654
 * (no follower), which the trimmer R702 discharges. The envelope reaches the VCA Tr617's base b through R703 and D616
 * (R704b to ground); the tone comes in through C655 at n, between R703 and D616 (the metals' noise entry). Tr617's
@@ -19,8 +19,8 @@ C653 tin d 47n  ; C653 47nF, coupling cap from the trigger line
 R701 d 0 47k  ; R701 47K, d to ground (R671 on the board)
 D615 d env D  ; D615 D525A (1N4148 on the board), straight onto the envelope
 C654 env 0 100n  ; C654 100nF, the envelope
-R702a env 0 500k  ; trimmer 1M: the envelope end to the wiper (grounded); mid-track
-R702b 0 0 500k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R702a env 0 200k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.8 of the track (drawn: mid-track; round 7: slightly long: as drawn the 3.4 kHz partial fell 20 dB in 29 ms, the recording's in 18)
+R702b 0 0 800k  ; trimmer 1M: the wiper to the far end, both on the ground rail
 R703 env n 330k  ; R703 330K
 D616 n b D  ; D616 D525A
 R704b b 0 470k  ; reading: R704 470K; the drawing numbers it R704 too (R704 is also the 47K across the tank), so does the board
@@ -28,9 +28,9 @@ Q617 c b 0 NPN bf=600  ; Tr617 BC173C (Tr616 on the board), the VCA; beta 600 pi
 CCB617 c b 5p  ; device: Tr617 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
 CBE617 b 0 8p  ; device: Tr617 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
 R704 vcc c 47k  ; R704 47K, across the tank
-L604 vcc cl 25e-3 warp=C656  ; L604 25mH
-RL604 cl c 30  ; reading: L604's series resistance, not drawn; 10-200 ohms (the CHARLESTON's 25 mH coil: 30 untuned)
-C656 vcc c 22n  ; C656 22nF: with L604, 6.8 kHz
+L604 vcc cl 27.5e-3 warp=C656  ; L604 25mH; tuned: drawn 25 mH, +10% (tolerance 10%; round 7: with C656 and RL604, the tank off the tone's second harmonic, so the 3.4 kHz partial leads as in the recording)
+RL604 cl c 200  ; reading: L604's series resistance, not drawn; 10-200 ohms; tuned to 200 (30 untuned; round 7: the tank's loss, the second partial 2.3 dB under the first, the recording's 3.0)
+C656 vcc c 24.2n  ; C656 22nF: with L604, 6.8 kHz as drawn; tuned: drawn 22n, +10% (tolerance 10%; round 7: the tank at 6.15 kHz)
 C657 c p 10n  ; C657 10nF
 R706 p out 47k  ; R706 47K
 R705 out 0 2.2k  ; R705 2K2
@@ -46,6 +46,6 @@ C661 tc a 47n  ; C661 47nF, collector coupling
 R711 a m 33k  ; R711 33K, R arm, collector side
 R712 m tb 33k  ; R712 33K, R arm, base side
 C658 m 0 4.7n  ; C658 4,7nF, R arm middle to ground
-C655b a k 1n  ; reading: C655 1nF, C arm, collector side; the drawing numbers it C655 too (C655 is also the 5,6nF), so does the board
-C660 tb k 1n  ; C660 1nF, C arm, base side
+C655b a k 1.045n  ; reading: C655 1nF, C arm, collector side; the drawing numbers it C655 too (C655 is also the 5,6nF), so does the board; tuned: drawn 1n, +4.5% (tolerance 10%; round 7: the tone to the recording's 3386 Hz)
+C660 tb k 1.045n  ; C660 1nF, C arm, base side; tuned: drawn 1n, +4.5% (tolerance 10%), as C655b
 R715 k 0 15k  ; R715 15K, C arm middle to ground

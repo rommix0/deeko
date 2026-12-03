@@ -35,7 +35,9 @@ and whines don't lengthen them. compare prints them and the share of energy abov
 "loud": BS.1770 momentary loudness against the sample peak (loud_db), what a peak-matched A/B hears. "win_ms" (the
 metals): the body window of strike_body; compare then prints the RMS of ours - ref over the strike's and the body's
 1/3 octaves from 1 to 16 kHz, and every voice's strike_tilt (the click); bands prints them band by band.
-"exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
+"noise_body": true (the SNARE, pitched with a noise part) adds body_measure's terms to the pitched loss, and bands
+prints its tone against its noise over the strike and the body (tone_noise). "peak_ms": the pitch from the first
+peak_ms only (a short tone under a long tail). "exclude": [[lo, hi], ...] Hz bands left out of the spectral measures (1/3-octave levels and band distance,
 centroid) and, through time-domain band-stops, of the loss's band envelopes, in the reference and in our render
 (mains hum and whines the real unit's recording carries). The FFT of the signal is never zeroed: decays, attack,
 onset-to-peak and pitch see it whole. "background": true subtracts the power spectrum of the
@@ -275,19 +277,22 @@ def strike_tilt(x):
     return float(10 * np.log10((p[(f >= 400) & (f < 2500)].sum() + 1e-30) / (p[(f >= 4000) & (f < 12000)].sum() + 1e-30)))
 
 
-def measure(x, band, exclude=None):
+def measure(x, band, exclude=None, peak_ms=None):
     """x: normalised, starting at onset. exclude: [[lo, hi], ...] Hz left out of the band levels and the centroid
-    (their bins zeroed in the spectrum); the peak (pitch) and the time-domain measures use everything."""
+    (their bins zeroed in the spectrum); the peak (pitch) and the time-domain measures use everything. peak_ms: the
+    peak from the first peak_ms only (a short tone under a long tail: the whole file's Hann window all but hides it)."""
     n = 1 << 16
     mag = np.abs(np.fft.rfft(x * np.hanning(len(x)), n))
     freqs = np.fft.rfftfreq(n, 1 / SR)
     in_band = (freqs >= band[0]) & (freqs <= band[1])
+    head = x[:int(peak_ms * MS)] if peak_ms else x
+    pmag = np.abs(np.fft.rfft(head * np.hanning(len(head)), n)) if peak_ms else mag
     spec = mag.copy()
     for lo, hi in exclude or []:
         spec[(freqs >= lo) & (freqs <= hi)] = 0
     levels = np.array([10 * np.log10(np.sum(spec[(freqs >= c / 2 ** (1 / 6)) & (freqs < c * 2 ** (1 / 6))] ** 2) + 1e-20)
                        for c in CENTRES])
-    peak = freqs[in_band][np.argmax(mag[in_band])]
+    peak = freqs[in_band][np.argmax(pmag[in_band])]
     bp = sosfilt(butter(2, [peak / 2 ** 0.5, min(peak * 2 ** 0.5, 0.45 * SR)], "band", fs=SR, output="sos"), x)
     click, body20 = body_measure(x, exclude)
     return {
@@ -300,6 +305,18 @@ def measure(x, band, exclude=None):
         "bp20": smoothed_decay_ms(bp), "bp40": smoothed_decay_ms(bp, -40),
         "bands": levels - levels.max(),
     }
+
+
+def tone_noise(x, peak, exclude=None):
+    """A pitched voice with a noise part (the SNARE): its tone (x band-passed half an octave each side of peak, as
+    measure's bp) and its noise (body_measure's signal: high-passed at 1 kHz, excluded bands out), each an RMS in dB re
+    x's peak, over the strike (0-8 ms) and the body (10-40 ms). Returns (tone strike, noise strike, tone body, noise
+    body)."""
+    x = x / (np.abs(x).max() or 1.0)
+    tone = sosfilt(butter(2, [peak / 2 ** 0.5, min(peak * 2 ** 0.5, 0.45 * SR)], "band", fs=SR, output="sos"), x)
+    noise = stop_bands(sosfilt(BODY_HP, x), exclude, 1000)
+    r = lambda y, a, b: 20 * np.log10(np.sqrt(np.mean(y[a * MS:b * MS] ** 2)) + 1e-12)  # noqa: E731
+    return r(tone, 0, 8), r(noise, 0, 8), r(tone, 10, 40), r(noise, 10, 40)
 
 
 def band_dist(a, b):
@@ -354,7 +371,7 @@ def ms_env(x, ms):
 
 def features(x, v):
     x = to16(x)
-    f = {"m": measure(x[int(np.argmax(np.abs(x) > 0.05)):], v["band"], v.get("exclude")),
+    f = {"m": measure(x[int(np.argmax(np.abs(x) > 0.05)):], v["band"], v.get("exclude"), v.get("peak_ms")),
          "env": band_env(x, v.get("exclude")), "atk": ms_env(x, 16)}
     if v.get("bursts"):
         f["burst"] = ms_env(x, 31)
@@ -366,9 +383,9 @@ def loss(f, r, v):
     Every term is added with +=: one '=' once silently dropped the time terms for two rounds."""
     m, rm = f["m"], r["m"]
     total = band_dist(m, rm)
-    if v.get("body"):  # a metal: its body's length and its strike over its body (body_measure), not hum-led decays
+    if v.get("body") or v.get("noise_body"):  # a metal, or the SNARE's noise part: body_measure's length and strike
         total += 10 * abs(m["body20"] - rm["body20"]) / rm["body20"] + 0.5 * abs(m["click"] - rm["click"])
-    else:
+    if not v.get("body"):
         d20, d40 = ("bp20", "bp40") if v.get("pitched") else ("sd20", "d40")
         total += 10 * (abs(m[d20] - rm[d20]) / rm[d20] + 0.5 * abs(m[d40] - rm[d40]) / rm[d40])
     total += 10 * abs(m["centroid"] - rm["centroid"]) / rm["centroid"]
@@ -398,7 +415,7 @@ def cmd_compare(cfg, args):
             continue
         ex = v.get("exclude")
         xo, xr = from_onset(load_ours(path, v)), from_onset(load_ref(cfg, v))
-        o, r = measure(xo, v["band"], ex), measure(xr, v["band"], ex)
+        o, r = measure(xo, v["band"], ex, v.get("peak_ms")), measure(xr, v["band"], ex, v.get("peak_ms"))
         sb = "-"
         if v.get("win_ms"):  # the metals: ours - ref per band, RMS over 1-16 kHz, strike / body
             d = [a - b for a, b in zip(strike_body(xo, v["win_ms"], ex), strike_body(xr, v["win_ms"], ex))]
@@ -417,8 +434,13 @@ def cmd_bands(cfg, args):
     for name in args[1:] or list(cfg["voices"]):
         v = voice_cfg(cfg, name)
         ours, ref = from_onset(load_ours(os.path.join(renders, f"{name}.wav"), v)), from_onset(load_ref(cfg, v))
-        d = measure(ours, v["band"], v.get("exclude"))["bands"] - measure(ref, v["band"], v.get("exclude"))["bands"]
-        print(f"{name:8s} " + " ".join(f"{x:+6.1f}" for x in d) + f"   click {click_db(ours):+.1f} / {click_db(ref):+.1f} dB")
+        mo, mr = (measure(y, v["band"], v.get("exclude"), v.get("peak_ms")) for y in (ours, ref))
+        print(f"{name:8s} " + " ".join(f"{x:+6.1f}" for x in mo["bands"] - mr["bands"]) +
+              f"   click {click_db(ours):+.1f} / {click_db(ref):+.1f} dB")
+        if v.get("noise_body"):
+            to, tr = tone_noise(ours, mo["peak"], v.get("exclude")), tone_noise(ref, mr["peak"], v.get("exclude"))
+            print(f"{'':8s} tone / noise, dB re the peak, ours | ref: strike (0-8 ms) {to[0]:.1f} / {to[1]:.1f} | "
+                  f"{tr[0]:.1f} / {tr[1]:.1f}; body (10-40 ms) {to[2]:.1f} / {to[3]:.1f} | {tr[2]:.1f} / {tr[3]:.1f}")
     metals = [n for n in args[1:] or list(cfg["voices"]) if voice_cfg(cfg, n).get("win_ms")]
     if metals:
         print("strike (0-8 ms) and body (10 ms - win_ms), ours - ref, dB per band re the peak:")
@@ -758,6 +780,24 @@ def cmd_selftest(_cfg, _args):
     cut[30 * MS:30 * MS + 2] *= 0.2
     lvl, at = gate_click(cut, a)
     assert lvl > -30 and abs(at - 30) < 0.1, (lvl, at)
+    # The SNARE (round 7): a 225 Hz tone decaying in 10 ms over a 100 ms noise body, under a 250 Hz background at
+    # -40 dB (the recording's tail). The whole file's window finds the background, peak_ms the tone; tone_noise reads the
+    # body's noise 6 dB up when the body (after the strike) is doubled, the tone and the strike unmoved; noise_body makes
+    # the loss see it.
+    ts = np.arange(int(0.4 * SR)) / SR
+    tone = np.sin(2 * np.pi * 225 * ts) * np.exp(-ts / 0.01)
+    body = sosfilt(BODY_HP, rng.standard_normal(len(ts))) * np.where(ts < 0.1, 0.01, 0.0)
+    strike = np.where(ts < 0.005, 10 ** (10 / 20), 1.0)  # the noise's strike, 10 dB over its body
+    bgd = 10 ** (-40 / 20) * np.sin(2 * np.pi * 250 * ts)
+    sn, sn2 = tone + body * strike + bgd, tone + body * strike * np.where(ts < 0.009, 1.0, 2.0) + bgd
+    assert abs(measure(from_onset(sn), [150, 400])["peak"] - 225) > 10, "the whole file's window misses the tone"
+    assert abs(measure(from_onset(sn), [150, 400], None, 100)["peak"] - 225) < 2, "peak_ms finds it"
+    a0, a1 = tone_noise(from_onset(sn), 225), tone_noise(from_onset(sn2), 225)
+    assert abs(a1[3] - a0[3] - 6) < 1 and abs(a1[2] - a0[2]) < 0.5 and abs(a1[0] - a0[0]) < 0.5, (a0, a1)
+    vs = {"band": [150, 400], "pitched": True, "peak_ms": 100}
+    vn = dict(vs, noise_body=True)
+    gain = loss(features(sn2, vn), features(sn, vn), vn) - loss(features(sn2, vs), features(sn, vs), vs)
+    assert gain > 2, f"noise_body adds the body's strike and length to the loss ({gain:.2f})"
     print("SELFTEST OK")
 
 

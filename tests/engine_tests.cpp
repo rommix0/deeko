@@ -1289,10 +1289,14 @@ TEST(test_machine_reprepare_keeps_state)
 // unchanged. Was 0x732a05b6a0d17a1c / 0xbbcef181599070b9.
 // Re-pinned 2026-12-02 (Task 8 fix round 1, R34: Dw901/1's lug order flipped): the unselected ROLLING DRUM's rest
 // residue moves on MSVC (GCC's hash unchanged). Output peak 0.180 unchanged. Was 0xd266bd89f07b5e80 (MSVC).
+// Re-pinned 2026-12-02 (Task 9, round 7: the SNARE, TRIANGLE and ROLLING DRUM tuned): the pattern's SNARE (selected)
+// sounds as tuned, the unselected TRIANGLE's and ROLLING DRUM's rest residues move with their parts, and noise.cir's
+// SNARE load line mirrors its envelope trimmer, so the noise line under the unselected metals moves (-149 to -175 dBFS
+// in their solo renders). Output peak 0.180 unchanged. Was 0xd0306629e695b979 / 0xd566d18b22015f38.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xd0306629e695b979ull;
+constexpr uint64_t kGoldenMachine = 0x42e87eaccaa6cad9ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xd566d18b22015f38ull;
+constexpr uint64_t kGoldenMachine = 0xa8ff0f449ec805adull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

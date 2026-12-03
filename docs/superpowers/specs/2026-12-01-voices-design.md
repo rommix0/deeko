@@ -268,6 +268,31 @@ comment.
   12 / 6 / 2 % (hi-hat / CYMBAL 1 / CYMBAL 2).
 - CYMBAL 2's one by-ear departure: C670 drawn "0,047" (47 nF), taken as 0,47 (470 nF). The
   drawn value reaches at most 39 ms; no other single envelope part gets there.
+- **The SNARE, TRIANGLE and ROLLING DRUM (Task 9, after round 7).** The SNARE is pitched with a
+  noise part, so `voicecheck.py` measures both (`noise_body`): the tone's band-passed decay and
+  pitch (from the first 100 ms, `peak_ms`: the whole file's window hides a 30 ms tone under the
+  recording's tail) beside the metals' body measure, and `bands` prints tone against noise over
+  the strike (0-8 ms) and the body (10-40 ms). Its weak attack is its noise body: the strike
+  (the VCA switching on, an L dI/dt ring) matches the recording, but the body after it is 5-8 dB
+  low against the tone, and the tone rang 18 dB too long behind it. The body over the strike is
+  capped by the shared noise level (C625 and the diode's resistance set the noise current into
+  the VCA's base, the base current sets the strike), so no in-tolerance part lifts it by more
+  than about 2 dB. Tuned in tolerance: the tone's trimmer and C arm (224.8 Hz, -20 dB at 29 ms),
+  the envelope trimmer (body 147 ms). The body is two options for the user: one departure (R647
+  22K as 220K: the body's level, a narrower tank) or two (C625 6.8n as 12n and R649 10K as 22K:
+  the strike, body and spectrum).
+- The TRIANGLE's 3.4 kHz is Tr618, a twin-T oscillator with no trigger: once struck it runs on,
+  as its drawing intends (the recordings' steady 3.4 / 6.8 kHz whines, 3.6 kHz in the demo
+  video's unit, are most likely it leaking). The drawn tank (6.79 kHz) picks its second harmonic;
+  with L604 and C656 +10% (6.17 kHz) and the coil's loss at its 200-ohm end, the fundamental
+  leads by 2.3 dB (the recording's 3.0). No departure.
+- The ROLLING DRUM re-strikes every 21.8 ms in the recording and rolls 16-18 strikes (about
+  355 ms) per trigger. Rt768 at its full track and C683/C684 +10% give 21.1 ms. The roll's
+  length is set by Tr631, which SPEED's half biases near its threshold at the sale video's
+  SPEED: every in-tolerance part at its limit reaches 14 strikes. Its one by-ear departure:
+  R768 drawn 10K (the number is also the rheostat Rt768's), taken as 1K; 18 strikes with Rt766
+  at mid-track. R764 150K, R764 112K and R901 1M reach the same roll at that SPEED and differ
+  only at others.
 
 ### Order of work and listening rounds
 

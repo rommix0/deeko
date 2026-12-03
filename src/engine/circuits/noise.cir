@@ -36,7 +36,7 @@ R637 ech 0 718.1k         ; load: CHARLESTON. R637 1M trimmer's envelope-to-wipe
 C625 noise nsn 6.8n       ; load: SNARE. C625 6,8nF
 R645 nsn esn 1meg         ; load: SNARE. R645 1M
 C624 esn 0 220n           ; load: SNARE. C624 220nF, the envelope
-Rt644 esn 0 500k          ; load: SNARE. Rt644 1M trimmer at mid-track
+Rt644 esn 0 750k          ; load: SNARE. Rt644 1M trimmer's envelope-to-wiper half as tuned (snare.cir)
 C635 noise ncy1 3.31n     ; load: CYMBAL 1. C635 "0,0033" (3.3 nF; tuned 3.31n, as cymbal1.cir)
 R663 ncy1 ecy1 1.75meg    ; load: CYMBAL 1. R663 1M (not the trimmer Rt663 above; the by-ear 1.75M, as cymbal1.cir)
 C634 ecy1 0 237.3n        ; load: CYMBAL 1. C634 220nF, the envelope (tuned 237.3n, as cymbal1.cir)
