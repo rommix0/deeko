@@ -513,6 +513,21 @@ The roll with option F applied hits every 42.1 ms (recording 43.6), 9 hits, the 
 340 ms, a tone-only click 55% of the way between hits; the suite checks the recording's rate
 and hit count. The user: "All accepted". All twelve voices are accepted by ear.
 
+### Round 9, 2026-12-03: the hi-hat's and CYMBAL 1's level
+
+Task 10's whole-machine checks found the hi-hat about 36 dB and CYMBAL 1 about 41 dB too quiet
+relative to the other voices (solo-run peaks re the SNARE; CYMBAL 1 also in the sale pattern,
+where it was close to inaudible). Every listening round so far used peak-matched A/Bs, which
+hide level. The cause was round 5's option F: its coils put each VCA's tank at 33-36 kHz,
+above the band, where the coil is a 150-180 ohm load against 4-6 kohm drawn (-27 to -31 dB),
+and its R368 / R663 departures and retune cut the VCA's drive (-8 dB). At drawn values the
+level was right (within 4 dB). No variant kept F's flat body at the recording's level (19
+families searched). Options, heard as level-true A/Bs (a SNARE hit then the metal, ours scaled
+on its SNARE): A, every part in tolerance, no departure; B, the hi-hat with C621 at the
+board's printed 2,2nF (a reading) and CYMBAL 1 with R663 drawn 1M taken as 1.195M (a by-ear
+departure). The user: "B for both". Option F's departures are reverted. A test now holds each
+metal's level re the SNARE to the recording's, so peak-matched listening can't hide it again.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
