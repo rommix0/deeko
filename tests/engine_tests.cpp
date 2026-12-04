@@ -63,7 +63,7 @@ std::vector<double> impulseMag(Circuit& c, int src, int out, double amp, int n, 
     const double v0 = c.v(out);
     std::vector<double> y(n);
     for (int i = 0; i < n; ++i) {
-        c.setSource(src, i == 0 ? amp : 0.0);
+        c.setSource(src, i == 0 ? amp : 0.0, i < 2 ? Change::Step : Change::Smooth);   // the impulse's two edges
         c.step();
         y[i] = c.v(out) - v0;
     }
@@ -106,7 +106,7 @@ TEST(test_circuit_rc_step)
     Circuit c;
     CHECK(c.load("V1 in 0 0\nR1 in out 1k\nC1 out 0 1u\n", kUnitRate), "load");
     c.reset();
-    c.setSource(c.source("V1"), 1.0);
+    c.setSource(c.source("V1"), 1.0, Change::Step);
     for (int i = 0; i < (int)(0.001 * kUnitRate); ++i) c.step();
     CHECK_NEAR(c.v(c.node("out")), 1.0 - std::exp(-1.0), 0.001, "RC step at one tau");
     CHECK_NEAR(c.value("R1"), 1000.0, 1e-9, "value() reads a part");
@@ -114,24 +114,22 @@ TEST(test_circuit_rc_step)
 
 // A 10 V step charges 100 nF through a diode within one sample, then the diode turns off. The cap can't rise above
 // the source (less the diode's drop): under the trapezoidal rule the charging current was carried into the next
-// sample and doubled it (about 18 V); the step marked with breakpoint(), Circuit solves its sample and the next by
-// backward Euler. Unmarked, the trapezoidal rule's doubling shows (the caller must mark its steps).
+// sample and doubled it (about 18 V); set as a Change::Step, Circuit solves its sample and the next by backward
+// Euler. Set as Smooth, the trapezoidal rule's doubling shows (printed): why every caller says which it is.
 TEST(test_circuit_step_no_trapezoidal_doubling)
 {
     auto top = [](bool mark) {
         Circuit c;
         CHECK(c.load("V1 in 0 0\nD1 in a\nC1 a 0 100n\nR1 a 0 500k\n"), "load");
         c.reset();
-        c.setSource(c.source("V1"), 10.0);
-        if (mark) c.breakpoint();
+        c.setSource(c.source("V1"), 10.0, mark ? Change::Step : Change::Smooth);
         double t = 0;
         for (int i = 0; i < 100; ++i) { c.step(); t = std::max(t, c.v(c.node("a"))); }
         return t;
     };
     const double marked = top(true), unmarked = top(false);
-    std::printf("     diode-C step: the cap peaks at %.3f V from a 10 V step (%.3f V unmarked)\n", marked, unmarked);
+    std::printf("     diode-C step: the cap peaks at %.3f V from a 10 V step (%.3f V set as Smooth)\n", marked, unmarked);
     CHECK(marked < 10.0 && marked > 9.0, "the cap charges to the source less a diode drop, no higher");
-    CHECK(unmarked > 15.0, "without breakpoint() the trapezoidal rule doubles it");
 }
 
 // A step (a breakpoint) elsewhere in the circuit leaves a ringing high-Q tank alone (R29): only the capacitors at a
@@ -143,10 +141,10 @@ TEST(test_circuit_step_spares_a_ringing_tank)
         Circuit c;
         CHECK(c.load("I1 0 a 1e-3\nR1 a 0 1e9\nL1 a m 10e-3 warp=C1\nRL m 0 1\nC1 a 0 2.8n\nV2 b 0 0\nR2 b 0 1k\n"), "load");
         c.reset();
-        c.setSource(c.source("I1"), 0);                // the inductor's 1 mA now rings the tank (30.1 kHz, Q ~1900)
+        c.setSource(c.source("I1"), 0, Change::Step); // the inductor's 1 mA now rings the tank (30.1 kHz, Q ~1900)
         double after = 0;
         for (int i = 0; i < 400; ++i) {
-            if (step && i == 200) { c.setSource(c.source("V2"), 12.0); c.breakpoint(); }
+            if (step && i == 200) c.setSource(c.source("V2"), 12.0, Change::Step);
             c.step();
             if (i > 200) after = std::max(after, std::fabs(c.v(c.node("a"))));
         }
@@ -194,7 +192,7 @@ TEST(test_circuit_ce_amp)
     const double vc0 = c.v(out);
     double pk = 0;
     for (int i = 0; i < (int)(0.02 * kSimRate); ++i) {
-        c.setSource(src, 1e-3 * std::sin(2 * kPi * 1000.0 * i / kSimRate));
+        c.setSource(src, 1e-3 * std::sin(2 * kPi * 1000.0 * i / kSimRate), Change::Smooth);
         c.step();
         if (i >= (int)(0.01 * kSimRate)) pk = std::max(pk, std::fabs(c.v(out) - vc0));
     }
@@ -236,8 +234,7 @@ TEST(test_circuit_newton_cap)
     CHECK(c.load("V1 in 0 0\nR1 in a 1k\nD1 a 0\nD2 0 a\nC1 a 0 10n\n"), "load");
     c.reset();
     for (int i = 0; i < 1000; ++i) {
-        c.setSource(c.source("V1"), (i / 100) % 2 ? -6.0 : 6.0);
-        if (i % 100 == 0) c.breakpoint();      // each edge
+        c.setSource(c.source("V1"), (i / 100) % 2 ? -6.0 : 6.0, i % 100 == 0 ? Change::Step : Change::Smooth);   // each edge
         c.step();
     }
     CHECK(c.capHits() == 0, "no Newton cap hits (" + std::to_string(c.capHits()) + ")");
@@ -263,7 +260,7 @@ TEST(test_noise_step_fraction)
         Circuit c;
         CHECK(c.load("NOISE N1 n 0\nR1 n out 1k\nC1 out 0 100n\n"), "load");
         c.reset();
-        c.setSource(c.source("N1"), 1.0, k == 0 ? 0.0 : 0.5);
+        c.setSource(c.source("N1"), 1.0, Change::Smooth, k == 0 ? 0.0 : 0.5);   // band-limited: its own polyBLEP
         std::vector<double> y;
         for (int i = 0; i < 200; ++i) { c.step(); y.push_back(c.v(c.node("out"))); }
         t[k] = crossing(y, 0.5);
@@ -297,7 +294,7 @@ TEST(test_trig_idle_and_pulse)
     CHECK(c.load("TRIG T1 t 0 6\nR1 t 0 1k\n"), "load");
     c.reset();
     CHECK_NEAR(c.v(c.node("t")), 6.0, 1e-9, "idle at 6 V");
-    c.setSource(c.source("T1"), 0.0);
+    c.setSource(c.source("T1"), 0.0, Change::Step);
     c.step();
     CHECK_NEAR(c.v(c.node("t")), 0.0, 1e-9, "pulse reads 0 V on the next step");
 }
@@ -316,7 +313,7 @@ TEST(test_circuit_lc_ring)
         const int src = c.source("I1"), out = c.node("a");
         std::vector<double> y;
         for (int i = 0; i < (int)(0.2 * kSimRate); ++i) {
-            c.setSource(src, i == 0 ? 1e-3 : 0.0);
+            c.setSource(src, i == 0 ? 1e-3 : 0.0, i < 2 ? Change::Step : Change::Smooth);
             c.step();
             y.push_back(c.v(out));
         }
@@ -355,7 +352,7 @@ static double tankRing(const char* l1Line, const std::vector<PartOverride>& ov =
     std::vector<double> zc;
     double prev = 0;
     for (int i = 0; i < (int)(0.01 * kSimRate) && zc.size() < 41; ++i) {
-        c.setSource(src, i == 0 ? 1e-3 : 0.0);
+        c.setSource(src, i == 0 ? 1e-3 : 0.0, i < 2 ? Change::Step : Change::Smooth);
         c.step();
         const double y = c.v(out);
         if (i > 1 && (prev < 0) != (y < 0)) zc.push_back(i - 1 + prev / (prev - y));
@@ -436,7 +433,7 @@ TEST(test_circuit_current_source)
     CHECK(c.load("I1 0 a 2e-3\nR1 a 0 1k\n"), "load");   // 2 mA (a bare m is rejected)
     c.reset();
     CHECK_NEAR(c.v(c.node("a")), 2e-3 / (1e-3 + kGminTest), 1e-9, "2 mA into 1k");
-    c.setSource(c.source("I1"), 1e-3);
+    c.setSource(c.source("I1"), 1e-3, Change::Step);
     c.step();
     CHECK_NEAR(c.v(c.node("a")), 1e-3 / (1e-3 + kGminTest), 1e-9, "1 mA on the next step");
 }
@@ -450,7 +447,7 @@ TEST(test_circuit_set_resistance)
     CHECK(c.resistor("R9") == -1, "absent resistor is -1");
     const int r2 = c.resistor("R2");
     const long long before = g_news;
-    c.setResistance(r2, 3e3);
+    c.setResistance(r2, 3e3, Change::Step);
     c.step();
     CHECK(g_news == before, "no allocation in setResistance or step");
     CHECK_NEAR(c.v(c.node("b")), 10 * 1e-3 / (1e-3 + 1 / 3e3 + kGminTest), 1e-9, "divider at 7.5 V after R2 = 3k");

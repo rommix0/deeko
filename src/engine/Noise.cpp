@@ -4,19 +4,27 @@
 
 namespace deeko {
 
-bool Noise::prepare(std::string* err, uint64_t seed, const std::vector<PartOverride>& ov, std::string_view voice,
-                    const std::vector<PartOverride>& voiceOv)
+bool Noise::loadValues(std::vector<PartOverride>& out, std::string* err, std::string_view voice,
+                       const std::vector<PartOverride>& voiceOv)
 {
-    std::vector<PartOverride> all;
-    for (const NoiseLoad& l : kLoads) {
+    out.clear();
+    for (const NoiseLoad& l : kNoiseLoads) {
         double v = 0;
         if (!netlistValue(circuitText(l.voice), l.part, v)) {
             if (err) *err = std::string("noise: no ") + l.part + " in " + l.voice + ".cir (for its load " + l.load + ")";
             return false;
         }
         if (voice == l.voice) for (const PartOverride& o : voiceOv) if (o.name == l.part) v = o.value;
-        all.push_back({ l.load, v });
+        out.push_back({ l.load, v });
     }
+    return true;
+}
+
+bool Noise::prepare(std::string* err, uint64_t seed, const std::vector<PartOverride>& ov, std::string_view voice,
+                    const std::vector<PartOverride>& voiceOv)
+{
+    std::vector<PartOverride> all;
+    if (!loadValues(all, err, voice, voiceOv)) return false;
     all.insert(all.end(), ov.begin(), ov.end());
     if (!c.load(circuitText("noise"), kSimRate, all, err)) return false;
     src = c.source("INZ");
@@ -30,7 +38,7 @@ bool Noise::prepare(std::string* err, uint64_t seed, const std::vector<PartOverr
 
 void Noise::step()
 {
-    c.setSource(src, level * gen.next());
+    c.setSource(src, level * gen.next(), Change::Smooth);
     c.step();
 }
 

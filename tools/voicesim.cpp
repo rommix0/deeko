@@ -140,7 +140,7 @@ int main(int argc, char** argv)
     double rest1 = 0, rest2 = 0;
     auto sample = [&]() {
         const double line = (t >= on && t < off) ? 12.0 : 0.05;  // the impedance rule lives in VoiceBlock
-        vb.setTrigger(line, true);
+        vb.setTrigger(line, true, t == on || t == off ? Change::Step : Change::Smooth);   // the gate's two edges
         if (vb.usesNoise()) { noise.step(); vb.setNoise(noise.ac()); }
         vb.step();
         if (t < on) { rest1 = vb.out(); rest2 = vb.out2(); }  // silent up to the edge, then relative to its last level

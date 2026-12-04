@@ -59,12 +59,20 @@ C2 out 0 100n
 
 int samples(double secs) { return (int)(secs * kSimRate); }
 
+// VoiceBlock::setTrigger as a driver of exact levels calls it: a Step when the level differs from the last one set.
+void trig(VoiceBlock& b, double line, bool selected)
+{
+    const Circuit& c = b.circuit();
+    const bool changed = b.loaded() && line != c.sourceValue(c.source("VTRIG"));
+    b.setTrigger(line, selected, changed ? Change::Step : Change::Smooth);
+}
+
 // Largest |out - rest| over n samples with the given trigger input.
 double run(VoiceBlock& b, double line, bool selected, int n, double rest)
 {
     double dev = 0;
     for (int i = 0; i < n; ++i) {
-        b.setTrigger(line, selected);
+        trig(b, line, selected);
         b.step();
         dev = std::fmax(dev, std::fabs(b.out() - rest));
         if (std::isnan(b.out())) return NAN;
@@ -98,11 +106,11 @@ TEST(test_voice_trigger_impedance)
     CHECK(b.prepare(kTestVoice), "prepare");
     const Circuit& c = b.circuit();
     const int r = c.resistor("RTRIG");
-    b.setTrigger(12, true);
+    trig(b, 12, true);
     CHECK_NEAR(c.resistance(r), 1000, 0, "line high: R505's 1 k");
-    b.setTrigger(0.05, true);
+    trig(b, 0.05, true);
     CHECK_NEAR(c.resistance(r), kLowOhms, 0, "line low: Tr502 saturated");
-    b.setTrigger(12, false);
+    trig(b, 12, false);
     CHECK_NEAR(c.resistance(r), 1e9, 0, "released: open");
 }
 
@@ -125,16 +133,16 @@ TEST(test_voice_sleeps_with_line_held_high)
     const double rest = b.out();
     int sleptAt = -1;
     for (int i = 0; i < samples(3.0); ++i) {
-        b.setTrigger(12, true);
+        trig(b, 12, true);
         b.step();
         if (sleptAt < 0 && b.asleep()) sleptAt = i;
     }
     std::printf("     voice: asleep after %.1f ms with the line high\n", sleptAt * 1e3 / kSimRate);
     CHECK(sleptAt >= 0 && b.asleep(), "asleep before 3 s");
     CHECK_NEAR(b.out(), rest, 1e-4, "at rest");
-    b.setTrigger(0.05, true);
+    trig(b, 0.05, true);
     CHECK(!b.asleep(), "the falling edge wakes it");
-    b.setTrigger(0.05, true);
+    trig(b, 0.05, true);
     b.step();
     CHECK(!b.asleep(), "still awake after a step");
 }
@@ -143,7 +151,7 @@ TEST(test_voice_sleeps_with_line_held_high)
 TEST(test_voice_missing_netlist_is_silent)
 {
     VoiceBlock b;
-    b.setTrigger(12, true);
+    trig(b, 12, true);
     b.setNoise(0.1);
     b.setSpeed(0.3);
     b.step();
@@ -168,10 +176,10 @@ TEST(test_voice_no_alloc)
     run(b, 0.05, true, samples(0.1), 0);
     CHECK(b.asleep(), "asleep first");
     const long long before = g_news;
-    for (int i = 0; i < 1000; ++i) { b.setTrigger(0.05, true); b.setNoise(1e-3); b.step(); }
+    for (int i = 0; i < 1000; ++i) { trig(b, 0.05, true); b.setNoise(1e-3); b.step(); }
     CHECK(b.asleep(), "still asleep");
     for (int i = 0; i < samples(0.2); ++i) {
-        b.setTrigger(i % 2000 < 1000 ? 12 : 0.05, i % 5000 < 4000);
+        trig(b, i % 2000 < 1000 ? 12 : 0.05, i % 5000 < 4000);
         b.setNoise(1e-3 * (i % 7));
         b.setSpeed((i % 300) / 300.0);
         b.step();
@@ -227,13 +235,13 @@ TEST(test_voice_released_ignores_partner)
     bool woke = false;
     for (int k = 0; k < 6; ++k) {
         for (int i = 0; i < samples(0.02); ++i) {
-            b.setTrigger(k % 2 ? 0.05 : 12, false);
+            trig(b, k % 2 ? 0.05 : 12, false);
             b.step();
             woke |= !b.asleep();
         }
     }
     CHECK(!woke, "the partner's edges don't wake a released voice");
-    b.setTrigger(0.05, true);
+    trig(b, 0.05, true);
     CHECK(!b.asleep(), "selecting it does");
 }
 
@@ -245,7 +253,7 @@ TEST(test_voice_sleeps_off_its_prepare_point)
     const double dcPoint = b.out();
     int sleptAt = -1;
     for (int i = 0; i < samples(0.5) && sleptAt < 0; ++i) {
-        b.setTrigger(0.05, true);
+        trig(b, 0.05, true);
         b.step();
         if (b.asleep()) sleptAt = i;
     }
@@ -269,7 +277,7 @@ TEST(test_voice_speed_wakes)
     CHECK(!b.asleep(), "a new speed wakes it");
     int sleptAt = -1;
     for (int i = 0; i < samples(0.5) && sleptAt < 0; ++i) {
-        b.setTrigger(0.05, true);
+        trig(b, 0.05, true);
         b.step();
         if (b.asleep()) sleptAt = i;
     }
@@ -305,7 +313,7 @@ std::vector<double> ringAlone(Voice v, double secs, long long& caps)
     std::vector<double> y((size_t)n);
     double rest = 0;
     for (int i = 0; i < n; ++i) {
-        b.setTrigger(i >= on && i < off ? 12 : 0.05, true);
+        trig(b, i >= on && i < off ? 12 : 0.05, true);
         b.step();
         if (i == on - 1) rest = b.out();
         y[(size_t)i] = b.out();
@@ -497,7 +505,7 @@ MetalRun metalAlone(Voice v, double secs, int on, int len)
     r.y.resize((size_t)n);
     double rest = 0;
     for (int i = 0; i < n; ++i) {
-        b.setTrigger(i >= on && (len < 0 || i < on + len) ? 12 : 0.05, true);
+        trig(b, i >= on && (len < 0 || i < on + len) ? 12 : 0.05, true);
         nz.step();
         b.setNoise(nz.ac());
         b.step();
@@ -545,8 +553,8 @@ std::vector<double> voiceAtRest(Voice v, double secs)
         return {};
     }
     nz.setLevel(kNoiseLevel);
-    c.setResistance(c.resistor("RTRIG"), kLowOhms);
-    c.setSource(c.source("VTRIG"), 0.05);
+    c.setResistance(c.resistor("RTRIG"), kLowOhms, Change::Step);   // (reset() clears the marks)
+    c.setSource(c.source("VTRIG"), 0.05, Change::Step);
     c.reset();
     const int vn = c.source("VNOISE"), out = c.node("out"), out2 = c.node("out2");
     const double w2 = out2 >= 0 ? c.value("RMIX") / c.value("RMIX2") : 0;
@@ -554,7 +562,7 @@ std::vector<double> voiceAtRest(Voice v, double secs)
     double mean = 0;
     for (double& s : y) {
         nz.step();
-        if (vn >= 0) c.setSource(vn, nz.ac());
+        if (vn >= 0) c.setSource(vn, nz.ac(), Change::Smooth);
         c.step();
         mean += s = c.v(out) + w2 * c.v(out2);
     }
@@ -620,10 +628,10 @@ TEST(test_metals_select_onto_high_line)
         std::string err;
         CHECK(b.prepare(circuitText(kNetlist[g.v]), {}, &err), name + ": " + err);
         const int env = b.circuit().node(g.node);
-        for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, false); b.step(); }   // released, line high
+        for (int i = 0; i < samples(0.005); ++i) { trig(b, 12, false); b.step(); }   // released, line high
         CHECK(!b.asleep(), name + ": awake when the select is pressed");
         double top = 0;
-        for (int i = 0; i < samples(0.005); ++i) { b.setTrigger(12, true); b.step(); top = std::max(top, b.circuit().v(env)); }
+        for (int i = 0; i < samples(0.005); ++i) { trig(b, 12, true); b.step(); top = std::max(top, b.circuit().v(env)); }
         std::printf("     %-11s select pressed onto a high line: %s peaks at %.2f V\n", name.c_str(), g.node, top);
         CHECK(top > 5 && top < g.drive, name + ": the envelope charges, and no higher than its drive");
     }
@@ -653,7 +661,7 @@ TEST(test_tanks_resonance)
         Circuit t;
         CHECK(t.load(net, kSimRate, {}, &err), err);
         t.reset();
-        t.setSource(t.source("I1"), 0);
+        t.setSource(t.source("I1"), 0, Change::Step);
         std::vector<double> y((size_t)samples(0.01));
         for (double& s : y) { t.step(); s = t.v(t.node("a")); }
         const double hz = ringHz(y, f0 / 4, samples(0.001), 20);   // from 1 ms: past the high-pass's own start
@@ -664,8 +672,8 @@ TEST(test_tanks_resonance)
     }
 }
 
-// The noise line loaded by the five noise voices' input paths (noise.cir's "; load:" lines): the load is
-// capacitively coupled, so the DC point doesn't move (piece 1's test_noise_dc_op values hold); the noise line's level
+// The noise line loaded by the five noise voices' input paths (noise.cir's "; load:" lines, their values through
+// Noise::loadValues, as Noise loads them): the load is capacitively coupled, so the DC point doesn't move (piece 1's test_noise_dc_op values hold); the noise line's level
 // drops a little (reported, against the unloaded generator driven by the same noise).
 TEST(test_noise_loaded_dc_op)
 {
@@ -682,7 +690,9 @@ TEST(test_noise_loaded_dc_op)
         CHECK(loaded.find(std::string("; load: ") + v) != std::string::npos, std::string("a load from ") + v);
     Circuit a, b;
     std::string err;
-    CHECK(a.load(loaded, kSimRate, {}, &err), err);
+    std::vector<PartOverride> values;
+    CHECK(Noise::loadValues(values, &err), err);
+    CHECK(a.load(loaded, kSimRate, values, &err), err);
     CHECK(b.load(bare, kSimRate, {}, &err), err);
     a.reset();
     b.reset();
@@ -698,8 +708,8 @@ TEST(test_noise_loaded_dc_op)
     double sa = 0, sb = 0;
     for (int i = 0; i < samples(0.6); ++i) {
         const double x = kNoiseLevel * g.next();
-        a.setSource(ia, x);
-        b.setSource(ib, x);
+        a.setSource(ia, x, Change::Smooth);
+        b.setSource(ib, x, Change::Smooth);
         a.step();
         b.step();
         if (i >= samples(0.1)) { sa += std::pow(a.v(na) - dca, 2); sb += std::pow(b.v(nb) - dcb, 2); }
@@ -712,25 +722,32 @@ TEST(test_noise_loaded_dc_op)
     CHECK(ratio > 0.9 && ratio < 1.0, "the load lowers the noise line a little");
 }
 
-// noise.cir's load parts follow the voices' (Noise.h kLoads): each loaded value is its voice's part, noise.cir's own
-// copy equals it too (test_noise_loaded_dc_op loads that text as it is), and a voice's override (voicesim's) reaches
-// its load and nothing else.
+// noise.cir's load parts follow the voices' (Noise.h kNoiseLoads): each map entry's voice is the one noise.cir's
+// "; load: VOICE" tag names, each loaded value is its voice's part, and a voice's override (voicesim's) reaches its
+// load and nothing else. noise.cir's own numbers are documentation: one out of date is a printed warning, not a
+// failure.
 TEST(test_noise_loads_mirror_voices)
 {
     Noise n, o;
     std::string err;
     CHECK(n.prepare(&err), err);
-    for (const NoiseLoad& l : kLoads) {
+    for (const NoiseLoad& l : kNoiseLoads) {
         const std::string what = std::string(l.load) + " (" + l.voice + ".cir's " + l.part + ")";
         double voice = NAN, copy = NAN;
         CHECK(netlistValue(circuitText(l.voice), l.part, voice), what + ": in the voice");
         CHECK(netlistValue(circuitText("noise"), l.load, copy), what + ": in noise.cir");
         CHECK(n.circuit().value(l.load) == voice, what + ": loaded as the voice's");
-        CHECK(copy == voice, what + ": noise.cir's copy is the voice's");
+        if (copy != voice) std::printf("     WARNING: noise.cir's %s reads %g, the voice's %g (documentation only)\n", l.load, copy, voice);
+        // The tag: the text after "; load: " on l.load's line, up to the '.', against the voice's netlist name.
+        const std::string text(circuitText("noise"));
+        const size_t at = text.find("\n" + std::string(l.load) + " "), tag = text.find("; load: ", at);
+        std::string name = tag == std::string::npos ? "" : text.substr(tag + 8, text.find('.', tag) - tag - 8), key;
+        for (char ch : name) if (ch != ' ') key += (char)std::tolower((unsigned char)ch);
+        CHECK(at != std::string::npos && key == l.voice, what + ": noise.cir tags it \"" + name + "\"");
     }
     CHECK(o.prepare(&err, 1, {}, "cymbal2", { { "C670", 400e-9 }, { "R735", 20e3 } }), err);
     CHECK(o.circuit().value("C670") == 400e-9, "a CYMBAL 2 override reaches its load");
-    for (const NoiseLoad& l : kLoads)
+    for (const NoiseLoad& l : kNoiseLoads)
         if (std::string(l.load) != "C670") CHECK(o.circuit().value(l.load) == n.circuit().value(l.load), std::string(l.load) + " unmoved");
 }
 
@@ -873,7 +890,7 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
     const int env = c.node("env");
     double rest = 0, rest2 = 0, lastEnv = env >= 0 ? c.v(env) : 0, lastD = 0;
     for (int i = 0; i < n; ++i) {
-        b.setTrigger(i >= on && i < off ? 12 : 0.05, true);
+        trig(b, i >= on && i < off ? 12 : 0.05, true);
         nz.step();
         b.setNoise(nz.ac());
         b.step();

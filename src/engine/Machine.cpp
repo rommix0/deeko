@@ -68,7 +68,8 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)
                 fired[(size_t)nFired++] = { i, (Voice)std::countr_zero(up) };
             for (int v = 0; v < kVoices; ++v)
-                voices[(Voice)v].setTrigger(triggers.lineVolts((Voice)v), triggers.selected((Voice)v));
+                voices[(Voice)v].setTrigger(triggers.lineVolts((Voice)v), triggers.selected((Voice)v),
+                                            triggers.edge((Voice)v) ? Change::Step : Change::Smooth);
             if (!voices.noiseAsleep()) noise.step(); // after setTrigger, which wakes them
             for (int v = 0; v < kVoices; ++v) {
                 VoiceBlock& b = voices[(Voice)v];

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <sstream>
 
@@ -70,6 +71,7 @@ bool parseValue(const std::string& t, double& v)
 
 bool netlistValue(std::string_view text, std::string_view name, double& v)
 {
+    if (name.empty() || !std::strchr("RCLrcl", name[0])) return false;
     std::istringstream in { std::string(text) };
     for (std::string raw; std::getline(in, raw);) {
         std::istringstream ls(raw);
@@ -125,9 +127,10 @@ int Circuit::resistor(std::string_view name) const
 
 // The conductance change goes into g0 and, at the same planned entries, into resetVal (the same additions, so the
 // two assemblies stay equal); the stamp base is rebuilt by the next step's setH().
-void Circuit::setResistance(int idx, double ohms)
+void Circuit::setResistance(int idx, double ohms, Change kind)
 {
     if (idx < 0 || idx >= (int)res.size() || !(ohms > 0)) return;
+    if (kind == Change::Step) brk = true;
     auto& r = res[idx];
     const double dg = 1.0 / ohms - 1.0 / r.r;
     r.r = ohms;
@@ -926,7 +929,7 @@ void Circuit::reset()
 {
     havePrev = false;
     beLeft = 0;
-    brk = false;                               // a breakpoint() set after reset (the clock's power-up) holds
+    brk = false;                               // a Step set after reset (the clock's power-up) holds
     for (auto& s : src) if (s.blep) { s.v = s.level; s.corr = 0; }   // a NOISE source starts at its set level
     for (auto& g : inv) { g.high = true; src[g.src].v = src[g.src].level = g.vdd; }
     // Op-amps start mid-rail: from 0 V their limiter would start saturated, with no slope for Newton to follow.
@@ -971,7 +974,7 @@ void Circuit::reset()
 // interpolation of the gate's input), in time order, so the circuit sees exactly timed edges and its own filters
 // do the band-limiting. At each edge the chain of gates it sets off settles at that instant, and the trapezoidal
 // rule restarts from the capacitor currents just after the jump.
-// A breakpoint (breakpoint(), from the caller that switched a source or a resistance; SPICE puts one at a source's
+// A breakpoint (a Change::Step from the caller that switched a source or a resistance; SPICE puts one at a source's
 // corner): Newton starts from the last solution, not an extrapolation across the jump, and this sample and the next
 // are step mode (setH). A capacitor charged through a junction within one sample keeps, under the trapezoidal rule,
 // the charging current as history after the junction turns off, and the next sample doubles its voltage (a metal's
@@ -983,10 +986,10 @@ void Circuit::reset()
 // diodes (the metals' envelope tests hold); a netlist that charges one through a transistor alone needs this rule
 // extended. Everything else keeps the trapezoidal rule. Whole-circuit backward Euler (R19-R22) also damped every
 // ringing LC by 1 / sqrt(1 + (w h)^2) a sample: a tank ringing at 34 kHz lost 15 dB in the two samples, at the
-// trigger's falling edge too, which is an audible click in a metal's noise body (round 5). The callers: the clock's
-// power-up (Clock::prepare), each row line's TTL edge (Triggers::setRowLines), and RTRIG switching (VoiceBlock::
-// setTrigger: the select switch, or the line jumping through 6 V). A sampled signal (the noise line, the voices into
-// Output), a pot and an INV gate's drive are not breakpoints. The flag holds until the next step(), so a block that
+// trigger's falling edge too, which is an audible click in a metal's noise body (round 5). The Steps: the clock's
+// power-up (Clock::prepare), each row line's TTL edge (Triggers::setRowLines), and a voice's trigger (VoiceBlock::
+// setTrigger: the select switch, and the selected line's every change). A sampled signal (the noise line, the voices
+// into Output), a pot and an INV gate's drive are not breakpoints. The flag holds until the next step(), so a block that
 // slept through a breakpoint takes it on its first step; another one inside the two samples starts them again.
 void Circuit::step()
 {
@@ -1053,11 +1056,12 @@ void Circuit::step()
 // Band-limited sources run one sample late: s.v is the ideal level one sample ago plus its polyBLEP residual.
 // A step of d that happened frac before the next step's time adds d frac^2 / 2 to that (pre-edge) sample and
 // -d (1 - frac)^2 / 2 to the following one.
-void Circuit::setSource(int idx, double volts, double frac)
+void Circuit::setSource(int idx, double volts, Change kind, double frac)
 {
     if (idx < 0 || idx >= (int)src.size()) return;
+    if (kind == Change::Step) brk = true;
     auto& s = src[idx];
-    if (!s.blep) { s.v = volts; return; }      // a step: the caller marks it with breakpoint()
+    if (!s.blep) { s.v = volts; return; }
     const double d = volts - s.level;
     if (d == 0) return;
     s.v += d * frac * frac / 2;

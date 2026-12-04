@@ -17,9 +17,15 @@ constexpr double kSimRate = 96000.0;
 // doesn't parse. Netlists and the tools share it.
 bool parseValue(const std::string& t, double& v);
 
-// The value of part `name` in a netlist's text, from the line whose first token is name (name a b value). false if
-// there's no such line or its value doesn't parse.
+// The value of the R, C or L part `name` in a netlist's text, from the line whose first token is name (name a b
+// value). false for another kind of element, if there's no such line, or if its value doesn't parse.
 bool netlistValue(std::string_view text, std::string_view name, double& v);
+
+// What a setSource / setResistance change is; every caller says, there is no default. Step: an edge or a switch (a
+// TTL edge, a select switch, a rail switched on): the next step() solves it as a breakpoint (see Circuit::step);
+// held until that step(), so a block that sleeps through it takes it on its first step; reset() clears it. Smooth: a
+// sampled signal (the noise line, a voice into Output), a pot, or a NOISE source's band-limited step: no breakpoint.
+enum class Change { Step, Smooth };
 
 // Replaces one part's value at load: R ohms, C farads, L henries, Q betaF, D saturation current, INV threshold volts.
 struct PartOverride { std::string name; double value; };
@@ -56,16 +62,13 @@ public:
     double v(int node) const { return node > 0 ? x[node - 1] : 0.0; }
     int node(std::string_view name) const;     // -1 if absent
     int source(std::string_view name) const;   // V, I, TRIG or NOISE element; -1 if absent
-    // New value (amps for an I source). For a NOISE source, frac (0-1) says the step happened that fraction of
-    // a sample before the next step's time; V, I and TRIG sources change at once.
-    void setSource(int idx, double volts, double frac = 0.0);
+    // New value (amps for an I source), with what kind of change it is (Change). For a NOISE source, frac (0-1) says
+    // the step happened that fraction of a sample before the next step's time; V, I and TRIG sources change at once.
+    void setSource(int idx, double volts, Change kind, double frac = 0.0);
     double value(std::string_view part) const; // after overrides; NaN if absent
     int resistor(std::string_view name) const; // -1 if absent
-    // A resistor's new value (ohms > 0), from the next step() on. No allocation.
-    void setResistance(int idx, double ohms);
-    // The source or switch just changed jumped (an edge, not a sampled signal): the next step() solves it as a
-    // breakpoint (see step()). Held until that step(); reset() clears it.
-    void breakpoint() { brk = true; }
+    // A resistor's new value (ohms > 0), from the next step() on, with what kind of change it is. No allocation.
+    void setResistance(int idx, double ohms, Change kind);
     double resistance(int idx) const { return res[idx].r; } // the current value
     int sourceCount() const { return (int)src.size(); }
     double sourceValue(int idx) const { return src[idx].v; }
@@ -136,7 +139,7 @@ private:
     bool haveDc = false;
     bool havePrev = false;
     int beLeft = 0;                            // samples still to solve in step mode after a breakpoint (setH)
-    bool brk = false;                          // breakpoint() since the last step()
+    bool brk = false;                          // a Change::Step since the last step()
     std::vector<char> flipped;                 // gates already switched in the current edge
     double ampA0 = 1e5, ampGbw = 3e6, ampLo = 0.7, ampHi = 5.3;
     double vcritQ = 0, vcritD = 0;

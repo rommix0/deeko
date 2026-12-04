@@ -25,8 +25,8 @@ bool VoiceBlock::prepare(std::string_view netlist, const std::vector<PartOverrid
     if (roll.top >= 0 && roll.bottom >= 0) setPot(c, roll, speed);
     ohms = kOpen;
     lineRef = 0;
-    c.setResistance(rtrig, ohms);
-    c.setSource(trig, 0);
+    c.setResistance(rtrig, ohms, Change::Step); // (reset() clears the marks)
+    c.setSource(trig, 0, Change::Step);
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "DC operating point did not converge"; return false; }
     ok = true;
@@ -34,13 +34,12 @@ bool VoiceBlock::prepare(std::string_view netlist, const std::vector<PartOverrid
     return true;
 }
 
-void VoiceBlock::setTrigger(double lineVolts, bool selected)
+void VoiceBlock::setTrigger(double lineVolts, bool selected, Change kind)
 {
     if (!ok) return;
     const double r = !selected ? kOpen : lineVolts > kHalfSupply ? kHigh : kLowOhms;
-    if (r != ohms) {                           // the switch moved, or the line jumped through 6 V: a breakpoint
-        c.setResistance(rtrig, r);
-        c.breakpoint();
+    if (r != ohms) {                           // the switch moved, or the line crossed 6 V
+        c.setResistance(rtrig, r, Change::Step);
         ohms = r;
         lineRef = lineVolts;
         wake();
@@ -48,12 +47,12 @@ void VoiceBlock::setTrigger(double lineVolts, bool selected)
         lineRef = lineVolts;
         wake();
     }
-    c.setSource(trig, lineVolts);
+    c.setSource(trig, lineVolts, selected ? kind : Change::Smooth);   // released: RTRIG open, no breakpoint
 }
 
 void VoiceBlock::setNoise(double volts)
 {
-    if (ok && nz >= 0) c.setSource(nz, volts);
+    if (ok && nz >= 0) c.setSource(nz, volts, Change::Smooth);
 }
 
 void VoiceBlock::setSpeed(double trackFraction)

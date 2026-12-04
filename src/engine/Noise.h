@@ -48,7 +48,7 @@ constexpr double kNoiseLevel = 1e-8;
 
 // noise.cir's load parts and where each one's value lives: the voice's netlist and its part there.
 struct NoiseLoad { const char* load; const char* voice; const char* part; };
-constexpr NoiseLoad kLoads[] = {
+constexpr NoiseLoad kNoiseLoads[] = {
     { "C620", "charleston", "C620" }, { "R368", "charleston", "R368" }, { "C619", "charleston", "C619" }, { "R637", "charleston", "R637a" },
     { "C625", "snare", "C625" }, { "R645", "snare", "R645" }, { "C624", "snare", "C624" }, { "Rt644", "snare", "Rt644a" },
     { "C635", "cymbal1", "C635" }, { "R663", "cymbal1", "R663" }, { "C634", "cymbal1", "C634" }, { "Rt644b", "cymbal1", "Rt644a" },
@@ -59,11 +59,15 @@ constexpr NoiseLoad kLoads[] = {
 class Noise {
 public:
     // Loads circuits/noise.cir at kSimRate. Its load parts (the "; load:" lines: each noise voice's input path) take
-    // their values from the voices' netlists (kLoads), so noise.cir's copies aren't authoritative; voiceOv, overrides
+    // their values from the voices' netlists (kNoiseLoads), so noise.cir's copies aren't authoritative; voiceOv, overrides
     // of the voice named `voice` (voicesim's), reach its mirrored parts too. ov: overrides of noise.cir's parts, last.
     // Allocates. false if it doesn't load, a mirrored part is missing, or its DC point doesn't converge.
     bool prepare(std::string* err = nullptr, uint64_t seed = 1, const std::vector<PartOverride>& ov = {},
                  std::string_view voice = {}, const std::vector<PartOverride>& voiceOv = {});
+    // noise.cir's load values as overrides, read through kNoiseLoads (voice, voiceOv: as prepare). false, err naming
+    // the part, if one is missing. Allocates.
+    static bool loadValues(std::vector<PartOverride>& out, std::string* err = nullptr, std::string_view voice = {},
+                           const std::vector<PartOverride>& voiceOv = {});
     void setLevel(double amps) { level = amps; } // RMS of the junction's noise current (a tuning value)
     void step();                               // one sample
     double volts() const { return c.v(out); }  // Rt663's wiper: the noise line to the voices

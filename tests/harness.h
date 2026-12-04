@@ -32,7 +32,8 @@ constexpr double kPi = 3.14159265358979323846;
 
 // A requirement the model is known to miss (cond: the real one, e.g. the recording's figure). While cond is false it
 // prints GAP and counts a known gap (the summary line gives the count); once cond holds it fails, GAP CLOSED, so a
-// closed gap gets promoted to a CHECK instead of passing unnoticed.
+// closed gap gets promoted to a CHECK instead of passing unnoticed. A KNOWN_GAP states the target only, so pair each
+// with a regression CHECK or a bound that catches the model drifting or the measurement breaking (NaN, no strikes).
 #define KNOWN_GAP(cond, msg) \
     do { if (cond) { ++g_failures; std::printf("FAIL %s:%d [%s] GAP CLOSED %s: %s: promote to CHECK\n", __FILE__, __LINE__, g_current, #cond, std::string(msg).c_str()); } \
          else { ++g_gaps; std::printf("GAP %s:%d [%s] %s\n", __FILE__, __LINE__, g_current, std::string(msg).c_str()); } } while (0)

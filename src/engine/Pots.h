@@ -19,12 +19,12 @@ inline double taperA(double rot)
 // top: resistor from the high end to the wiper, bottom: wiper to the low end (Circuit::resistor indices).
 struct Pot { int top, bottom; double ohms; };
 
-// Each half at least 1 ohm so the matrix stays regular.
+// Each half at least 1 ohm so the matrix stays regular. A pot turns: no breakpoint.
 inline void setPot(Circuit& c, const Pot& p, double fraction)
 {
     const double f = std::clamp(fraction, 0.0, 1.0);
-    c.setResistance(p.top, std::max(1.0, (1 - f) * p.ohms));
-    c.setResistance(p.bottom, std::max(1.0, f * p.ohms));
+    c.setResistance(p.top, std::max(1.0, (1 - f) * p.ohms), Change::Smooth);
+    c.setResistance(p.bottom, std::max(1.0, f * p.ohms), Change::Smooth);
 }
 
 }

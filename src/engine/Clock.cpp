@@ -17,10 +17,9 @@ bool Clock::prepare(std::string* err)
     // Power-up: from that balanced point (both transistors on) the astable may never start, as a real one
     // switched on slowly can latch. Start from 0 V with the capacitors empty and switch the rail on.
     const int vcc = c.source("VCC");
-    c.setSource(vcc, 0);
+    c.setSource(vcc, 0, Change::Step);         // (reset() clears the mark)
     c.reset();
-    c.setSource(vcc, 5);
-    c.breakpoint();                            // the rail's step: the first sample solves it as one
+    c.setSource(vcc, 5, Change::Step);         // the rail's step: the first sample solves it as one
     prev = c.v(ckNode);
     level = prev > kTtlThreshold;
     frac = 0;

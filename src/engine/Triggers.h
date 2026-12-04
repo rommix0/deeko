@@ -26,6 +26,10 @@ public:
     double lineVolts(Voice v) const { return c.v(line[kPairOf[v]]); } // the pair's trigger line, whatever the switch
     bool selected(Voice v) const { return sel[kPairOf[v]][kLowerOf[v]]; }
     uint16_t rose() const { return up; }       // bit v: voice v's trigger crossed 6 V upward in the last step
+    // The pair's row line had a TTL edge in the last setRowLines, so its trigger line jumps in the next step (the
+    // impulse amplifier has no capacitors). A fact, where comparing the solved line's volts isn't: Newton's last bits
+    // churn between edges.
+    bool edge(Voice v) const { return edges >> kPairOf[v] & 1; }
     const Circuit& circuit() const { return c; }
 
 private:
@@ -34,6 +38,7 @@ private:
     bool sel[6][2] {};
     double prev[kVoices] {};
     uint16_t up = 0;
+    uint8_t edges = 0;
 };
 
 } // namespace deeko

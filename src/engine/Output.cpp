@@ -31,7 +31,7 @@ bool Output::prepare(std::string* err)
 void Output::setVoice(Voice v, double volts)
 {
     vin[v] = volts;
-    if (outNode >= 0) c.setSource(src[v], volts);
+    if (outNode >= 0) c.setSource(src[v], volts, Change::Smooth);   // a sampled signal
 }
 
 void Output::setVoice2(Voice v, double volts)
@@ -39,7 +39,7 @@ void Output::setVoice2(Voice v, double volts)
     if (v != Snare && v != RollingDrum) return;
     const int k = v == RollingDrum;
     vin2[k] = volts;
-    if (outNode >= 0) c.setSource(src2[k], volts);
+    if (outNode >= 0) c.setSource(src2[k], volts, Change::Smooth);
 }
 
 // Each pot's top is its bus (or C640) end: rotation 1 puts the wiper there.
