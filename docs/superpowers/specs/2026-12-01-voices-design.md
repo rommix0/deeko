@@ -528,6 +528,21 @@ board's printed 2,2nF (a reading) and CYMBAL 1 with R663 drawn 1M taken as 1.195
 departure). The user: "B for both". Option F's departures are reverted. A test now holds each
 metal's level re the SNARE to the recording's, so peak-matched listening can't hide it again.
 
+### Round 10, 2026-12-03: the pattern round
+
+The sale video's bars 5-6 against ours (`sale_bar1.txt`, SPEED at the video's 164.2 ms step,
+every row level at 1), peak-matched over the whole bar; our onsets within 3 ms of the
+recording's. Rows A, B, D and E sit within 1.5 dB of each other, as in the recording; CYMBAL 1's
+8-15.5 kHz within about 1 dB (12 dB light before round 9); the CLAVE perhaps 4 dB quiet (its
+band shared with the cymbal, so uncertain). The user: "Accepted". Row levels stay at the
+drawing's, no per-row trim.
+
+Found by the whole-machine checks (Task 10) and fixed at their cause: the solver's
+pseudo-transient fallback stalled at the ghost of a fold (the roll's timer where its hold ends)
+and stopped on a small step rather than a solved circuit, and the clock had committed an
+unsettled sample about once a period below SPEED 0.9. `Machine::capHits()` now counts every
+circuit; a SPEED sweep 0.3-1.0 holds it at 0.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
