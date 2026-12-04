@@ -507,6 +507,12 @@ regression pins beside the recordings' figures; the snare and roll falling edges
 the metals' -25 dB; a missing netlist is an error. Left for later, since each changes the
 sound: taking the warp off the hi-hat's and CYMBAL 1's above-band tanks, and oversampling.
 
+### Round 8, 2026-12-03: SNARE (option B), TRIANGLE, ROLLING DRUM (option F)
+
+The roll with option F applied hits every 42.1 ms (recording 43.6), 9 hits, the last at
+340 ms, a tone-only click 55% of the way between hits; the suite checks the recording's rate
+and hit count. The user: "All accepted". All twelve voices are accepted by ear.
+
 ## Calls made by the designer (open to correction)
 
 - One netlist and solver per voice; the roll's re-strike circuit inside the ROLLING DRUM's.
