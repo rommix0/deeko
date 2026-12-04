@@ -257,43 +257,75 @@ bool schmittLowAt(Circuit& c, double v)
     for (int i = 1; i <= 2000; ++i) { c.setSource(s, v * i / 2000.0, Change::Smooth); c.step(); }
     return c.v(c.node("c2")) < 6 && c.capHits() == 0;
 }
-}
 
-// jump() across a fold: the Schmitt trigger ramped to just below its upper fold (bisection, keeping only runs with no
-// cap hit), then VIN steps 50 uV past it, into the ghost (the old state's root has only just vanished, the residual
-// is flat). The sample lands on the only root there (the one reached from far above, every node within 1 uV), with
-// no cap hit, within 50 pseudo-steps: 34 (MSVC; 34-55 at 15-100 uV past), 37 (GCC). With SER capped at 1 (min(1.0,
-// f/fPrev)) 70 on both (MSVC 67-136, growing toward the fold). Within ~10 uV both rules take a cap hit: the stop test's known
-// limit (Circuit::jump()).
-TEST(test_circuit_jump_crosses_a_fold)
+// The upper fold: the highest VIN a ramp leaves Q2 conducting at with no cap hit (bisection).
+double schmittFold()
 {
-    constexpr double kPast = 50e-6;
     double lo = 0, hi = 12;
     for (int i = 0; i < 60; ++i) {
         Circuit c;
         const double m = 0.5 * (lo + hi);
         if (schmittLowAt(c, m)) lo = m; else hi = m;
     }
+    return lo;
+}
+
+// One sample stepping VIN from the fold to past volts beyond it: its pseudo-steps, cap hits, and the largest node
+// difference from the high state reached from far above (DC at VIN 6 V, its only state, ramped down).
+struct FoldCross { long long steps, caps; double err; bool ok; };
+FoldCross crossSchmittFold(double fold, double past)
+{
     Circuit c;
-    CHECK(schmittLowAt(c, lo), "low just below the fold");
+    const bool low = schmittLowAt(c, fold);
     const long long steps0 = c.jumpSteps();
-    c.setSource(c.source("VIN"), lo + kPast, Change::Smooth);
+    c.setSource(c.source("VIN"), fold + past, Change::Smooth);
     c.step();
-    const long long steps = c.jumpSteps() - steps0;
-    Circuit ref;                                   // the high state, from far above: DC at VIN 6 V (its only state), ramped down
+    Circuit ref;
     ref.load(kSchmitt);
     const int rs = ref.source("VIN");
     ref.setSource(rs, 6.0, Change::Smooth);
     ref.reset();
-    for (int i = 1; i <= 2000; ++i) { ref.setSource(rs, 6.0 + (lo + kPast - 6.0) * i / 2000.0, Change::Smooth); ref.step(); }
+    for (int i = 1; i <= 2000; ++i) { ref.setSource(rs, 6.0 + (fold + past - 6.0) * i / 2000.0, Change::Smooth); ref.step(); }
     double err = 0;
     for (int n = 1; n < c.nodeCount(); ++n) err = std::max(err, std::fabs(c.v(n) - ref.v(n)));
-    std::printf("     fold at VIN %.9f V; 50 uV past it: %lld pseudo-steps, c2 %.4f V (from above %.4f), largest node "
-                "difference %.2g V, cap hits %lld\n", lo, steps, c.v(c.node("c2")), ref.v(ref.node("c2")), err, c.capHits());
-    CHECK(ref.dcConverged() && ref.capHits() == 0 && ref.v(ref.node("c2")) > 6, "the reference sits on the high state");
-    CHECK(err < 1e-6, "lands on the root reached from above");
-    CHECK(c.capHits() == 0, "no cap hit");
-    CHECK(steps > 0 && steps <= 50, "jump() crossed, within 50 pseudo-steps");
+    return { c.jumpSteps() - steps0, c.capHits(), err,
+             low && ref.dcConverged() && ref.capHits() == 0 && ref.v(ref.node("c2")) > 6 };
+}
+}
+
+// jump() across a fold: the Schmitt trigger ramped to just below its upper fold, then VIN steps 50 uV past it, into
+// the ghost (the old state's root has only just vanished, the residual is flat). The sample lands on the only root
+// there (the one reached from far above, every node within 1 uV), with no cap hit, within 50 pseudo-steps: 37
+// (MSVC), 40 (GCC). With SER capped at 1 (min(1.0, f/fPrev)) 70 on both (MSVC 67-136 at 15-100 uV past, growing
+// toward the fold).
+TEST(test_circuit_jump_crosses_a_fold)
+{
+    const double fold = schmittFold();
+    const FoldCross r = crossSchmittFold(fold, 50e-6);
+    std::printf("     fold at VIN %.9f V; 50 uV past it: %lld pseudo-steps, largest node difference from the high state "
+                "%.2g V, cap hits %lld\n", fold, r.steps, r.err, r.caps);
+    CHECK(r.ok, "low just below the fold; the reference sits on the high state");
+    CHECK(r.err < 1e-6, "lands on the root reached from above");
+    CHECK(r.caps == 0, "no cap hit");
+    CHECK(r.steps > 0 && r.steps <= 50, "jump() crossed, within 50 pseudo-steps");
+}
+
+// jump() on a shallow ghost: VIN 1-10 uV past the fold. There a large ptG pins the nodes, so a pseudo-step falls under
+// kTol at once although the plain circuit has no root nearby; jump() used to stop there, the plain solve failed and
+// the sample took a cap hit (every offset here). It now stops only when the plain circuit solves: the right root,
+// no cap hit, within 100 pseudo-steps (MSVC 43-67, GCC 23-64).
+TEST(test_circuit_jump_shallow_ghost)
+{
+    const double fold = schmittFold();
+    for (double uv : { 1.0, 2.0, 3.0, 5.0, 7.0, 10.0 }) {
+        const FoldCross r = crossSchmittFold(fold, uv * 1e-6);
+        std::printf("     %2.0f uV past the fold: %lld pseudo-steps, largest node difference %.2g V, cap hits %lld\n", uv,
+                    r.steps, r.err, r.caps);
+        CHECK(r.ok, "low just below the fold; the reference sits on the high state");
+        CHECK(r.err < 1e-6, "lands on the root reached from above");
+        CHECK(r.caps == 0, "no cap hit");
+        CHECK(r.steps > 0 && r.steps <= 100, "jump() crossed, within 100 pseudo-steps");
+    }
 }
 
 namespace {
@@ -817,10 +849,11 @@ TEST(test_clock_period_vs_speed)
 }
 
 // A fixed-step astable repeats itself: over 12 s, single periods within 0.05 ms of each other and each edge
-// within 0.1 ms of k x the mean period, with no failed solver samples. 0.94 is about the demo video's 122 ms.
+// within 0.1 ms of k x the mean period, with no failed solver samples. 0.94 is about the demo video's 122 ms; 0.5
+// (render's default) took a cap hit about once a period before jump() stopped only on a plain solve (0.3-0.85 did).
 TEST(test_clock_period_steady)
 {
-    for (double rot : { 0.0, 0.94, 1.0 }) {
+    for (double rot : { 0.0, 0.5, 0.94, 1.0 }) {
         Clock k;
         k.setSpeed(rot);
         CHECK(k.prepare(), "prepare");

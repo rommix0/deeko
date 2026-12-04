@@ -859,9 +859,10 @@ bool Circuit::subStep(double hh, int depth)
 // and SER capped at 1 stalls on a flat residual, the ghost of a fold whose old state has only just vanished
 // (the ROLLING DRUM's astable as its hold ends: ptG held still, the iterate crawled ~1e-4 V a step and the 400
 // ran out). ptG bottoms out at kGmin; a pseudo-step that doesn't converge multiplies it by 4.
-// Known limit: the stop test (a pseudo-step under kTol) measures the step, not the plain residual, so at a large
-// ptG it can pass on a shallow ghost (within ~1e-5 V of a fold) and the plain solve after it then fails: a
-// counted cap hit (test_circuit_jump_crosses_a_fold).
+// Stop: a pseudo-step under kTol says only that ptG held the nodes still. At a large ptG that also happens on a
+// shallow ghost (within ~1e-5 V of a fold, where the plain circuit has no root nearby), so jump() returns only once
+// the plain circuit solves from there; when it doesn't, pseudo-time goes on (test_circuit_jump_shallow_ghost).
+// Running out of the 400 pseudo-steps is the last resort: false, and the caller commits the iterate as a cap hit.
 bool Circuit::jump()
 {
     double g = 0.1, fPrev = -1;
@@ -875,7 +876,11 @@ bool Circuit::jump()
         if (!ok) { restoreState(); g *= 4; continue; }
         double d = 0;
         for (int i = 0; i < nNodes; ++i) d = std::max(d, std::fabs(x[(size_t)i] - xSave[(size_t)i]));
-        if (d < kTol) return solve(false, kMaxIter);
+        if (d < kTol) {                         // stop when the plain circuit solves, not when the step is small
+            saveState();
+            if (solve(false, kMaxIter)) return true;
+            restoreState();                     // a shallow ghost: keep going in pseudo-time
+        }
         const double f = g * d;                 // the plain circuit's largest residual current here
         if (fPrev > 0) g = std::max(g * std::min(0.5, f / fPrev), kGmin);
         fPrev = f;
