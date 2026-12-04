@@ -43,9 +43,12 @@ public:
     // Loads the netlists (allocates). Again later (a new host rate): the analog state and timing restart, while
     // the step memory, START/STOP, time signature, HOLD, selects and pots are kept.
     bool prepare(double hostSr, std::string* err = nullptr);
-    // Tool and tuning hook (render --set), after prepare(): re-prepares voice v with part overrides; for a noise voice
-    // the noise line too, with v's overrides mirrored onto its load parts (seed 1, as prepare's). Allocates; not for
-    // the audio thread or the app. false (err) if either doesn't load.
+    // Tool and tuning hook (render --set), after prepare() and before process(): re-prepares voice v with part
+    // overrides; for a noise voice the noise line too, with v's overrides mirrored onto its load parts (seed 1, as
+    // prepare's); then the output stage's DC point from every voice's rest output, as prepare() does. noise.cir mirrors
+    // one voice's overrides: on a second noise voice the first one's mirrored loads go back to their netlist values.
+    // Resets the cap-hit counters of the voice, the noise line (for a noise voice) and the output stage. Allocates;
+    // not for the audio thread or the app. false (err) if one doesn't load.
     bool prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err = nullptr);
     void setControls(const Controls& c);
     // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
@@ -59,7 +62,8 @@ public:
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
     // Samples the solver couldn't converge (each committed a failed iterate), over every circuit: clock, trigger
-    // amplifiers, noise generator, voices and output stage. Since the last prepare().
+    // amplifiers, noise generator, voices and output stage. Since the last prepare() (prepareVoice() resets the counts
+    // of the circuits it re-prepares).
     long long capHits() const
     {
         return clock.circuit().capHits() + triggers.circuit().capHits() + noise.circuit().capHits() + voices.capHits()
@@ -70,6 +74,7 @@ public:
 private:
     void apply(const Controls& c, bool all);
     void event(const PanelEvent& e);
+    bool prepareOutput(std::string* err);
 
     Clock clock;
     StepCounter counter;

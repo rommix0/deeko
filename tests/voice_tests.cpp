@@ -868,8 +868,10 @@ TEST(test_metals_tuned)
 // then the next bar's 1), its select pressed, row levels at 1, SPEED kSpeed, 48 kHz. Each hit's sample peak over the
 // 60 ms from its trigger's audio, the median over the hits, in dB re the SNARE's run the same way. Against the
 // recording's solo runs by the same measure (hits/index.csv's hits with a 100 ms gap or more, measured 2026-12-03:
-// CHARLESTON +10.7, CYMBAL 1 +3.6, CYMBAL 2 +11.5 dB re the SNARE), within 6 dB. Peak-matched A/Bs hide a voice's
-// level: round 5's option F left the hi-hat and CYMBAL 1 36 and 42 dB short, and nobody heard it.
+// CHARLESTON +10.7, CYMBAL 1 +3.6, CYMBAL 2 +11.5 dB re the SNARE), within 6 dB: the recording's row faders are
+// unknown, and the window absorbs that. Peak-matched A/Bs hide a voice's level: round 5's option F left the hi-hat
+// and CYMBAL 1 37.0 and 42.2 dB short by this measure (pk60; Task 10's 2 ms peak gave about 36 and 41), and nobody
+// heard it.
 TEST(test_metals_level)
 {
     struct Want { Voice v; double recordedDb; };
@@ -912,6 +914,42 @@ TEST(test_metals_level)
                     w.recordedDb - rel);
         CHECK(std::isfinite(rel) && std::fabs(rel - w.recordedDb) <= 6, name + ": its level re the SNARE within 6 dB of the recording's");
         CHECK(caps == 0, name + ": no cap hits");
+    }
+}
+
+// Machine::prepareVoice (render --set) on a voice that reaches its mixing resistor DC-coupled, with an override that
+// moves its rest output: the output stage's DC point and the removed dc follow it, so the stopped machine is as silent
+// from its first sample as after prepare() alone (review of 1721a8e: the old DC point stayed, and the output started
+// off its rest and settled).
+TEST(test_machine_prepare_voice_dc)
+{
+    struct Case { Voice v; PartOverride ov; };
+    const Case kCases[] = { { BassDrum, { "Q601", 420 } }, { Clave, { "R631", 15.75e3 } } };
+    auto quiet = [](Machine& m) {
+        std::vector<float> y(4800);   // 0.1 s at 48 kHz
+        m.process(y.data(), (int)y.size(), nullptr, 0);
+        double peak = 0;
+        for (float s : y) peak = std::max(peak, (double)std::fabs(s));
+        return peak;
+    };
+    Controls c;
+    for (float& l : c.rowLevel) l = 1;
+    c.volume = 1;
+    for (const Case& k : kCases) {
+        const std::string name = kNetlist[k.v];
+        VoiceBlock a, b;
+        std::string err;
+        CHECK(a.prepare(circuitText(kNetlist[k.v]), {}, &err) && b.prepare(circuitText(kNetlist[k.v]), { k.ov }, &err), err);
+        Machine plain, set;
+        plain.setControls(c);
+        set.setControls(c);
+        CHECK(plain.prepare(48000, &err) && set.prepare(48000, &err), "prepare: " + err);
+        CHECK(set.prepareVoice(k.v, { k.ov }, &err), "prepareVoice: " + err);
+        const double p0 = quiet(plain), p1 = quiet(set);
+        std::printf("     %-9s %s %g moves its rest output %+.4f V; stopped machine's peak over 0.1 s: %.3g after prepare(), "
+                    "%.3g after prepareVoice()\n", name.c_str(), k.ov.name.c_str(), k.ov.value, b.out() - a.out(), p0, p1);
+        CHECK(std::fabs(b.out() - a.out()) > 1e-4, name + ": the override moves the rest output");
+        CHECK(p1 <= std::max(1e-6, 2 * p0), name + ": silent from the first sample, as after prepare()");
     }
 }
 

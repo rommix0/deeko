@@ -13,12 +13,7 @@ bool Machine::prepare(double hostSr, std::string* err)
     apply(ctl, true);
     if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !voices.prepare(err)) return false;
     noise.setLevel(kNoiseLevel);
-    for (int v = 0; v < kVoices; ++v) {        // the voices' rest outputs, in place for the output's DC point
-        output.setVoice((Voice)v, voices[(Voice)v].out());
-        output.setVoice2((Voice)v, voices[(Voice)v].out2());
-    }
-    if (!output.prepare(err)) return false;
-    dc = output.out();
+    if (!prepareOutput(err)) return false;
     rs.prepare(hostSr);
     counter.clock(clock.ck());
     nFired = 0;
@@ -28,9 +23,22 @@ bool Machine::prepare(double hostSr, std::string* err)
 bool Machine::prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err)
 {
     if (!voices[v].prepare(circuitText(kNetlist[v]), ov, err)) return false;
-    if (!voices[v].usesNoise()) return true;
-    if (!noise.prepare(err, 1, {}, kNetlist[v], ov)) return false;
-    noise.setLevel(kNoiseLevel);
+    if (voices[v].usesNoise()) {
+        if (!noise.prepare(err, 1, {}, kNetlist[v], ov)) return false;
+        noise.setLevel(kNoiseLevel);
+    }
+    return prepareOutput(err);   // the voice's rest level may have moved: the output's DC point and dc follow it
+}
+
+// The voices' rest outputs, in place for the output's DC point; dc is the output there.
+bool Machine::prepareOutput(std::string* err)
+{
+    for (int v = 0; v < kVoices; ++v) {
+        output.setVoice((Voice)v, voices[(Voice)v].out());
+        output.setVoice2((Voice)v, voices[(Voice)v].out2());
+    }
+    if (!output.prepare(err)) return false;
+    dc = output.out();
     return true;
 }
 
