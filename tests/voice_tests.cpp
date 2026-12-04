@@ -1173,8 +1173,8 @@ TEST(test_roll_restrike)
 // SPEED's ganged half Dw901/1 sits in the roll's hold circuit (it biases Tr631, the hold cap's sink), not in its
 // astable, as drawn: the re-strike period at SPEED 0.95 is the one at 0.85 (within 2%), and the hold, so the roll, is
 // longer at 0.95 (round 7's lug order: the roll lengthens as SPEED turns up, the only order that reaches the
-// recording's whole-step rolls; the drawing has no lug order). The brief's "the period is shorter at
-// 0.95" doesn't hold for the drawing (Task 8 report).
+// recording's whole-step rolls; the drawing has no lug order). The plan's "the period is shorter at
+// 0.95" doesn't hold for the drawing: SPEED's half doesn't reach the astable.
 TEST(test_roll_speed_direction)
 {
     const TrioRun a = trioAlone(RollingDrum, 1.5, samples(0.01), kGateSamples, 0.85),

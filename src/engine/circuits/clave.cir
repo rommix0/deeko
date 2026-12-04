@@ -5,8 +5,7 @@
 * drawing (page 11) prints R630 56K and C613/C614 2,7nF; either lowers the ring further.
 * By-ear departure (round 1, 2026-12-02; the user hears the recording's click as the clave, off): R631 56K is taken
 * as 15K, R630's value, which makes the R arm equal as in the other five ringers. The smallest single-value change
-* tried that reaches the recording's pitch and decay with the trimmer and tolerances (the Task 5 report lists the
-* rest). It then sits at a tolerance corner: R630, R631 -5%, C613, C614, C616 -10%.
+* tried that reaches the recording's pitch and decay with the trimmer and tolerances. It then sits at a tolerance corner: R630, R631 -5%, C613, C614, C616 -10%.
 * Topology (the same in all six ringers): a common-emitter NPN with a twin-T from collector to base. The collector
 * couples through C615 into node a; from a, the R arm (R631, R630, with C616 from their middle m to ground) and the
 * C arm (C614, C613, its middle k to ground through R625 and R626) both reach the base. R628 (collector to base)
