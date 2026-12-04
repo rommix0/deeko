@@ -159,7 +159,6 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
     std::istringstream in { std::string(netlist) };
     std::string raw;
     int lineNo = 0;
-    std::vector<int> warpLine;   // source line of each warp= coil, in ind order
     while (std::getline(in, raw)) {
         ++lineNo;
         if (const auto c = raw.find(';'); c != std::string::npos) raw.resize(c);
@@ -217,11 +216,11 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
         const char kind = (char)std::toupper((unsigned char)t[0][0]);
         switch (kind) {
         case 'R': case 'C': case 'L':
-            if ((t.size() != 4 && !(kind == 'L' && t.size() == 5 && t[4].rfind("warp=", 0) == 0)) || !parseValue(t[3], val) || val <= 0)
+            if ((t.size() != 4 && !(kind == 'L' && t.size() == 5 && t[4].rfind("warp=", 0) == 0 && t[4].size() > 5)) || !parseValue(t[3], val) || val <= 0)
                 return fail(lineNo, "expected " + std::string(1, kind) + "<name> a b value" + (kind == 'L' ? " [warp=<Cname>]" : ""));
             if (kind == 'R') res.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
             else if (kind == 'C') cap.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), val });
-            else { ind.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val }); if (t.size() == 5) { ind.back().warp = t[4].substr(5); warpLine.push_back(lineNo); } }
+            else { ind.push_back({ t[0], nodeIndex(t[1]), nodeIndex(t[2]), -1, val }); ind.back().line = lineNo; if (t.size() == 5) ind.back().warp = t[4].substr(5); }
             break;
         case 'I':
             if (t.size() != 4 || !parseValue(t[3], val)) return fail(lineNo, "expected I<name> a b amps");
@@ -258,31 +257,31 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
         for (const auto& d : dio)
             for (int n : { d.a, d.k }) if (n != 0 && (n == c.a || n == c.b)) c.diode = true;
     for (const auto& o : ov) {
-        bool found = false;
-        for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = true; }
-        for (auto& c : cap) if (c.name == o.name) { c.c = o.value; found = true; }
-        for (auto& l : ind) if (l.name == o.name) { l.l = o.value; found = true; }
+        bool found = false, rcl = false;
+        for (auto& r : res) if (r.name == o.name) { r.r = o.value; found = rcl = true; }
+        for (auto& c : cap) if (c.name == o.name) { c.c = o.value; found = rcl = true; }
+        for (auto& l : ind) if (l.name == o.name) { l.l = o.value; found = rcl = true; }
         for (auto& q : bjt) if (q.name == o.name) { q.bf = o.value; found = true; }
         for (auto& d : dio) if (d.name == o.name) { d.is = o.value; found = true; }
         for (auto& g : inv) if (g.name == o.name) { g.vth = o.value; found = true; }
         if (!found) { if (err) *err = "override " + o.name + ": no such part"; return false; }
+        // An R, C or L of 0 or less has no circuit (an L or C of 0 puts a warp's f0 at infinity), as the netlist's own values.
+        if (rcl && !(o.value > 0)) { if (err) *err = "override " + o.name + ": value must be > 0"; return false; }
     }
     // Prewarp from the values in use (after overrides), so a tuned tank still rings at 1/(2 pi sqrt(LC)): the trapezoidal rule rings an LC at (fs/pi) atan(pi f0 / fs).
     {
-        size_t w = 0;
         for (auto& l : ind) {
             if (l.warp.empty()) continue;
             const Cap* c = nullptr;
             for (const auto& q : cap) if (q.name == l.warp) c = &q;
-            if (!c) return fail(warpLine[w], "warp: no capacitor " + l.warp);
+            if (!c) return fail(l.line, "warp: no capacitor " + l.warp);
             const double f0 = 1 / (2 * 3.14159265358979323846 * std::sqrt(l.l * c->c));
             // At or above sr/2 the tangent folds over (k would come out wrong, even > 1): no prewarp can place it.
             if (f0 >= sr / 2)
-                return fail(warpLine[w], "warp: " + l.name + " with " + l.warp + " rings at " + std::to_string((long)std::lround(f0))
+                return fail(l.line, "warp: " + l.name + " with " + l.warp + " rings at " + std::to_string((long)std::lround(f0))
                             + " Hz, at or above half the sim rate (" + std::to_string((long)std::lround(sr / 2)) + " Hz)");
             const double fw = sr / 3.14159265358979323846 * std::tan(3.14159265358979323846 * f0 / sr);
             l.k = (f0 / fw) * (f0 / fw);
-            ++w;
         }
     }
     for (auto& d : dio) d.vc = d.n * kVt * std::log(d.n * kVt / (1.41421356 * d.is));   // pnjlim's critical voltages
@@ -956,8 +955,8 @@ void Circuit::reset()
         for (auto& d : dio) d.vd = 0;
         for (auto& q : bjt) q.vbe = q.vbc = 0;
     };
-    // From the last DC solution if there is one (a sleeping block's wake, on the audio thread: a few iterations),
-    // else from zero.
+    // From the last DC solution if there is one (a reset after load()'s own, as a prepare() that changes a source or
+    // pot after loading does: a few iterations), else from zero. Not used on a sleeping block's wake.
     if (haveDc) {
         x = xDc;
         for (size_t i = 0; i < dio.size(); ++i) dio[i].vd = jDc[i];
@@ -1001,7 +1000,7 @@ void Circuit::reset()
 // voices' input diodes. It would miss a capacitor charged within a sample through a transistor junction alone (a cap
 // on an emitter follower's emitter with no diode, a base-coupling cap). The voices built so far charge theirs through
 // diodes (the metals' envelope tests hold); a netlist that charges one through a transistor alone needs this rule
-// extended. Everything else keeps the trapezoidal rule. Whole-circuit backward Euler (R19-R22) also damped every
+// extended. Everything else keeps the trapezoidal rule. Whole-circuit backward Euler (Task 7's first step rule) also damped every
 // ringing LC by 1 / sqrt(1 + (w h)^2) a sample: a tank ringing at 34 kHz lost 15 dB in the two samples, at the
 // trigger's falling edge too, which is an audible click in a metal's noise body (round 5). The Steps: the clock's
 // power-up (Clock::prepare), each row line's TTL edge (Triggers::setRowLines), and a voice's trigger (VoiceBlock::

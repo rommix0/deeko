@@ -104,7 +104,7 @@ private:
     // An I source (amps) has no equation row (row -1).
     struct Src { std::string name; int p, m, row; double v; bool blep = false; double level = 0, corr = 0; bool amps = false; };
     // An inductor's equation row: v(a) - v(b) - req i = rhs; req = 2L/h (trapezoidal) or L/h (backward Euler), 0 at DC.
-    struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; std::string warp; double k = 1; };   // k: prewarp factor on l
+    struct Ind { std::string name; int a, b, row; double l, req = 0, i = 0, v = 0; std::string warp; double k = 1; int line = 0; };   // k: prewarp factor on l; line: its source line (load's errors)
     struct Inv { std::string name; int in, src; double vdd, vth, vinPrev = 0; bool high = true; };
     struct Amp { std::string name; int inp, inn, out, p, row; double vpLin = 0; };
 

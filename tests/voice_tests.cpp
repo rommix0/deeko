@@ -150,7 +150,7 @@ TEST(test_voice_sleeps_with_line_held_high)
     CHECK(!b.asleep(), "still awake after a step");
 }
 
-// R1: a block never loaded is silent and counts as asleep (Machine's golden hash covers the rest).
+// A block never loaded is silent and counts as asleep (Machine's golden hash covers the rest).
 TEST(test_voice_missing_netlist_is_silent)
 {
     VoiceBlock b;
@@ -655,7 +655,7 @@ TEST(test_metals_select_onto_high_line)
 // current through the coil, rings within 0.5% of its pinned 1/(2 pi sqrt(LC)) (Metal::hz): rising zero crossings
 // over 20 periods from 1 ms. The metals', then the SNARE's, TRIANGLE's and ROLLING DRUM's (Task 8, as drawn: L602 and
 // L606 250 mH with 2.2 nF, L604 25 mH with 22 nF, all 6786.4 Hz; Task 9 tuned the TRIANGLE's to 27.5 mH with 24.2 nF,
-// 6169.4 Hz, its RL604 200 ohms pulling the ring 0.4% under it; R36 tuned the ROLLING DRUM's to 225 mH with
+// 6169.4 Hz, its RL604 200 ohms pulling the ring 0.4% under it; round 7 tuned the ROLLING DRUM's to 225 mH with
 // 1.98 nF, 7540.4 Hz).
 TEST(test_tanks_resonance)
 {
@@ -795,7 +795,7 @@ TEST(test_metals_report)
         CHECK(std::isfinite(leak) && leak < 1e-3, name + ": leak at rest finite and under -60 dB");
         CHECK(std::isfinite(strike) && strike > 10 * leak, name + ": the strike stands over the rest");
         CHECK(std::isfinite(edge) && edge < strike * std::pow(10.0, -25 / 20.0),
-              name + ": the gate's falling edge adds under -25 dB re the strike (round 5: the click R29 removed)");
+              name + ": the gate's falling edge adds under -25 dB re the strike (round 5: the click the diode-node step rule removed)");
         CHECK(a.caps == 0 && h.caps == 0, name + ": no cap hits");
     }
 }
@@ -804,14 +804,14 @@ TEST(test_metals_report)
 // time and the spectral centroid below 16 kHz, regression pins within 10% of the tuned voice's (Task 7, measured with
 // this test at the commit): they catch a change, not a move away from the recording. Beside each body pin the test
 // prints the recording's -20 dB time (the spec: hi-hat 60 ms, CYMBAL 1 216 ms, CYMBAL 2 317 ms) and the gap. CYMBAL 1's
-// shortfall (about -12% since round 9; -27% with round 5's option F) is accepted by ear: a documented gap, not a KNOWN_GAP. Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
+// shortfall (about -12% since round 9; -27% with round 5's option F) is accepted by ear: a documented gap, not checked. Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
 // it stands over a tenth of that. Like tools/voicecheck.py's body_measure but on the whole band: without its 1 kHz
 // high-pass (our render has no hum) or its 16 kHz low-pass. Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
 TEST(test_metals_tuned)
 {
     struct Pin { Voice v; double bodyMs, centroidHz, recordedMs; };
     // Measured by this test at the tuning commit (2026-12-02, MSVC). CYMBAL 2 re-pinned at round 4 (its body level,
-    // R24: the body held closer to the recording's from 50 to 300 ms, so the -20 dB time moves out; was 306.5 / 7575).
+    // the user: too quiet; the body held closer to the recording's from 50 to 300 ms, so the -20 dB time moves out; was 306.5 / 7575).
     // The hi-hat and CYMBAL 1 re-pinned at round 5 (option F: the tanks above the band and less VCA base current, for
     // the recordings' 1-16 kHz 1/3 octaves; was 59.4 / 12273 and 189.9 / 10679). CYMBAL 1's body is now short of the
     // recording's 216 ms (the spec; body_measure gave 214), as option F was when picked, by ear. The hi-hat's centroid re-pinned after the review
@@ -962,7 +962,7 @@ const int kGateSamples = (int)std::lround(kGateMs * 1e-3 * kSimRate);
 // A trio voice alone with the noise line running (as metalAlone) and SPEED's ganged half at taperA(speed), driven as
 // voicesim drives it: line low, high from `on` for `len` samples (len < 0: high to the end), then low. y: out + RMIX /
 // RMIX2 x out2 (voicesim's mix); out1, out2: each output alone; each less its level at the sample before `on`. The ROLLING DRUM's
-// strikes: its hits (round 7, R38: hits, not clicks), the samples its envelope C674 (node env) starts rising at: tn's
+// strikes: its hits (round 7: hits, not clicks), the samples its envelope C674 (node env) starts rising at: tn's
 // rise re-fires it through D621 (the noise burst) and kicks the tone; tn's fall only kicks the tone (a click, not
 // counted). From `on`. clicks: the samples tn falls through 6 V at (R760 pulls it to 12 V), from `on`. hold: samples
 // from the line's fall until
@@ -1020,7 +1020,7 @@ TrioRun trioAlone(Voice v, double secs, int on, int len, double speed = kSpeed)
 }
 
 // The mean re-strike period from the second strike on: the first lands wherever the astable's phase was when the
-// gate opened (it is frozen while the voice sleeps), so its interval to the next is a part of a period (R36: 0.35 ms
+// gate opened (it is frozen while the voice sleeps), so its interval to the next is a part of a period (round 7's noise tuning: 0.35 ms
 // after the edge, against 9.3 ms before, moved the mean at SPEED 0.85 by 2.7%).
 double meanPeriodMs(const std::vector<int>& s)
 {
@@ -1138,7 +1138,7 @@ TEST(test_second_outputs)
     }
 }
 
-// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it (Task 9, round 7, R38), its hits counted by
+// The ROLLING DRUM at SPEED 0.904572, driven as voicesim drives it (Task 9, round 7), its hits counted by
 // trioAlone (the envelope re-fired at tn's rise; tn's fall only kicks the tone, a click). The requirement is the
 // recording's, counted the same way (its >4 kHz noise rising at a hit, not at a click): a hit every 43.6 ms within 5%
 // (its >4 kHz envelope repeats at 43-44 ms) and 7-9 hits, the last at 307-351 ms. Its events, 21.6-21.9 ms apart,
@@ -1172,7 +1172,7 @@ TEST(test_roll_restrike)
 
 // SPEED's ganged half Dw901/1 sits in the roll's hold circuit (it biases Tr631, the hold cap's sink), not in its
 // astable, as drawn: the re-strike period at SPEED 0.95 is the one at 0.85 (within 2%), and the hold, so the roll, is
-// longer at 0.95 (ruling R34's lug order: the roll lengthens as SPEED turns up, the only order that reaches the
+// longer at 0.95 (round 7's lug order: the roll lengthens as SPEED turns up, the only order that reaches the
 // recording's whole-step rolls; the drawing has no lug order). The brief's "the period is shorter at
 // 0.95" doesn't hold for the drawing (Task 8 report).
 TEST(test_roll_speed_direction)
@@ -1183,7 +1183,7 @@ TEST(test_roll_speed_direction)
     std::printf("     rollingdrum: SPEED 0.85: %zu strikes every %.2f ms, hold %.2f ms; SPEED 0.95: %zu strikes every %.2f ms, "
                 "hold %.2f ms\n", a.strikes.size(), pa, ms(a.hold), b.strikes.size(), pb, ms(b.hold));
     CHECK(std::isfinite(pa) && std::isfinite(pb) && std::fabs(pb / pa - 1) < 0.02, "the period doesn't follow SPEED");
-    CHECK(a.hold > 0 && b.hold > 0 && b.hold > a.hold, "the roll is longer at SPEED 0.95 than at 0.85 (R34)");
+    CHECK(a.hold > 0 && b.hold > 0 && b.hold > a.hold, "the roll is longer at SPEED 0.95 than at 0.85 (round 7's lug order)");
     CHECK(a.caps == 0 && b.caps == 0, "no cap hits");
 }
 
@@ -1207,7 +1207,7 @@ TEST(test_roll_speed_extremes)
 // recordings' whines; all three have a 6.8 kHz tank), its tone (the SNARE's and ROLLING DRUM's twin-T rings on out2,
 // the ROLLING DRUM's after its last strike; the TRIANGLE's two partials), whether it sleeps after its strike, and its
 // falling edge (the run with the step line's usual high time minus the same run with the line held high, over 20 ms
-// after the fall), held to the metals' -25 dB re the strike (test_metals_report: the R29 gate click; the SNARE's noise
+// after the fall), held to the metals' -25 dB re the strike (test_metals_report: the gate click round 5 removed; the SNARE's noise
 // part is the metals' topology, and the ROLLING DRUM's hold now lasts about 350 ms past the fall, so its 20 ms are
 // all before its gate closes).
 TEST(test_trio_report)
@@ -1651,7 +1651,7 @@ std::vector<std::vector<double>> drivePair(Circuit& c, std::initializer_list<con
 }
 }
 
-// Report (ruling R5: printed, and bounded only for sanity): a pair's mutual loading, left out of the model (each voice
+// Report (the spec asks for it printed; bounded only for sanity, so it can fail): a pair's mutual loading, left out of the model (each voice
 // sees its line alone). Pair 1, BASS DRUM and BLOCK 1, as one netlist on one trigger line (one VTRIG and RTRIG, both
 // input networks on tin) against each alone, driven the same: the peak of joined - alone, in dB re the voice's peak.
 TEST(test_pair_mutual_loading_report)
@@ -1679,7 +1679,7 @@ TEST(test_pair_mutual_loading_report)
     CHECK(a.capHits() == 0 && b.capHits() == 0 && j.capHits() == 0, "no cap hits");
 }
 
-// Report (ruling R5: printed, and bounded only for sanity): the machine's CPU at 48 kHz in 512-sample blocks, as times
+// Report (the spec asks for it printed; bounded only for sanity, so it can fail): the machine's CPU at 48 kHz in 512-sample blocks, as times
 // real time (render time / audio time), this build. Sounding: every select pressed, every cell of every row set, the
 // 164 ms grid, so all twelve are struck every step (3 s timed after 1 s running). Idle: nothing selected or set,
 // stopped (3 s timed after 1 s, every voice asleep; the clock and trigger lines still run).

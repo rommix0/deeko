@@ -1,4 +1,4 @@
-// Deeko Box engine tests. Plain C++: prints ALL PASS (and the known gaps' count) and exits 0, or lists failures and exits 1.
+// Deeko Box engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
 // Usage: engine_tests [name-filter]
 #include <algorithm>
 #include <array>
@@ -132,8 +132,8 @@ TEST(test_circuit_step_no_trapezoidal_doubling)
     CHECK(marked < 10.0 && marked > 9.0, "the cap charges to the source less a diode drop, no higher");
 }
 
-// A step (a breakpoint) elsewhere in the circuit leaves a ringing high-Q tank alone (R29): only the capacitors at a
-// diode take a breakpoint's two backward-Euler samples, so a 30 kHz ring loses nothing; whole-circuit backward Euler (R19-R22's rule)
+// A step (a breakpoint) elsewhere in the circuit leaves a ringing high-Q tank alone (round 5's fix): only the capacitors at a
+// diode take a breakpoint's two backward-Euler samples, so a 30 kHz ring loses nothing; whole-circuit backward Euler (Task 7's first rule)
 // took 20 dB off it at once.
 TEST(test_circuit_step_spares_a_ringing_tank)
 {
@@ -486,6 +486,25 @@ TEST(test_circuit_prewarp_bad_cap)
     CHECK(!c.load("L1 a 0 25e-3 warp=C9\nC1 a 0 3.3n\n", kSimRate, {}, &err), "missing cap rejected");
     CHECK(err.find("warp") != std::string::npos, "error names warp: " + err);
     CHECK(!c.load("L1 a 0 25e-3 warp=R1\nR1 a 0 3.3n\n", kSimRate, {}, &err), "non-cap rejected");
+    CHECK(!c.load("L1 a 0 25e-3 warp=\nC1 a 0 3.3n\n", kSimRate, {}, &err) && err.find("line 1") != std::string::npos,
+          "an empty warp= rejected at its line: " + err);
+    CHECK(!c.load("L1 a 0 25e-3\nL2 b 0 25e-3 warp=C1\nC1 a 0 3.3n\nL3 b 0 25e-3 warp=C9\n", kSimRate, {}, &err)
+          && err.find("line 4") != std::string::npos, "a later coil's warp error names its own line: " + err);
+}
+
+// An R, C or L override of 0 or less is rejected, naming the part (an L or C of 0 put a warp's f0 at infinity).
+TEST(test_circuit_override_not_positive)
+{
+    const char* net = "R1 a 0 1k\nL1 a 0 25e-3 warp=C1\nC1 a 0 3.3n\nQ1 a a 0 NPN\n";
+    for (const char* part : { "R1", "L1", "C1" })
+        for (double v : { 0.0, -1.0 }) {
+            Circuit c;
+            std::string err;
+            CHECK(!c.load(net, kSimRate, { { part, v } }, &err) && err.find(part) != std::string::npos,
+                  std::string(part) + " = " + std::to_string(v) + " rejected: " + err);
+        }
+    Circuit ok;
+    CHECK(ok.load(net, kSimRate, { { "L1", 27.5e-3 }, { "C1", 3.0e-9 }, { "R1", 2e3 } }), "positive overrides load");
 }
 
 // A warp= tank at or above half the sim rate is rejected, naming the coil: a 33.1 kHz tank (round 5's hi-hat, option F) loads at 96 kHz,
@@ -1383,7 +1402,7 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 4, CYMBAL 2's body level): its input parts moved, and noise.cir's CYMBAL 2 load lines
 // mirror them, so the noise line under the unselected metals' junction caps changes. Output peak 0.181 unchanged.
 // Was 0x92ebf0c13ac26044 / 0xdc7967001d65c82e.
-// Re-pinned 2026-12-02 (R29, the solver: a step's two backward-Euler samples now apply to the capacitors at a diode
+// Re-pinned 2026-12-02 (round 5, the solver: a step's two backward-Euler samples now apply to the capacitors at a diode
 // only, the trapezoidal rule everywhere else): the pattern's BASS DRUM and SNARE strikes, the select edges and the
 // clock's power-up move by their first samples. Output peak 0.181 -> 0.180. Was 0x9db7a33c12ec42ea / 0xbaae72e2ba6a9f97.
 // Re-pinned 2026-12-02 (round 5, option F on the hi-hat and CYMBAL 1): their input parts moved, and noise.cir's load
@@ -1395,7 +1414,7 @@ TEST(test_machine_reprepare_keeps_state)
 // (selected, row 5 steps 3 and 11) now sounds, and the unselected TRIANGLE and ROLLING DRUM sit at rest under it with
 // a round-off residue on their outputs; with the three outputs held at 0 the old hash comes back. Output peak 0.180
 // unchanged. Was 0x732a05b6a0d17a1c / 0xbbcef181599070b9.
-// Re-pinned 2026-12-02 (Task 8 fix round 1, R34: Dw901/1's lug order flipped): the unselected ROLLING DRUM's rest
+// Re-pinned 2026-12-02 (Task 8 fix round 1: Dw901/1's lug order flipped, round 7's call): the unselected ROLLING DRUM's rest
 // residue moves on MSVC (GCC's hash unchanged). Output peak 0.180 unchanged. Was 0xd266bd89f07b5e80 (MSVC).
 // Re-pinned 2026-12-02 (Task 9, round 7: the SNARE, TRIANGLE and ROLLING DRUM tuned): the pattern's SNARE (selected)
 // sounds as tuned, the unselected TRIANGLE's and ROLLING DRUM's rest residues move with their parts, and noise.cir's
@@ -1404,7 +1423,7 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 7, the SNARE's option B, the user's pick: C625 12n and R649 22K): the pattern's SNARE
 // sounds as picked, and noise.cir's SNARE load mirrors C625, so the noise line under the unselected metals moves.
 // Output peak 0.180 unchanged. Was 0x42e87eaccaa6cad9 / 0xa8ff0f449ec805ad.
-// Re-pinned 2026-12-02 (round 7, R36: the ROLLING DRUM's noise part tuned in tolerance): the unselected roll's rest
+// Re-pinned 2026-12-02 (round 7: the ROLLING DRUM's noise part tuned in tolerance): the unselected roll's rest
 // residue moves, and noise.cir's ROLLING DRUM load mirrors C674 and Rt737, so the noise line under the unselected
 // metals moves. Output peak 0.180 unchanged. Was 0x66265dd6b52c2d0d / 0x2fce2d6122d57b7d.
 // Re-pinned 2026-12-02 (round 7, the ROLLING DRUM's option B, the user's pick: R741 22K and C675 12n): the unselected
@@ -1464,7 +1483,7 @@ int main(int argc, char** argv)
         ++ran;
         std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", t.name);
     }
-    if (g_failures) { std::printf("%d FAILURE(S) in %d test(s), %d known gap(s)\n", g_failures, ran, g_gaps); return 1; }
-    std::printf("ALL PASS (%d tests, %d known gaps)\n", ran, g_gaps);
+    if (g_failures) { std::printf("%d FAILURE(S) in %d test(s)\n", g_failures, ran); return 1; }
+    std::printf("ALL PASS (%d tests)\n", ran);
     return 0;
 }
