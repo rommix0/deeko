@@ -292,9 +292,10 @@ comment.
 - The ROLLING DRUM, counted by hits (the noise burst with the tone strike; round 7, R38): in the
   recording a hit every 43.6 ms, 7-9 hits, the last at 307-351 ms, and halfway between hits a
   tone-only click. (Its events every 21.8 ms, first taken as the re-strike rate, alternate hit
-  and click.) Ours (option C): a hit every 22.2 ms, 17 hits, no click between. No value within
-  tolerance gets the rate much slower than about 22 ms; the suite lists the recording's rate and
-  hit count as known gaps until the user's pick lands. The roll's length is set by Tr631, which SPEED's half biases near its
+  and click.) The drawn timer is lopsided (tn high about 3 ms a cycle), so it can't alternate;
+  no value within tolerance gets the rate much slower than about 22 ms. By-ear departures
+  (round 7): C684 drawn 47n, taken as 56n, and C683 drawn 47n, taken as 330n (option F): the
+  timer runs about symmetrically, a hit at tn's rise and a tone-only click at its fall. The roll's length is set by Tr631, which SPEED's half biases near its
   threshold at the sale video's SPEED; the drawn R768 10K stops it at 88 ms (5 hits). By-ear
   departure: R768 drawn 10K (the number is also the rheostat Rt768's), taken as 1K; the last
   hit then lands at 354 ms. R764 150K, R764 112K and R901 1M reach the same length at that
@@ -485,8 +486,15 @@ tamed it. The user: "apply C. still too fast. I think you're confusing the click
 as attacks." Right: measured by hits alone, the recording hits every 43.6 ms (above), ours
 every 22.2 ms. Two options reach that rate, rendered and not applied: D (C684 taken as 120n: a
 hit every 43.8 ms, 9 hits, nothing between) and E (R754 taken as 680K, C684 as 62n: a symmetric
-timer, a hit every 43 ms with a tone-only click halfway, the recording's pattern). Pending the
-user's pick.
+timer, a hit every 43 ms with a tone-only click halfway, the recording's pattern). The user
+asked to check the drawing for a misread first (2026-12-03). The scan at 600 dpi reads as the
+netlist: R754 100K, C683 and C684 47nF, Rt768 in series with R753 on Tr624's side only. The
+recording, event by event in three takes: an event every ~22 ms, alternating between a noise
+burst (the noise up 2.5-6 dB, nothing after it) and a tone-only click with a second kick
+2.5-4 ms later. A lopsided timer makes every cycle alike, so the real unit's timer runs about
+symmetrically at ~44 ms: the unit differs from its drawing here. Option F was rendered: C683
+taken as 330n, with C684 kept at 56n, one more value, the same alternation as E. The user
+picked F (2026-12-03).
 
 Audit (2026-12-03, the user: "let's check to make sure our code doesn't use band-aid fixes"):
 seven findings, none an unmarked out-of-tolerance value. Fixed without changing the sound (the
