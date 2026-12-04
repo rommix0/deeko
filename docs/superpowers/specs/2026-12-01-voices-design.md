@@ -284,7 +284,10 @@ comment.
   noise.cir.
 - The TRIANGLE's 3.4 kHz is Tr618, a twin-T oscillator with no trigger: once struck it runs on,
   as its drawing intends. Its DC point is an unstable equilibrium: a bare Circuit starts it
-  10-20 ms after reset, while through VoiceBlock it stays put until struck. The recordings' steady
+  10-20 ms after reset, while through VoiceBlock it stays put until struck. So the first hit
+  after `prepare()` starts Tr618 from rest and its partials come out 0.5-0.9 dB under later
+  hits', where Tr618 is already running (a real unit's runs from power-on); the tests measure
+  the first hit. The recordings' steady
   3.4 / 6.8 kHz whines (3.6 kHz in the demo video's unit) may be it leaking, but the drawn path
   leaks about -120 dB re the hit against the whines' -66 dB, so the model doesn't reproduce them. The drawn tank (6.79 kHz) picks its second harmonic;
   with L604 and C656 +10% (6.17 kHz) and the coil's loss at its 200-ohm end, the fundamental
@@ -296,7 +299,7 @@ comment.
   no value within tolerance gets the rate much slower than about 22 ms. By-ear departures
   (round 7): C684 drawn 47n, taken as 56n, and C683 drawn 47n, taken as 330n (option F): the
   timer runs about symmetrically, a hit at tn's rise and a tone-only click at its fall. The roll's length is set by Tr631, which SPEED's half biases near its
-  threshold at the sale video's SPEED; the drawn R768 10K stops it at 88 ms (5 hits). By-ear
+  threshold at the sale video's SPEED; the drawn R768 10K stops it at 88 ms (3 hits at option F's rate). By-ear
   departure: R768 drawn 10K (the number is also the rheostat Rt768's), taken as 1K; the last
   hit then lands at 354 ms. R764 150K, R764 112K and R901 1M reach the same length at that
   SPEED and differ only at others.
