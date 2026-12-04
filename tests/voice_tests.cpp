@@ -358,7 +358,7 @@ void blockEvents(const std::vector<PanelEvent>& ev, size_t& e, int pos, int len,
 // The machine at host rate sr in blocks of `block`: controls c, panel events ev (sorted, offsets absolute host samples).
 // Triggers at absolute host samples.
 struct Strike { long long at; Voice voice; bool operator==(const Strike&) const = default; };
-struct MachineRun { std::vector<float> out; std::vector<Strike> fired; int latency = 0; long long caps = 0; };
+struct MachineRun { std::vector<float> out; std::vector<Strike> fired; int latency = 0; long long caps = 0; };   // caps: every circuit
 MachineRun play(double sr, int block, double secs, const Controls& c, const std::vector<PanelEvent>& ev)
 {
     auto m = std::make_unique<Machine>();
@@ -379,7 +379,7 @@ MachineRun play(double sr, int block, double secs, const Controls& c, const std:
         for (int i = 0; i < count; ++i) r.fired.push_back({ pos + f[i].offset, f[i].voice });
     }
     r.latency = m->latencySamples();
-    r.caps = m->voiceCapHits();
+    r.caps = m->capHits();
     return r;
 }
 
@@ -1481,7 +1481,7 @@ TEST(test_all_voices_at_once)
 }
 
 // Four bars of the busy bar at the sale video's 164 ms grid, all twelve voices selected: every set cell fires both its
-// voices in every bar, and no Newton cap hits or jump() fallback commits anywhere (voiceCapHits()).
+// voices in every bar, and no Newton cap hits or jump() fallback commits anywhere (Machine::capHits(), every circuit).
 TEST(test_voices_solver_health)
 {
     int cells = 0;
@@ -1513,18 +1513,18 @@ TEST(test_roll_flip_at_hold_end)
     }
 }
 
-// The busy bar for 6 s (about two bars), all twelve voices selected, at SPEED 0.85, 0.88, 0.91 (the speed that hit
-// the cap before jump()'s schedule fix) and 0.95: no cap hits. Fix round 1 ran 0.85-0.95 in 0.01 steps, four bars
-// each, all clean.
+// The busy bar for 4 s, all twelve voices selected, across SPEED: no cap hits in any circuit (Machine::capHits():
+// clock, trigger amplifiers, noise generator, voices, output stage). 0.3-0.85 caught the clock's failed flips (about
+// one a period until jump() stopped only on a plain solve); 0.91 the roll's (before jump()'s schedule fix).
 TEST(test_voices_solver_speed_sweep)
 {
     long long worst = 0;
-    for (float s : { 0.85f, 0.88f, 0.91f, 0.95f }) {
-        const MachineRun r = play(48000, 512, 6.0, allSelected(s), patternEvents(kBusy, 48000, 0.3));
+    for (float s : { 0.3f, 0.5f, 0.7f, 0.85f, 0.88f, 0.91f, 0.95f, 1.0f }) {
+        const MachineRun r = play(48000, 512, 4.0, allSelected(s), patternEvents(kBusy, 48000, 0.3));
         if (r.caps > 0) std::printf("     SPEED %.2f: cap hits %lld\n", s, r.caps);
         worst = std::max(worst, r.caps);
     }
-    std::printf("     solver sweep SPEED 0.85/0.88/0.91/0.95: most cap hits in one run %lld\n", worst);
+    std::printf("     solver sweep SPEED 0.3-1.0: most cap hits in one run %lld (every circuit)\n", worst);
     CHECK(worst == 0, "no cap hits at any speed");
 }
 

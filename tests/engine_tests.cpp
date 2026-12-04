@@ -295,9 +295,10 @@ FoldCross crossSchmittFold(double fold, double past)
 
 // jump() across a fold: the Schmitt trigger ramped to just below its upper fold, then VIN steps 50 uV past it, into
 // the ghost (the old state's root has only just vanished, the residual is flat). The sample lands on the only root
-// there (the one reached from far above, every node within 1 uV), with no cap hit, within 50 pseudo-steps: 37
-// (MSVC), 40 (GCC). With SER capped at 1 (min(1.0, f/fPrev)) 70 on both (MSVC 67-136 at 15-100 uV past, growing
-// toward the fold).
+// there (the one reached from far above, every node within 1 uV), with no cap hit, within 60 pseudo-steps: 37 (MSVC),
+// 40 (GCC). The bound separates the schedules: from 15 to 100 uV past, halving ptG every step took 28-58 on both
+// platforms, SER capped at 1 (min(1.0, f/fPrev), before a968fdc) 61-136 up to 85 uV, and 88 at 50 uV on both. The
+// count moves a few steps with the start point (a 3e-12 V shift of the bisected fold moved it from 34 to 37).
 TEST(test_circuit_jump_crosses_a_fold)
 {
     const double fold = schmittFold();
@@ -307,7 +308,7 @@ TEST(test_circuit_jump_crosses_a_fold)
     CHECK(r.ok, "low just below the fold; the reference sits on the high state");
     CHECK(r.err < 1e-6, "lands on the root reached from above");
     CHECK(r.caps == 0, "no cap hit");
-    CHECK(r.steps > 0 && r.steps <= 50, "jump() crossed, within 50 pseudo-steps");
+    CHECK(r.steps > 0 && r.steps <= 60, "jump() crossed, within 60 pseudo-steps");
 }
 
 // jump() on a shallow ghost: VIN 1-10 uV past the fold. There a large ptG pins the nodes, so a pseudo-step falls under

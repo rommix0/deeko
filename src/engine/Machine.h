@@ -58,7 +58,13 @@ public:
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
-    long long voiceCapHits() const { return voices.capHits(); }
+    // Samples the solver couldn't converge (each committed a failed iterate), over every circuit: clock, trigger
+    // amplifiers, noise generator, voices and output stage. Since the last prepare().
+    long long capHits() const
+    {
+        return clock.circuit().capHits() + triggers.circuit().capHits() + noise.circuit().capHits() + voices.capHits()
+               + output.circuit().capHits();
+    }
     double noiseVolts() const { return noise.volts(); } // the noise line; it holds while every noise voice sleeps
 
 private:
