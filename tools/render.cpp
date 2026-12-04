@@ -6,6 +6,8 @@
 // (rotation 0..1). Writes a 44.1 kHz mono 32-bit float WAV: the machine's output; with --clicks also a 1 ms
 // full-scale click at each fired voice. Prints one line per trigger, `time_s voice`, time from the start of the file.
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
+// --set <voice>:<Part>=<value> (repeatable; voice as voicesim's, value in parseValue's units): overrides a part of
+// that voice's netlist, and of noise.cir's mirrored load parts, for listening options. One noise voice's at a time.
 // Exit 1 on bad arguments, a step outside the clock's range, a failed prepare or a failed write.
 #include <algorithm>
 #include <cmath>
@@ -18,10 +20,21 @@
 #include <vector>
 
 #include "Circuit.h"
+#include "Circuits.h"
 #include "Clock.h"
 #include "Machine.h"
 
 using namespace deeko;
+
+// --set re-prepares a voice (and the noise line's load) inside a prepared Machine, whose blocks are private: an
+// explicit instantiation may name private members, and this one hands their pointers out through friends. Tools only.
+Voices Machine::* machineVoices();
+Noise Machine::* machineNoise();
+template <Voices Machine::* V, Noise Machine::* N> struct MachineParts {
+    friend Voices Machine::* machineVoices() { return V; }
+    friend Noise Machine::* machineNoise() { return N; }
+};
+template struct MachineParts<&Machine::voices, &Machine::noise>;
 
 namespace {
 const char* const kVoiceName[kVoices] = { "BassDrum", "Block1", "Timbal1", "Block2", "Clave", "Triangle",
@@ -85,7 +98,8 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--clicks]");
+    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--set voice:Part=value ...] [--clicks]");
+    std::vector<PartOverride> ov[kVoices];
     bool clicksOn = false;
     for (int i = 4; i < argc; ++i)
         if (std::string(argv[i]) == "--clicks") {
@@ -102,6 +116,16 @@ int main(int argc, char** argv)
     for (int i = 4; i + 1 < argc; i += 2) {
         const std::string opt = argv[i];
         double v = 0;
+        if (opt == "--set") {
+            const std::string a = argv[i + 1];
+            const size_t colon = a.find(':'), eq = a.find('=');
+            int vi = -1;
+            for (int k = 0; k < kVoices && colon != std::string::npos; ++k) if (a.substr(0, colon) == kNetlist[k]) vi = k;
+            if (vi < 0 || eq == std::string::npos || eq <= colon + 1 || !parseValue(a.substr(eq + 1), v))
+                return fail("--set wants voice:Part=value: " + a);
+            ov[vi].push_back({ a.substr(colon + 1, eq - colon - 1), v });
+            continue;
+        }
         if (!number(argv[i + 1], v)) return fail(opt + ": not a number: " + argv[i + 1]);
         if (opt == "--speed") {
             if (v < 0 || v > 1) return fail("--speed must be 0..1");
@@ -164,6 +188,18 @@ int main(int argc, char** argv)
     m.setControls(c);
     std::string err;
     if (!m.prepare(sr, &err)) return fail("prepare: " + err);
+    int noiseVoice = -1;
+    for (int v = 0; v < kVoices; ++v) {
+        if (ov[v].empty()) continue;
+        VoiceBlock& b = (m.*machineVoices())[(Voice)v];
+        if (!b.prepare(circuitText(kNetlist[v]), ov[v], &err)) return fail(std::string("--set ") + kNetlist[v] + ": " + err);
+        if (!b.usesNoise()) continue;
+        if (noiseVoice >= 0) return fail("--set: one noise voice's overrides at a time (noise.cir mirrors one)");
+        noiseVoice = v;
+        Noise& nz = m.*machineNoise();
+        if (!nz.prepare(&err, 1, {}, kNetlist[v], ov[v])) return fail("--set noise: " + err);   // seed 1, as Machine's
+        nz.setLevel(kNoiseLevel);
+    }
 
     std::vector<PanelEvent> ev;
     const int press = (int)std::lround(0.01 * sr);
