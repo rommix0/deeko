@@ -1430,6 +1430,39 @@ TEST(test_voices_solver_health)
     CHECK(r.caps == 0, "no cap hits");
 }
 
+// The ROLLING DRUM alone on the busy bar's row F, SPEED 0.90 and 0.91, 6 s: re-struck mid-roll, its astable flips as
+// the hold ends with Tr626 half on, where the flip is a fold's ghost (the residual flat, so jump()'s pseudo-time stood
+// still at a ratio of 1 and its 400 steps ran out: one cap hit at each speed before jump() halved ptG every step).
+TEST(test_roll_flip_at_hold_end)
+{
+    const char* const rows[6] = { "................", "................", "................",
+                                  "................", "................", kBusy[5] };
+    for (float s : { 0.90f, 0.91f }) {
+        Controls c;
+        c.speed = s;
+        c.rowLevel[5] = 1;
+        c.select[5][1] = true;
+        const MachineRun r = play(48000, 512, 6.0, c, patternEvents(rows, 48000, 0.3));
+        std::printf("     roll alone, SPEED %.2f: %zu triggers, cap hits %lld\n", s, r.fired.size(), r.caps);
+        CHECK(!r.fired.empty(), "it fires");
+        CHECK(r.caps == 0, "no cap hits");
+    }
+}
+
+// The busy bar's four bars, all twelve voices selected, across SPEED 0.85-0.95 in 0.01 steps: no cap hits.
+TEST(test_voices_solver_speed_sweep)
+{
+    long long worst = 0;
+    for (int k = 0; k <= 10; ++k) {
+        const float s = 0.85f + 0.01f * (float)k;
+        const MachineRun r = play(48000, 512, 10.8, allSelected(s), patternEvents(kBusy, 48000, 0.3));
+        if (r.caps > 0) std::printf("     SPEED %.2f: cap hits %lld\n", s, r.caps);
+        worst = std::max(worst, r.caps);
+    }
+    std::printf("     solver sweep SPEED 0.85-0.95: most cap hits in one run %lld\n", worst);
+    CHECK(worst == 0, "no cap hits at any speed");
+}
+
 // The noise generator steps only while a noise voice is awake: with the CHARLESTON selected, its row's step 1 set and
 // START at 0.5 s, the noise line holds still before the strike (every noise voice asleep), moves after it, and holds
 // again once the hi-hat has decayed and slept, before the next bar's strike (16 steps later, about 3.1 s).

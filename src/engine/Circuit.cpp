@@ -853,7 +853,10 @@ bool Circuit::subStep(double hh, int depth)
 // from every node to its last pseudo-step's value, as if each node had a small capacitor, stepping in pseudo-time
 // (the capacitors' real time doesn't move) until the pseudo-steps vanish. Each node then sits on the solution the
 // flip falls to, the one a real circuit's stray capacitances would carry it to. ptG shrinks as the residual
-// does, and grows fourfold after a pseudo-step that doesn't converge.
+// does, and at least halves every pseudo-step: at the ghost of a fold (a flip whose old state has only just
+// vanished) the residual stays flat, so a ratio of 1 held ptG still and the iterate crawled ~1e-4 V per step
+// until the 400 ran out (the ROLLING DRUM's astable as its hold ends with Tr626 half on). ptG grows fourfold
+// after a pseudo-step that doesn't converge.
 bool Circuit::jump()
 {
     double g = 0.1, fPrev = -1;
@@ -868,7 +871,7 @@ bool Circuit::jump()
         for (int i = 0; i < nNodes; ++i) d = std::max(d, std::fabs(x[(size_t)i] - xSave[(size_t)i]));
         if (d < kTol) return solve(false, kMaxIter);
         const double f = g * d;                 // the plain circuit's largest residual current here
-        if (fPrev > 0) g = std::max(g * std::min(1.0, f / fPrev), kGmin);
+        if (fPrev > 0) g = std::max(g * std::min(0.5, f / fPrev), kGmin);
         fPrev = f;
     }
     return false;
