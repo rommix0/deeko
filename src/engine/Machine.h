@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "Clock.h"
 #include "Noise.h"
@@ -42,6 +43,10 @@ public:
     // Loads the netlists (allocates). Again later (a new host rate): the analog state and timing restart, while
     // the step memory, START/STOP, time signature, HOLD, selects and pots are kept.
     bool prepare(double hostSr, std::string* err = nullptr);
+    // Tool and tuning hook (render --set), after prepare(): re-prepares voice v with part overrides; for a noise voice
+    // the noise line too, with v's overrides mirrored onto its load parts (seed 1, as prepare's). Allocates; not for
+    // the audio thread or the app. false (err) if either doesn't load.
+    bool prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err = nullptr);
     void setControls(const Controls& c);
     // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
     // [0, n-1]). main: the mono output, its DC removed.

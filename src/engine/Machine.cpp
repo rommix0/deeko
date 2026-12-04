@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <bit>
 
+#include "Circuits.h"
+
 namespace deeko {
 
 bool Machine::prepare(double hostSr, std::string* err)
@@ -20,6 +22,15 @@ bool Machine::prepare(double hostSr, std::string* err)
     rs.prepare(hostSr);
     counter.clock(clock.ck());
     nFired = 0;
+    return true;
+}
+
+bool Machine::prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err)
+{
+    if (!voices[v].prepare(circuitText(kNetlist[v]), ov, err)) return false;
+    if (!voices[v].usesNoise()) return true;
+    if (!noise.prepare(err, 1, {}, kNetlist[v], ov)) return false;
+    noise.setLevel(kNoiseLevel);
     return true;
 }
 

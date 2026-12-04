@@ -20,21 +20,10 @@
 #include <vector>
 
 #include "Circuit.h"
-#include "Circuits.h"
 #include "Clock.h"
 #include "Machine.h"
 
 using namespace deeko;
-
-// --set re-prepares a voice (and the noise line's load) inside a prepared Machine, whose blocks are private: an
-// explicit instantiation may name private members, and this one hands their pointers out through friends. Tools only.
-Voices Machine::* machineVoices();
-Noise Machine::* machineNoise();
-template <Voices Machine::* V, Noise Machine::* N> struct MachineParts {
-    friend Voices Machine::* machineVoices() { return V; }
-    friend Noise Machine::* machineNoise() { return N; }
-};
-template struct MachineParts<&Machine::voices, &Machine::noise>;
 
 namespace {
 const char* const kVoiceName[kVoices] = { "BassDrum", "Block1", "Timbal1", "Block2", "Clave", "Triangle",
@@ -188,17 +177,13 @@ int main(int argc, char** argv)
     m.setControls(c);
     std::string err;
     if (!m.prepare(sr, &err)) return fail("prepare: " + err);
-    int noiseVoice = -1;
+    int noiseVoices = 0;
     for (int v = 0; v < kVoices; ++v) {
         if (ov[v].empty()) continue;
-        VoiceBlock& b = (m.*machineVoices())[(Voice)v];
-        if (!b.prepare(circuitText(kNetlist[v]), ov[v], &err)) return fail(std::string("--set ") + kNetlist[v] + ": " + err);
-        if (!b.usesNoise()) continue;
-        if (noiseVoice >= 0) return fail("--set: one noise voice's overrides at a time (noise.cir mirrors one)");
-        noiseVoice = v;
-        Noise& nz = m.*machineNoise();
-        if (!nz.prepare(&err, 1, {}, kNetlist[v], ov[v])) return fail("--set noise: " + err);   // seed 1, as Machine's
-        nz.setLevel(kNoiseLevel);
+        for (const NoiseLoad& l : kNoiseLoads)
+            if (std::string(l.voice) == kNetlist[v]) { ++noiseVoices; break; }
+        if (noiseVoices > 1) return fail("--set: one noise voice's overrides at a time (noise.cir mirrors one)");
+        if (!m.prepareVoice((Voice)v, ov[v], &err)) return fail(std::string("--set ") + kNetlist[v] + ": " + err);
     }
 
     std::vector<PanelEvent> ev;
