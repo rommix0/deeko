@@ -1,6 +1,6 @@
 * CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. Tuned (Task 7; round 9, 2026-12-03: the level, option B): the decay trimmer and every part in tolerance; C621 a reading (the board's 2,2nF); no by-ear departure.
 * History: round 5's option F (L601 6.89 mH, R368 1.101M) put the tank above the band and cost about 27 dB in band
-* (36 dB through the machine), unheard in peak-matched A/Bs; round 9 restores the level with the drawn coil.
+* (37.0 dB short through the machine by the 60 ms peak (pk60, test_metals_level's measure); Task 10's 2 ms peak gave about 36), unheard in peak-matched A/Bs; round 9 restores the level with the drawn coil.
 * Topology (the same in all three metals): the select switch's line through C618 into d (R634 to ground), D604 into the
 * base fb of the emitter follower Tr604 (R635 to ground); its emitter fe (R636 to ground) charges the envelope C619
 * through D605, and the trimmer R637 discharges it (the decay). The envelope reaches the VCA Tr605's base b through
@@ -35,7 +35,7 @@ R635b b 0 450.6k  ; reading: the drawing numbers it R635 too (R635 is also the 4
 Q605 c b 0 NPN bf=799  ; Tr605 BC173C, the VCA; tuned: beta 799 in the C grade (420-800; 600 untuned; round 9, 2026-12-03: the level, option B; 434 before)
 CCB605 c b 5p  ; device: Tr605 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE605 b 0 8p  ; device: Tr605 (VCA) emitter-base capacitance, Cib 8 pF typ
-L601 vcc cl 27.41e-3 warp=C621  ; L601 25mH, prewarped against C621 (the ordinary in-band prewarp: the tank rings at 19.6 kHz); tuned: drawn 25 mH, +9.6% (tolerance 10%; round 9, 2026-12-03: the level, option B; option F's by-ear 6.89 mH before, its tank at 33.1 kHz)
+L601 vcc cl 27.41e-3 warp=C621  ; L601 25mH, prewarped against C621 (the tank rings at 19.6 kHz, below the sim rate's Nyquist; the ordinary prewarp); tuned: drawn 25 mH, +9.6% (tolerance 10%; round 9, 2026-12-03: the level, option B; option F's by-ear 6.89 mH before, its tank at 33.1 kHz)
 RL601 cl c 166  ; reading: L601's series resistance, not drawn; 10-200 ohms; tuned: 166 (30 untuned; round 9, 2026-12-03: the level, option B; 10.58 before)
 C621 vcc c 2.41n  ; reading: C621 3,3nF on the drawing, 2,2nF on the board; round 9 takes the board's: with the drawing's value the tank rings at 17.6 kHz and piles the body into the top band, with the board's above most of the band, as picked by ear (round 9, option B); tuned: board 2.2n, +9.5% (tolerance 10%; 3.35n before)
 C622 c out 1.03n  ; C622 1n, to the mixing resistor; tuned: drawn 1n, +3% (tolerance 10%: the type isn't drawn, film's; round 9, 2026-12-03: the level, option B; 0.9n before)

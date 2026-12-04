@@ -863,6 +863,9 @@ bool Circuit::subStep(double hh, int depth)
 // shallow ghost (within ~1e-5 V of a fold, where the plain circuit has no root nearby), so jump() returns only once
 // the plain circuit solves from there; when it doesn't, pseudo-time goes on (test_circuit_jump_shallow_ghost).
 // Running out of the 400 pseudo-steps is the last resort: false, and the caller commits the iterate as a cap hit.
+// Cost: each pseudo-step is one solve(kMaxIter), and the stop check adds up to one plain solve(kMaxIter) more, which
+// jumpSteps() doesn't count: up to 400 x 2 x 60 = 48000 Newton iterations a jump. A sample's sub-steps reach 16
+// jumps (kSubDepth 4), so its worst case is about 7.7e5 Newton iterations (16 x 48000, plus 33 ordinary solves).
 bool Circuit::jump()
 {
     double g = 0.1, fPrev = -1;
