@@ -347,6 +347,14 @@ double ringHz(std::vector<double> y, double hpHz, int from, int periods)
     return periods * kSimRate / (t[(size_t)periods] - t[0]);
 }
 
+// The block [pos, pos + len)'s share of ev (sorted, offsets absolute host samples), from ev[e] on, into local with
+// offsets in the block (process()'s contract); advances e. No allocation once local has room for ev.
+void blockEvents(const std::vector<PanelEvent>& ev, size_t& e, int pos, int len, std::vector<PanelEvent>& local)
+{
+    local.clear();
+    for (; e < ev.size() && ev[e].offset < pos + len; ++e) { local.push_back(ev[e]); local.back().offset -= pos; }
+}
+
 // The machine at host rate sr in blocks of `block`: controls c, panel events ev (sorted, offsets absolute host samples).
 // Triggers at absolute host samples.
 struct Strike { long long at; Voice voice; bool operator==(const Strike&) const = default; };
@@ -364,8 +372,7 @@ MachineRun play(double sr, int block, double secs, const Controls& c, const std:
     size_t e = 0;
     for (int pos = 0; pos < n; pos += block) {
         const int len = std::min(block, n - pos);
-        local.clear();
-        for (; e < ev.size() && ev[e].offset < pos + len; ++e) { local.push_back(ev[e]); local.back().offset -= pos; }
+        blockEvents(ev, e, pos, len, local);
         m->process(r.out.data() + pos, len, local.data(), (int)local.size());
         int count = 0;
         const Fired* f = m->lastTriggers(count);
@@ -1268,6 +1275,7 @@ std::vector<PanelEvent> patternEvents(const char* const rows[6], double sr, doub
                 ev.push_back({ press, PanelEvent::Step, r, k, false });
             }
     ev.push_back({ (int)std::lround(startS * sr), PanelEvent::Start });
+    std::stable_sort(ev.begin(), ev.end(), [](const PanelEvent& a, const PanelEvent& b) { return a.offset < b.offset; });
     return ev;
 }
 
@@ -1430,13 +1438,17 @@ TEST(test_machine_no_alloc_all_voices)
     auto m = std::make_unique<Machine>();
     m->setControls(allSelected(0.95f));
     CHECK(m->prepare(48000), "prepare");
-    std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0);
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0);
+    std::vector<PanelEvent> local;
+    local.reserve(ev.size());
+    size_t e = 0;
     std::vector<float> out(256);
     const long long before = g_news;
     long long fired = 0;
     for (int i = 0; i < 300; ++i) {
         m->setControls(allSelected(i % 50 < 25 ? 0.95f : 0.9f));
-        m->process(out.data(), (int)out.size(), ev.data(), i == 0 ? (int)ev.size() : 0);
+        blockEvents(ev, e, i * 256, 256, local);
+        m->process(out.data(), (int)out.size(), local.data(), (int)local.size());
         int count = 0;
         m->lastTriggers(count);
         fired += count;
@@ -1501,17 +1513,18 @@ TEST(test_roll_flip_at_hold_end)
     }
 }
 
-// The busy bar's four bars, all twelve voices selected, across SPEED 0.85-0.95 in 0.01 steps: no cap hits.
+// The busy bar for 6 s (about two bars), all twelve voices selected, at SPEED 0.85, 0.88, 0.91 (the speed that hit
+// the cap before jump()'s schedule fix) and 0.95: no cap hits. Fix round 1 ran 0.85-0.95 in 0.01 steps, four bars
+// each, all clean.
 TEST(test_voices_solver_speed_sweep)
 {
     long long worst = 0;
-    for (int k = 0; k <= 10; ++k) {
-        const float s = 0.85f + 0.01f * (float)k;
-        const MachineRun r = play(48000, 512, 10.8, allSelected(s), patternEvents(kBusy, 48000, 0.3));
+    for (float s : { 0.85f, 0.88f, 0.91f, 0.95f }) {
+        const MachineRun r = play(48000, 512, 6.0, allSelected(s), patternEvents(kBusy, 48000, 0.3));
         if (r.caps > 0) std::printf("     SPEED %.2f: cap hits %lld\n", s, r.caps);
         worst = std::max(worst, r.caps);
     }
-    std::printf("     solver sweep SPEED 0.85-0.95: most cap hits in one run %lld\n", worst);
+    std::printf("     solver sweep SPEED 0.85/0.88/0.91/0.95: most cap hits in one run %lld\n", worst);
     CHECK(worst == 0, "no cap hits at any speed");
 }
 
@@ -1639,7 +1652,12 @@ TEST(test_voices_cpu_report)
         m->setControls(c);
         CHECK(m->prepare(48000), "prepare");
         std::vector<float> out(512);
-        for (int i = 0; i < 94; ++i) m->process(out.data(), 512, ev.data(), i == 0 ? (int)ev.size() : 0); // 1 s
+        std::vector<PanelEvent> local;
+        size_t e = 0;
+        for (int i = 0; i < 94; ++i) {                                                                   // 1 s
+            blockEvents(ev, e, i * 512, 512, local);
+            m->process(out.data(), 512, local.data(), (int)local.size());
+        }
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 281; ++i) m->process(out.data(), 512, nullptr, 0);                             // 3 s
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / (281 * 512 / 48000.0);

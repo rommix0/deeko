@@ -852,16 +852,22 @@ bool Circuit::subStep(double hh, int depth)
 // Pseudo-transient continuation (switched evolution relaxation): Newton on the circuit plus a conductance ptG
 // from every node to its last pseudo-step's value, as if each node had a small capacitor, stepping in pseudo-time
 // (the capacitors' real time doesn't move) until the pseudo-steps vanish. Each node then sits on the solution the
-// flip falls to, the one a real circuit's stray capacitances would carry it to. ptG shrinks as the residual
-// does, and at least halves every pseudo-step: at the ghost of a fold (a flip whose old state has only just
-// vanished) the residual stays flat, so a ratio of 1 held ptG still and the iterate crawled ~1e-4 V per step
-// until the 400 ran out (the ROLLING DRUM's astable as its hold ends with Tr626 half on). ptG grows fourfold
-// after a pseudo-step that doesn't converge.
+// flip falls to, the one a real circuit's stray capacitances would carry it to.
+// Schedule: every converged pseudo-step at least doubles pseudo-time (ptG at least halves), with SER on top (ptG
+// times f/fPrev, the residual's fall) when the residual falls faster. A rising residual still halves ptG, on
+// purpose: pseudo-transient continuation converges only if pseudo-time grows without bound (Kelley and Keyes),
+// and SER capped at 1 stalls on a flat residual, the ghost of a fold whose old state has only just vanished
+// (the ROLLING DRUM's astable as its hold ends: ptG held still, the iterate crawled ~1e-4 V a step and the 400
+// ran out). ptG bottoms out at kGmin; a pseudo-step that doesn't converge multiplies it by 4.
+// Known limit: the stop test (a pseudo-step under kTol) measures the step, not the plain residual, so at a large
+// ptG it can pass on a shallow ghost (within ~1e-5 V of a fold) and the plain solve after it then fails: a
+// counted cap hit (test_circuit_jump_crosses_a_fold).
 bool Circuit::jump()
 {
     double g = 0.1, fPrev = -1;
     const int nNodes = (int)nodeNames.size() - 1;
     for (int k = 0; k < kJumpSteps; ++k) {
+        ++nJump;
         saveState();
         ptG = g;
         const bool ok = solve(false, kMaxIter);

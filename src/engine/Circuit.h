@@ -75,6 +75,7 @@ public:
     bool dcConverged() const { return dcOk; }
     long long iterations() const { return nIter; }
     long long capHits() const { return nCap; }
+    long long jumpSteps() const { return nJump; }  // jump()'s pseudo-steps so far (tests)
     long long factorisations() const { return nFact; } // matrix factorisations (dense or sparse)
     int nodeCount() const { return (int)nodeNames.size(); }
     // true: always the dense solver with partial pivoting (null tests for the sparse one).
@@ -172,7 +173,7 @@ private:
     double stampH = -1;
     bool stampBe = false, stampStep = false;
     bool dcOk = false;
-    long long nIter = 0, nCap = 0, nFact = 0;
+    long long nIter = 0, nCap = 0, nFact = 0, nJump = 0;
 };
 
 } // namespace deeko

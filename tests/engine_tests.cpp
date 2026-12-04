@@ -242,6 +242,61 @@ TEST(test_circuit_newton_cap)
 }
 
 namespace {
+// An emitter-coupled Schmitt trigger with no capacitors: a fold with nothing for the sub-steps to resolve, so its
+// flip goes through jump(). Q2 conducts (c2 low) until VIN passes the upper fold.
+const char* kSchmitt = "V1 vcc 0 12\nVIN in 0 0\nRB in b1 100\nQ1 c1 b1 e NPN\nRC1 vcc c1 470\nR1 c1 b2 1k\n"
+                       "R2 b2 0 1k\nQ2 c2 b2 e NPN\nRC2 vcc c2 220\nRE e 0 100\n";
+
+// Loads it at VIN 0 (one state: Q2 on), then ramps VIN to v in 2000 samples; true if Q2 still conducts and no
+// sample hit the cap.
+bool schmittLowAt(Circuit& c, double v)
+{
+    c.load(kSchmitt);
+    c.reset();
+    const int s = c.source("VIN");
+    for (int i = 1; i <= 2000; ++i) { c.setSource(s, v * i / 2000.0, Change::Smooth); c.step(); }
+    return c.v(c.node("c2")) < 6 && c.capHits() == 0;
+}
+}
+
+// jump() across a fold: the Schmitt trigger ramped to just below its upper fold (bisection, keeping only runs with no
+// cap hit), then VIN steps 50 uV past it, into the ghost (the old state's root has only just vanished, the residual
+// is flat). The sample lands on the only root there (the one reached from far above, every node within 1 uV), with
+// no cap hit, within 50 pseudo-steps: 34 (MSVC; 34-55 at 15-100 uV past), 37 (GCC). With SER capped at 1 (min(1.0,
+// f/fPrev)) 70 on both (MSVC 67-136, growing toward the fold). Within ~10 uV both rules take a cap hit: the stop test's known
+// limit (Circuit::jump()).
+TEST(test_circuit_jump_crosses_a_fold)
+{
+    constexpr double kPast = 50e-6;
+    double lo = 0, hi = 12;
+    for (int i = 0; i < 60; ++i) {
+        Circuit c;
+        const double m = 0.5 * (lo + hi);
+        if (schmittLowAt(c, m)) lo = m; else hi = m;
+    }
+    Circuit c;
+    CHECK(schmittLowAt(c, lo), "low just below the fold");
+    const long long steps0 = c.jumpSteps();
+    c.setSource(c.source("VIN"), lo + kPast, Change::Smooth);
+    c.step();
+    const long long steps = c.jumpSteps() - steps0;
+    Circuit ref;                                   // the high state, from far above: DC at VIN 6 V (its only state), ramped down
+    ref.load(kSchmitt);
+    const int rs = ref.source("VIN");
+    ref.setSource(rs, 6.0, Change::Smooth);
+    ref.reset();
+    for (int i = 1; i <= 2000; ++i) { ref.setSource(rs, 6.0 + (lo + kPast - 6.0) * i / 2000.0, Change::Smooth); ref.step(); }
+    double err = 0;
+    for (int n = 1; n < c.nodeCount(); ++n) err = std::max(err, std::fabs(c.v(n) - ref.v(n)));
+    std::printf("     fold at VIN %.9f V; 50 uV past it: %lld pseudo-steps, c2 %.4f V (from above %.4f), largest node "
+                "difference %.2g V, cap hits %lld\n", lo, steps, c.v(c.node("c2")), ref.v(ref.node("c2")), err, c.capHits());
+    CHECK(ref.dcConverged() && ref.capHits() == 0 && ref.v(ref.node("c2")) > 6, "the reference sits on the high state");
+    CHECK(err < 1e-6, "lands on the root reached from above");
+    CHECK(c.capHits() == 0, "no cap hit");
+    CHECK(steps > 0 && steps <= 50, "jump() crossed, within 50 pseudo-steps");
+}
+
+namespace {
 // Time (in samples, interpolated) at which v(node) first rises through level.
 double crossing(const std::vector<double>& y, double level)
 {
