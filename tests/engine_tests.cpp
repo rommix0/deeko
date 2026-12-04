@@ -400,7 +400,7 @@ TEST(test_circuit_prewarp_bad_cap)
     CHECK(!c.load("L1 a 0 25e-3 warp=R1\nR1 a 0 3.3n\n", kSimRate, {}, &err), "non-cap rejected");
 }
 
-// A warp= tank at or above half the sim rate is rejected, naming the coil: the hi-hat's 33.1 kHz tank loads at 96 kHz,
+// A warp= tank at or above half the sim rate is rejected, naming the coil: a 33.1 kHz tank (round 5's hi-hat, option F) loads at 96 kHz,
 // not at 48 kHz (and 50 kHz is out at 96 kHz too).
 TEST(test_circuit_prewarp_above_nyquist)
 {
@@ -1326,10 +1326,14 @@ TEST(test_machine_reprepare_keeps_state)
 // 0x7a571c07956c59c4.
 // Re-pinned 2026-12-03 (round 7, the ROLLING DRUM's option F, the user's pick: C683 taken as 330n): the unselected
 // roll's astable at rest moves. Output peak 0.180 unchanged. Was 0xa9ddcd25c9165f64 / 0x894e85ef42963a9f.
+// Re-pinned 2026-12-03 (round 9, option B on the hi-hat and CYMBAL 1: the level): their parts moved, the unselected
+// hi-hat's and CYMBAL 1's outputs at rest move with them, and noise.cir's load lines mirror their input parts, so the
+// noise line under the unselected noise voices moves. Output peak 0.180 unchanged. Was 0xbecd79802aead762 /
+// 0x3def35665021bfca.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xbecd79802aead762ull;
+constexpr uint64_t kGoldenMachine = 0xc8bab9e744fce07aull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x3def35665021bfcaull;
+constexpr uint64_t kGoldenMachine = 0xf914aa5601f421adull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

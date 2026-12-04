@@ -484,13 +484,13 @@ TEST(test_ringers_pitch)
 
 namespace {
 // hz: the tank's 1/(2 pi sqrt(LC)) at the tuned L and C (Task 7). Drawn: 17522.4 Hz (L601 25 mH, C621 3.3 nF),
-// 14338.9 Hz (L603 56 mH, C636 2.2 nF), 6786.4 Hz (L605 250 mH, C672 2.2 nF); tuned: L601 6.89 mH,
-// C621 3.35 nF and CYMBAL 1's L603 9.085 mH, C636 2.1 nF (round 5, option F: L601 and L603 by-ear departures, the tanks
-// above the band; 27.4 mH / 3.62 nF, 15980.5 Hz and 57.7 mH / 2.41 nF, 13496.6 Hz before); L605 252.4 mH, C672 2.015 nF
-// (round 4, CYMBAL 2's body level; 259.7 mH and 2.05 nF, 6897.7 Hz, before).
+// 14338.9 Hz (L603 56 mH, C636 2.2 nF), 6786.4 Hz (L605 250 mH, C672 2.2 nF); tuned: L601 27.41 mH with C621 2.41 nF
+// (the board's 2,2nF) and CYMBAL 1's L603 61.58 mH with C636 2.03 nF (round 9, option B: the level; round 5's option F
+// had by-ear coils, 6.89 mH / 3.35 nF, 33127.5 Hz and 9.085 mH / 2.1 nF, 36437.5 Hz, the tanks above the band, before);
+// L605 252.4 mH, C672 2.015 nF (round 4, CYMBAL 2's body level; 259.7 mH and 2.05 nF, 6897.7 Hz, before).
 struct Metal { Voice v; const char* vca; const char* follower; const char* l; const char* rl; const char* c; double hz; };
-constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621", 33127.5 },
-                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636", 36437.5 },
+constexpr Metal kMetals[] = { { Charleston, "Tr605", "Tr604", "L601", "RL601", "C621", 19582.0 },
+                              { Cymbal1, "Tr610", "Tr609", "L603", "RL603", "C636", 14234.8 },
                               { Cymbal2, "Tr621", "Tr620", "L605", "RL605", "C672", 7057.3 } };
 
 // A metal alone with the noise line running (Noise at kNoiseLevel, stepped every sample so two runs see the same
@@ -797,7 +797,7 @@ TEST(test_metals_report)
 // time and the spectral centroid below 16 kHz, regression pins within 10% of the tuned voice's (Task 7, measured with
 // this test at the commit): they catch a change, not a move away from the recording. Beside each body pin the test
 // prints the recording's -20 dB time (the spec: hi-hat 60 ms, CYMBAL 1 216 ms, CYMBAL 2 317 ms) and the gap. CYMBAL 1's
-// shortfall (about -27%) was accepted by ear with option F (round 5): a documented gap, not a KNOWN_GAP. Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
+// shortfall (about -12% since round 9; -27% with round 5's option F) is accepted by ear: a documented gap, not a KNOWN_GAP. Body: the 5 ms RMS's median over 10-30 ms after the strike; the -20 dB time is the last point
 // it stands over a tenth of that. Like tools/voicecheck.py's body_measure but on the whole band: without its 1 kHz
 // high-pass (our render has no hum) or its 16 kHz low-pass. Centroid: magnitude-weighted, Hann window, 8192 host samples from the strike, 0-16 kHz.
 TEST(test_metals_tuned)
@@ -808,8 +808,9 @@ TEST(test_metals_tuned)
     // The hi-hat and CYMBAL 1 re-pinned at round 5 (option F: the tanks above the band and less VCA base current, for
     // the recordings' 1-16 kHz 1/3 octaves; was 59.4 / 12273 and 189.9 / 10679). CYMBAL 1's body is now short of the
     // recording's 216 ms (the spec; body_measure gave 214), as option F was when picked, by ear. The hi-hat's centroid re-pinned after the review
-    // held C622 to its 10% (0.82n -> 0.9n; was 11183).
-    constexpr Pin kPins[] = { { Charleston, 61.7, 11146, 60 }, { Cymbal1, 157.7, 11042, 216 }, { Cymbal2, 336.7, 7566, 317 } };
+    // held C622 to its 10% (0.82n -> 0.9n; was 11183). The hi-hat and CYMBAL 1 re-pinned at round 9 (2026-12-03, option
+    // B: the drawn coils back, for the level; was 61.7 / 11146 and 157.7 / 11042).
+    constexpr Pin kPins[] = { { Charleston, 63.4, 12763, 60 }, { Cymbal1, 189.9, 10396, 216 }, { Cymbal2, 336.7, 7566, 317 } };
     const double sr = 48000;
     for (const Pin& p : kPins) {
         const std::string name = kNetlist[p.v];
@@ -853,6 +854,57 @@ TEST(test_metals_tuned)
         CHECK(std::fabs(bodyMs / p.bodyMs - 1) <= 0.1, name + ": regression pin: body -20 dB time within 10% of the tuned render's");
         CHECK(std::fabs(centroid / p.centroidHz - 1) <= 0.1, name + ": regression pin: centroid within 10% of the tuned render's");
         CHECK(r.caps == 0, name + ": no cap hits");
+    }
+}
+
+// Each metal's level through Machine re the SNARE's (round 9). A solo run: its row's odd steps set (steps 1, 3 ... 15,
+// then the next bar's 1), its select pressed, row levels at 1, SPEED kSpeed, 48 kHz. Each hit's sample peak over the
+// 60 ms from its trigger's audio, the median over the hits, in dB re the SNARE's run the same way. Against the
+// recording's solo runs by the same measure (hits/index.csv's hits with a 100 ms gap or more, measured 2026-12-03:
+// CHARLESTON +10.7, CYMBAL 1 +3.6, CYMBAL 2 +11.5 dB re the SNARE), within 6 dB. Peak-matched A/Bs hide a voice's
+// level: round 5's option F left the hi-hat and CYMBAL 1 36 and 42 dB short, and nobody heard it.
+TEST(test_metals_level)
+{
+    struct Want { Voice v; double recordedDb; };
+    constexpr Want kWant[] = { { Charleston, 10.7 }, { Cymbal1, 3.6 }, { Cymbal2, 11.5 } };
+    const double sr = 48000;
+    auto level = [&](Voice v, long long& caps) -> double {
+        Controls c;
+        c.speed = kSpeed;
+        for (float& l : c.rowLevel) l = 1;
+        c.select[kPairOf[v]][kLowerOf[v]] = true;
+        std::vector<PanelEvent> ev;
+        const int press = (int)std::lround(0.01 * sr);
+        for (int k = 0; k < 16; k += 2) {
+            ev.push_back({ press, PanelEvent::Step, kPairOf[v], k, true });
+            ev.push_back({ press, PanelEvent::Step, kPairOf[v], k, false });
+        }
+        ev.push_back({ (int)std::lround(0.1 * sr), PanelEvent::Start });
+        const MachineRun r = play(sr, 512, 2.9, c, ev);
+        std::vector<double> peaks;
+        for (const Strike& f : r.fired) {
+            if (f.voice != v) continue;
+            double p = 0;
+            const long long a = f.at + r.latency, b = std::min<long long>(a + (long long)(0.06 * sr), (long long)r.out.size());
+            for (long long i = a; i < b; ++i) p = std::max(p, (double)std::fabs(r.out[(size_t)i]));
+            peaks.push_back(p);
+        }
+        caps = r.caps;
+        CHECK(peaks.size() >= 8, std::string(kNetlist[v]) + ": eight hits or more");
+        if (peaks.empty()) return NAN;
+        std::nth_element(peaks.begin(), peaks.begin() + (long)peaks.size() / 2, peaks.end());
+        return db(peaks[peaks.size() / 2]);
+    };
+    long long caps = 0;
+    const double snare = level(Snare, caps);
+    CHECK(caps == 0, "snare: no cap hits");
+    for (const Want& w : kWant) {
+        const std::string name = kNetlist[w.v];
+        const double rel = level(w.v, caps) - snare;
+        std::printf("     %-10s %+.1f dB re the SNARE (the recording's %+.1f, gap %+.1f)\n", name.c_str(), rel, w.recordedDb,
+                    w.recordedDb - rel);
+        CHECK(std::isfinite(rel) && std::fabs(rel - w.recordedDb) <= 6, name + ": its level re the SNARE within 6 dB of the recording's");
+        CHECK(caps == 0, name + ": no cap hits");
     }
 }
 

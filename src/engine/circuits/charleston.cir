@@ -1,11 +1,13 @@
-* CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. Tuned (Task 7, rounds 4-5): the decay trimmer and the envelope, noise, tank and output parts in tolerance; R368 and L601 by-ear departures (round 5, option F).
+* CHARLESTON (page 2), Tr604 / Tr605. Netlist conventions: Voices.h. Tuned (Task 7; round 9, 2026-12-03: the level, option B): the decay trimmer and every part in tolerance; C621 a reading (the board's 2,2nF); no by-ear departure.
+* History: round 5's option F (L601 6.89 mH, R368 1.101M) put the tank above the band and cost about 27 dB in band
+* (36 dB through the machine), unheard in peak-matched A/Bs; round 9 restores the level with the drawn coil.
 * Topology (the same in all three metals): the select switch's line through C618 into d (R634 to ground), D604 into the
 * base fb of the emitter follower Tr604 (R635 to ground); its emitter fe (R636 to ground) charges the envelope C619
 * through D605, and the trimmer R637 discharges it (the decay). The envelope reaches the VCA Tr605's base b through
 * R368 and D606 (R635b to ground); the noise line comes in through C620 at n, between R368 and D606, not at the base
 * (spec: "base"). Tr605's emitter is grounded; its collector load is the tank L601 || C621 to +12 V. C622 takes the
 * tank to the mixing resistor R640. No resistor across this tank (CYMBAL 1 and 2 have one).
-* Board (page 11): C621 printed 2,2nF (the drawing 3,3nF: kept); R368 printed R668 680K.
+* Board (page 11): C621 printed 2,2nF (the drawing 3,3nF: the board's taken, round 9); R368 printed R668 680K.
 * Device caps (Task 7): the solver's Ebers-Moll transistor has no junction capacitance, so each transistor here gets
 * CCB (collector-base, Cob 5 pF: the only figure the sheets give, a max at VCB 10 V) and CBE (emitter-base, Cib 8.0 pF
 * typ at VEB 0.5 V). Sources: BC183C, Fairchild 2007 and CDIL BC182/183/184 (Cob); Motorola-family BC182/183/184 (Cib).
@@ -23,18 +25,18 @@ CCB604 vcc fb 5p  ; device: Tr604 (follower) collector-base capacitance, Cob 5 p
 CBE604 fb fe 8p  ; device: Tr604 (follower) emitter-base capacitance, Cib 8 pF typ
 R636 fe 0 10k  ; R636 10K, the follower's emitter load
 D605 fe env D  ; D605 D525A
-C619 env 0 93.54n  ; C619 100nF, the envelope; tuned: drawn 100n, -6.5% (tolerance 10%; round 5, option F: 107n before)
-R637a env 0 718.1k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.2819 of the track (round 5, option F: mid-track before)
-R637b 0 0 281.9k  ; trimmer 1M: the wiper to the far end, both on the ground rail
-R368 env n 1.101meg  ; by-ear departure (round 5, 2026-12-02): drawn 680K (R368 on the drawing, out of the 600 series; R668 680K on the board), +62%: less base current for the VCA, which brings the noise body up against the strike with the tank above the band (round 4: 682k)
-C620 nz n 3.208n  ; C620 3,3nF, from the noise line; tuned: drawn 3.3n, -2.8% (tolerance 10%; round 5, option F: 3.05n before)
+C619 env 0 91.42n  ; C619 100nF, the envelope; tuned: drawn 100n, -8.6% (tolerance 10%; round 9, 2026-12-03: the level, option B; 93.54n before)
+R637a env 0 774.3k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to 0.2257 of the track (round 9, 2026-12-03: the level, option B; 0.2819 before)
+R637b 0 0 225.7k  ; trimmer 1M: the wiper to the far end, both on the ground rail
+R368 env n 674.5k  ; R368 680K (out of the 600 series; R668 680K on the board); tuned: drawn 680k, -0.8% (tolerance 5%; round 9, 2026-12-03: the level, option B; option F's by-ear 1.101M before)
+C620 nz n 3.62n  ; C620 3,3nF, from the noise line; tuned: drawn 3.3n, +9.7% (tolerance 10%; round 9, 2026-12-03: the level, option B; 3.208n before)
 D606 n b D  ; D606 D525A
-R635b b 0 460.1k  ; reading: the drawing numbers it R635 too (R635 is also the 47K); the board prints both as R635; tuned: drawn 470k, -2.1% (tolerance 5%; round 5, option F: 470k before)
-Q605 c b 0 NPN bf=434  ; Tr605 BC173C, the VCA; tuned: beta 434 in the C grade (420-800; 600 untuned; round 5, option F: 797 before)
+R635b b 0 450.6k  ; reading: the drawing numbers it R635 too (R635 is also the 47K); the board prints both as R635; tuned: drawn 470k, -4.1% (tolerance 5%; round 9, 2026-12-03: the level, option B; 460.1k before)
+Q605 c b 0 NPN bf=799  ; Tr605 BC173C, the VCA; tuned: beta 799 in the C grade (420-800; 600 untuned; round 9, 2026-12-03: the level, option B; 434 before)
 CCB605 c b 5p  ; device: Tr605 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given)
 CBE605 b 0 8p  ; device: Tr605 (VCA) emitter-base capacitance, Cib 8 pF typ
-L601 vcc cl 6.89e-3 warp=C621  ; L601, prewarped against C621; by-ear departure (round 5, 2026-12-02): drawn 25mH; taken as 6.89 mH, which puts the tank at 33.1 kHz, above the band: the body then matches the recording's 1-16 kHz 1/3 octaves within 2 dB (round 4: 27.4 mH, tank 16 kHz). What is simulated: with the warp at the 96 kHz sim rate the coil is scaled by k = 0.3291, so in the audible band it behaves as about kL = 2.267 mH while the tank rings at 33.1 kHz; no single coil does both, so the departure is tied to the 96 kHz sim rate (Circuit::load rejects it at 48 kHz)
-RL601 cl c 10.58  ; reading: L601's series resistance, not drawn; 10-200 ohms; tuned: 10.58 (30 untuned; round 5, option F: 90 before)
-C621 vcc c 3.35n  ; reading: C621 3,3nF on the drawing, 2,2nF on the board (the drawing kept); tuned: drawn 3.3n, +1.5% (tolerance 10%; round 5, option F: 3.62n before)
-C622 c out 0.9n  ; C622 1n, to the mixing resistor; tuned: drawn 1n, -10% (tolerance 10%: the type isn't drawn, film's; option F had 0.82n, held to the tolerance in the review; round 5, option F: 1n before)
+L601 vcc cl 27.41e-3 warp=C621  ; L601 25mH, prewarped against C621 (the ordinary in-band prewarp: the tank rings at 19.6 kHz); tuned: drawn 25 mH, +9.6% (tolerance 10%; round 9, 2026-12-03: the level, option B; option F's by-ear 6.89 mH before, its tank at 33.1 kHz)
+RL601 cl c 166  ; reading: L601's series resistance, not drawn; 10-200 ohms; tuned: 166 (30 untuned; round 9, 2026-12-03: the level, option B; 10.58 before)
+C621 vcc c 2.41n  ; reading: C621 3,3nF on the drawing, 2,2nF on the board; round 9 takes the board's: with the drawing's value the tank rings at 17.6 kHz and piles the body into the top band, with the board's above most of the band, as picked by ear (round 9, option B); tuned: board 2.2n, +9.5% (tolerance 10%; 3.35n before)
+C622 c out 1.03n  ; C622 1n, to the mixing resistor; tuned: drawn 1n, +3% (tolerance 10%: the type isn't drawn, film's; round 9, 2026-12-03: the level, option B; 0.9n before)
 RMIX out 0 47k  ; R640 47K, mixing resistor (output.cir has the same)
