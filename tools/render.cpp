@@ -1,9 +1,9 @@
 // render: plays a step pattern through the whole machine and writes what it triggers.
-//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--clicks]
+//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--clicks]
 // Pattern file: 6 lines, rows A-F, 16 characters each ('x' = set, '.' = clear), then optional lines
 // `sel <pair 1-6> <a|b|ab>` (a = upper switch, b = lower); a pair without a sel line plays its upper voice.
-// The cells are pressed (down, then up) at 10 ms and START at 0.3 s; row faders at full. Writes a 44.1 kHz mono
-// 32-bit float WAV: the machine's output; with --clicks also a 1 ms
+// The cells are pressed (down, then up) at 10 ms and START at 0.3 s; row faders at full unless --level-<row> sets one
+// (rotation 0..1). Writes a 44.1 kHz mono 32-bit float WAV: the machine's output; with --clicks also a 1 ms
 // full-scale click at each fired voice. Prints one line per trigger, `time_s voice`, time from the start of the file.
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
 // Exit 1 on bad arguments, a step outside the clock's range, a failed prepare or a failed write.
@@ -85,7 +85,7 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--clicks]");
+    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--clicks]");
     bool clicksOn = false;
     for (int i = 4; i < argc; ++i)
         if (std::string(argv[i]) == "--clicks") {
@@ -114,6 +114,9 @@ int main(int argc, char** argv)
             if (v != 16 && v != 15 && v != 12 && v != 10 && v != 9 && v != 6 && v != 5)
                 return fail("--timesig must be one of 16 15 12 10 9 6 5");
             c.timeSig = (int)v;
+        } else if (opt.size() == 9 && opt.compare(0, 8, "--level-") == 0 && opt[8] >= 'A' && opt[8] <= 'F') {
+            if (v < 0 || v > 1) return fail(opt + " must be 0..1");
+            c.rowLevel[opt[8] - 'A'] = (float)v;
         } else return fail("unknown option " + opt);
     }
     if (speedSet && stepMs > 0) return fail("give --speed or --step-ms, not both");

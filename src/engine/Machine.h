@@ -54,6 +54,7 @@ public:
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
     long long voiceCapHits() const { return voices.capHits(); }
+    double noiseVolts() const { return noise.volts(); } // the noise line; it holds while every noise voice sleeps
 
 private:
     void apply(const Controls& c, bool all);

@@ -1,8 +1,11 @@
 // Voice slot tests: the trigger and noise inputs, sleep, and the output stage's second inputs; the six ringers; the
-// three metals and the loaded noise line.
+// three metals and the loaded noise line; SNARE, TRIANGLE and ROLLING DRUM; the whole machine.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <complex>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -344,32 +347,23 @@ double ringHz(std::vector<double> y, double hpHz, int from, int periods)
     return periods * kSimRate / (t[(size_t)periods] - t[0]);
 }
 
-// The machine at 48 kHz in 512-sample blocks: row `row` step 1 set at 10 ms, START at 0.1 s, the given switches
-// pressed. Triggers at absolute host samples.
-struct Strike { long long at; Voice voice; };
+// The machine at host rate sr in blocks of `block`: controls c, panel events ev (sorted, offsets absolute host samples).
+// Triggers at absolute host samples.
+struct Strike { long long at; Voice voice; bool operator==(const Strike&) const = default; };
 struct MachineRun { std::vector<float> out; std::vector<Strike> fired; int latency = 0; long long caps = 0; };
-MachineRun runMachine(int row, std::initializer_list<Voice> pressed, double secs)
+MachineRun play(double sr, int block, double secs, const Controls& c, const std::vector<PanelEvent>& ev)
 {
-    const double sr = 48000;
     auto m = std::make_unique<Machine>();
-    Controls c;
-    c.speed = kSpeed;
-    for (float& l : c.rowLevel) l = 1;
-    for (Voice v : pressed) c.select[kPairOf[v]][kLowerOf[v]] = true;
     m->setControls(c);
     std::string err;
     CHECK(m->prepare(sr, &err), "prepare: " + err);
-    const int press = (int)std::lround(0.01 * sr);
-    const std::vector<PanelEvent> ev = { { press, PanelEvent::Step, row, 0, true },
-                                         { press, PanelEvent::Step, row, 0, false },
-                                         { (int)std::lround(0.1 * sr), PanelEvent::Start } };
     MachineRun r;
     const int n = (int)std::lround(secs * sr);
     r.out.resize((size_t)n);
     std::vector<PanelEvent> local;
     size_t e = 0;
-    for (int pos = 0; pos < n; pos += 512) {
-        const int len = std::min(512, n - pos);
+    for (int pos = 0; pos < n; pos += block) {
+        const int len = std::min(block, n - pos);
         local.clear();
         for (; e < ev.size() && ev[e].offset < pos + len; ++e) { local.push_back(ev[e]); local.back().offset -= pos; }
         m->process(r.out.data() + pos, len, local.data(), (int)local.size());
@@ -380,6 +374,19 @@ MachineRun runMachine(int row, std::initializer_list<Voice> pressed, double secs
     r.latency = m->latencySamples();
     r.caps = m->voiceCapHits();
     return r;
+}
+
+// The machine at sr (48 kHz unless given) in 512-sample blocks: row `row` step 1 set at 10 ms, START at 0.1 s, the
+// given switches pressed, SPEED kSpeed, row levels at 1.
+MachineRun runMachine(int row, std::initializer_list<Voice> pressed, double secs, double sr = 48000)
+{
+    Controls c;
+    c.speed = kSpeed;
+    for (float& l : c.rowLevel) l = 1;
+    for (Voice v : pressed) c.select[kPairOf[v]][kLowerOf[v]] = true;
+    const int press = (int)std::lround(0.01 * sr);
+    return play(sr, 512, secs, c, { { press, PanelEvent::Step, row, 0, true }, { press, PanelEvent::Step, row, 0, false },
+                                    { (int)std::lround(0.1 * sr), PanelEvent::Start } });
 }
 
 long long firstFired(const MachineRun& r, Voice v)
@@ -999,8 +1006,8 @@ TEST(test_trio_dc_op)
 
 // Each voice through the machine: its switch pressed, its row's step 1 set, SPEED 0.904572. Its trigger fires and the
 // output strikes, from quiet: within 2 ms of the audio that trigger starts, the ROLLING DRUM within 25 ms (its strikes
-// come from its astable, which runs free behind the gate, so the first hit lands up to the half tn
-// is low in, 19 ms as applied, after the trigger: tn is held low while gated, so the first event is a rise, a hit).
+// come from its astable, which runs free behind the gate, so the first hit lands up to the half tn is low in, 19 ms as
+// applied, after the trigger: tn is held low while gated, so the first event is a rise, a hit).
 TEST(test_trio_fire)
 {
     for (Voice v : kTrio) {
@@ -1188,4 +1195,374 @@ TEST(test_trio_tuned)
     CHECK(std::fabs(bodyMs / kSnareBodyMs - 1) <= 0.1, "snare: regression pin: the noise body's decay within 10% of the tuned render's");
     CHECK(std::fabs(triMs / kTriMs - 1) <= 0.1, "triangle: regression pin: the decay within 10% of the tuned render's");
     CHECK(s.caps == 0 && t.caps == 0, "no cap hits");
+}
+
+// ---- The whole machine (Task 10) ----
+
+namespace {
+// A busy bar, the sale pattern's density but not its notes: every row, most steps.
+constexpr const char* kBusy[6] = { "x..x..x.x..x..x.", "..x...x...x..x.x", "x.x.x.x.x.x.x.x.",
+                                   ".x..x..x.x..x..x", "x...x.xx..x.x..x", "..x.x.x..x.x.x.x" };
+
+// Every cell of rows set ('x') pressed at 10 ms, START at startS.
+std::vector<PanelEvent> patternEvents(const char* const rows[6], double sr, double startS)
+{
+    std::vector<PanelEvent> ev;
+    const int press = (int)std::lround(0.01 * sr);
+    for (int r = 0; r < 6; ++r)
+        for (int k = 0; k < 16; ++k)
+            if (rows[r][k] == 'x') {
+                ev.push_back({ press, PanelEvent::Step, r, k, true });
+                ev.push_back({ press, PanelEvent::Step, r, k, false });
+            }
+    ev.push_back({ (int)std::lround(startS * sr), PanelEvent::Start });
+    return ev;
+}
+
+// Both switches of every pair pressed (all twelve voices), every row level at 1.
+Controls allSelected(float speed)
+{
+    Controls c;
+    c.speed = speed;
+    for (int p = 0; p < 6; ++p) { c.rowLevel[p] = 1; c.select[p][0] = c.select[p][1] = true; }
+    return c;
+}
+
+using cd = std::complex<double>;
+void fft(std::vector<cd>& a)                     // in place, radix 2; a.size() a power of 2
+{
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const cd w = std::polar(1.0, -2 * kPi / (double)len);
+        for (size_t i = 0; i < n; i += len) {
+            cd wk = 1;
+            for (size_t k = 0; k < len / 2; ++k, wk *= w) {
+                const cd u = a[i + k], v = a[i + k + len / 2] * wk;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+            }
+        }
+    }
+}
+
+// y's energy (V^2 s, so comparable across rates) in the 1/3-octave bands centred on 1 kHz x 2^(k/3), k = -16 (25 Hz)
+// to 12 (16 kHz, its top edge 17.96 kHz). Each FFT bin counts for the share of its width inside the band, so the
+// bands don't step with the bin spacing (which differs from rate to rate).
+std::vector<double> thirdOctaves(const std::vector<double>& y, double sr)
+{
+    size_t n = 1;
+    while (n < y.size()) n <<= 1;
+    std::vector<cd> a(n);
+    std::copy(y.begin(), y.end(), a.begin());
+    fft(a);
+    const double df = sr / (double)n;
+    std::vector<double> e;
+    for (int k = -16; k <= 12; ++k) {
+        const double fc = 1000 * std::pow(2.0, k / 3.0), lo = fc * std::pow(2.0, -1 / 6.0), hi = fc * std::pow(2.0, 1 / 6.0);
+        double s = 0;
+        for (size_t b = (size_t)std::floor(lo / df); b * df < hi + df && b < n / 2; ++b) {
+            const double w = std::clamp((std::min(hi, (b + 0.5) * df) - std::max(lo, (b - 0.5) * df)) / df, 0.0, 1.0);
+            s += w * std::norm(a[b]);
+        }
+        e.push_back(2 * s / ((double)n * sr));
+    }
+    return e;
+}
+
+// y with everything above hz removed (its FFT's bins zeroed, then back): what every host rate from 44.1 kHz can carry.
+std::vector<double> lowPassed(const std::vector<double>& y, double sr, double hz)
+{
+    size_t n = 1;
+    while (n < 2 * y.size()) n <<= 1;              // room for the brick wall's ringing
+    std::vector<cd> a(n);
+    std::copy(y.begin(), y.end(), a.begin());
+    fft(a);
+    for (size_t b = 1; b < n; ++b) if (std::min(b, n - b) * sr / (double)n > hz) a[b] = 0;
+    for (cd& x : a) x = std::conj(x);
+    fft(a);                                        // the inverse: conj(fft(conj(X))) / n
+    std::vector<double> out(y.size());
+    for (size_t i = 0; i < out.size(); ++i) out[i] = a[i].real() / (double)n;
+    return out;
+}
+
+// y's 5 ms trailing RMS: the last time (ms) it stands within 20 dB of its maximum.
+double smoothedDecayMs(const std::vector<double>& y, double sr)
+{
+    const size_t w = (size_t)std::lround(0.005 * sr);
+    std::vector<double> e(y.size());
+    double acc = 0, top = 0;
+    for (size_t i = 0; i < y.size(); ++i) {
+        acc += y[i] * y[i];
+        if (i >= w) acc -= y[i - w] * y[i - w];
+        top = std::max(top, e[i] = std::sqrt(std::max(acc, 0.0) / (double)w));
+    }
+    size_t last = 0;
+    for (size_t i = 0; i < e.size(); ++i) if (e[i] > 0.1 * top) last = i;
+    return last * 1e3 / sr;
+}
+}
+
+// Each voice through Machine at 44.1, 48, 96 and 192 kHz (its select pressed, its row's step 1; less the same run with
+// no select pressed), from 5 ms before its strike's audio for 1 s: the smoothed -20 dB decay (5 ms RMS, the signal
+// low-passed at 18 kHz: above that the rates differ by design) within 2% of the 96 kHz render's, and the 1/3-octave
+// bands up to 18 kHz within 0.5 dB of it (bands within 60 dB of its loudest). The simulation runs at 96 kHz whatever
+// the host's rate, so this is the resampler's work and the strike landing on the same simulation sample.
+TEST(test_voices_same_every_rate)
+{
+    constexpr double kRates[] = { 96000, 44100, 48000, 192000 };   // the reference first
+    std::vector<MachineRun> base;
+    for (double sr : kRates) base.push_back(runMachine(0, {}, 1.2, sr));
+    for (int v = 0; v < kVoices; ++v) {
+        const std::string name = kNetlist[v];
+        double refMs = 0, worstMs = 0, worstDb = 0, worstHz = 0;
+        std::vector<double> refBands;
+        for (size_t k = 0; k < std::size(kRates); ++k) {
+            const double sr = kRates[k];
+            const MachineRun r = runMachine(kPairOf[v], { (Voice)v }, 1.2, sr);
+            const long long at = firstFired(r, (Voice)v), from = at + r.latency - std::llround(0.005 * sr);
+            const size_t n = (size_t)sr;
+            CHECK(at > 0 && from > 0 && (size_t)from + n <= r.out.size(), name + " fires, with 1 s after it");
+            if (at <= 0 || from <= 0 || (size_t)from + n > r.out.size()) break;
+            std::vector<double> y(n);
+            for (size_t i = 0; i < n; ++i) y[i] = (double)r.out[(size_t)from + i] - base[k].out[(size_t)from + i];
+            const double ms = smoothedDecayMs(lowPassed(y, sr, 18000), sr) - 5;
+            const std::vector<double> bands = thirdOctaves(y, sr);
+            CHECK(r.caps == 0, name + ": no cap hits at " + std::to_string((int)sr));
+            if (k == 0) { refMs = ms; refBands = bands; continue; }
+            const double top = *std::max_element(refBands.begin(), refBands.end());
+            double dB = 0;
+            for (size_t b = 0; b < bands.size(); ++b) {
+                const double d = std::fabs(10 * std::log10(bands[b] / refBands[b]));
+                if (refBands[b] <= top * 1e-6 || d <= dB) continue;   // (a NaN gets through, and fails the CHECK)
+                dB = d;
+                if (d > worstDb) worstHz = 1000 * std::pow(2.0, ((int)b - 16) / 3.0);
+            }
+            const double dMs = ms / refMs - 1;
+            if (std::fabs(dMs) > std::fabs(worstMs)) worstMs = dMs;
+            worstDb = std::max(worstDb, dB);
+            CHECK(std::isfinite(ms) && std::fabs(dMs) <= 0.02,
+                  name + " at " + std::to_string((int)sr) + " Hz: the -20 dB decay within 2% of 96 kHz's");
+            CHECK(std::isfinite(dB) && dB <= 0.5, name + " at " + std::to_string((int)sr) + " Hz: the 1/3 octaves within 0.5 dB");
+        }
+        std::printf("     %-11s -20 dB at %.1f ms (96 kHz); other rates: worst %+.2f%%; 1/3 octaves worst %.3f dB (%.0f Hz band)\n",
+                    name.c_str(), refMs, worstMs * 100, worstDb, worstHz);
+    }
+}
+
+// Block-size invariance (piece 1's test) with all twelve voices selected and the busy bar on all six rows: blocks of
+// 7, 64, 512 and 4096 give the triggers and output samples of blocks of 1.
+TEST(test_machine_block_size_invariance_all_voices)
+{
+    const Controls c = allSelected(0.95f);
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.1);
+    const MachineRun ref = play(48000, 1, 1.5, c, ev);
+    CHECK(ref.fired.size() >= 24, std::to_string(ref.fired.size()) + " triggers in 1.5 s");
+    for (int block : { 7, 64, 512, 4096 }) {
+        const MachineRun r = play(48000, block, 1.5, c, ev);
+        CHECK(r.fired == ref.fired, "block " + std::to_string(block) + ": the same triggers");
+        CHECK(r.out == ref.out, "block " + std::to_string(block) + ": the same output samples");
+    }
+    CHECK(ref.caps == 0, "no cap hits");
+}
+
+// No allocation in process() or setControls (piece 1's test) with all twelve voices selected and the busy bar sounding
+// on all six rows: 1.6 s, voices waking and sleeping, SPEED moving (the roll's ganged half with it).
+TEST(test_machine_no_alloc_all_voices)
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(allSelected(0.95f));
+    CHECK(m->prepare(48000), "prepare");
+    std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0);
+    std::vector<float> out(256);
+    const long long before = g_news;
+    long long fired = 0;
+    for (int i = 0; i < 300; ++i) {
+        m->setControls(allSelected(i % 50 < 25 ? 0.95f : 0.9f));
+        m->process(out.data(), (int)out.size(), ev.data(), i == 0 ? (int)ev.size() : 0);
+        int count = 0;
+        m->lastTriggers(count);
+        fired += count;
+    }
+    CHECK(g_news == before, "no allocation in setControls or process");
+    CHECK(fired >= 24, std::to_string(fired) + " triggers");
+}
+
+// All twelve voices struck on one step (every select pressed, every row's step 1 set), every row level and the volume
+// at 1: all twelve fire on the same host sample, no cap hits, the output finite (its peak printed).
+TEST(test_all_voices_at_once)
+{
+    Controls c = allSelected(kSpeed);
+    c.volume = 1;
+    const char* const rows[6] = { "x...............", "x...............", "x...............",
+                                  "x...............", "x...............", "x..............." };
+    const MachineRun r = play(48000, 512, 1.5, c, patternEvents(rows, 48000, 0.1));
+    std::vector<long long> first(kVoices, -1);
+    for (const Strike& f : r.fired) if (first[f.voice] < 0) first[f.voice] = f.at;
+    bool together = true;
+    for (long long at : first) together = together && at > 0 && at == first[0];
+    bool finite = true;
+    float peak = 0;
+    for (float x : r.out) { finite = finite && std::isfinite(x); peak = std::max(peak, std::fabs(x)); }
+    std::printf("     all twelve at once: fired at %.2f ms, output peak %.3f (row levels and volume at 1), cap hits %lld\n",
+                first[0] * 1e3 / 48000, peak, r.caps);
+    CHECK(together, "all twelve fire on the same host sample");
+    CHECK(finite && peak > 0.01, "the output finite, and it sounds");
+    CHECK(r.caps == 0, "no cap hits");
+}
+
+// Four bars of the busy bar at the sale video's 164 ms grid, all twelve voices selected: every set cell fires both its
+// voices in every bar, and no Newton cap hits or jump() fallback commits anywhere (voiceCapHits()).
+TEST(test_voices_solver_health)
+{
+    int cells = 0;
+    for (const char* row : kBusy) cells += (int)std::count(row, row + 16, 'x');
+    // START at 0.3 s; step 1 fires about 55 ms later, so 64 steps end before 10.8 s and the 65th is after it.
+    const MachineRun r = play(48000, 512, 10.8, allSelected(kSpeed), patternEvents(kBusy, 48000, 0.3));
+    std::printf("     solver health: %zu triggers in four bars (%d cells x 2 voices x 4), cap hits %lld\n", r.fired.size(),
+                cells, r.caps);
+    CHECK((int)r.fired.size() == cells * 2 * 4, "every set cell fires both voices, four times");
+    CHECK(r.caps == 0, "no cap hits");
+}
+
+// The noise generator steps only while a noise voice is awake: with the CHARLESTON selected, its row's step 1 set and
+// START at 0.5 s, the noise line holds still before the strike (every noise voice asleep), moves after it, and holds
+// again once the hi-hat has decayed and slept, before the next bar's strike (16 steps later, about 3.1 s).
+TEST(test_machine_noise_sleeps_with_its_voices)
+{
+    Controls c;
+    c.speed = kSpeed;
+    c.select[kPairOf[Charleston]][kLowerOf[Charleston]] = true;
+    auto m = std::make_unique<Machine>();
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    const PanelEvent press[] = { { 0, PanelEvent::Step, kPairOf[Charleston], 0, true },
+                                 { 0, PanelEvent::Step, kPairOf[Charleston], 0, false } };
+    const PanelEvent start { 0, PanelEvent::Start };
+    // 10 ms blocks: the cell set in block 1, START in block 50. Each block: did the noise line move in it?
+    std::vector<float> out(480);
+    std::vector<bool> moved;
+    long long strike = -1;
+    for (int b = 0; b < 300; ++b) {
+        const double before = m->noiseVolts();
+        m->process(out.data(), 480, b == 1 ? press : b == 50 ? &start : nullptr, b == 1 ? 2 : b == 50);
+        int count = 0;
+        const Fired* f = m->lastTriggers(count);
+        if (strike < 0 && count > 0 && f[0].voice == Charleston) strike = b;
+        moved.push_back(m->noiseVolts() != before);
+    }
+    CHECK(strike >= 50 && strike < 70, "struck within a step of START: block " + std::to_string(strike));
+    if (strike < 50 || strike >= 70) return;
+    auto any = [&](int a, int z) { return std::find(moved.begin() + a, moved.begin() + z, true) != moved.begin() + z; };
+    int lastMove = -1;
+    for (int b = (int)strike; b < 300; ++b) if (moved[(size_t)b]) lastMove = b;
+    std::printf("     noise: struck in block %lld (10 ms each); the line moves until block %d, then holds\n", strike, lastMove);
+    CHECK(!any(30, (int)strike), "the noise line holds while every noise voice sleeps (0.3 s to the strike)");
+    CHECK(any((int)strike, (int)strike + 5), "it moves once the hi-hat is struck");
+    CHECK(lastMove > 0 && lastMove < 250 && !any(lastMove + 1, 300), "it holds again once the hi-hat sleeps");
+}
+
+namespace {
+// netlist b appended to a, b's parts and nodes renamed (suffix _2) but for ground, vcc and the input node tin, and
+// b's VCC, VTRIG and RTRIG dropped: both voices on one trigger line behind one RTRIG. Comments dropped.
+std::string joinPair(std::string_view a, std::string_view b)
+{
+    std::string out(a);
+    out += '\n';
+    std::istringstream in { std::string(b) };
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream s(line.substr(0, line.find(';')));
+        std::vector<std::string> t;
+        for (std::string w; s >> w;) t.push_back(w);
+        if (t.empty() || t[0][0] == '*' || t[0] == "VCC" || t[0] == "VTRIG" || t[0] == "RTRIG") continue;
+        const size_t nodes = std::toupper((unsigned char)t[0][0]) == 'Q' ? 3 : 2;
+        t[0] += "_2";
+        for (size_t i = 1; i <= nodes && i < t.size(); ++i)
+            if (t[i] != "0" && t[i] != "vcc" && t[i] != "tin") t[i] += "_2";
+        for (std::string& w : t) if (w.rfind("warp=", 0) == 0) w += "_2";
+        for (const std::string& w : t) out += w + ' ';
+        out += '\n';
+    }
+    return out;
+}
+
+// c driven as voicesim drives a voice (selected; line low, high for kGateMs from 10 ms, then low; RTRIG as VoiceBlock
+// sets it) for secs: each named output node's deviation from its rest.
+std::vector<std::vector<double>> drivePair(Circuit& c, std::initializer_list<const char*> outs, double secs)
+{
+    const int rt = c.resistor("RTRIG"), vt = c.source("VTRIG"), on = samples(0.01), off = on + kGateSamples;
+    c.setResistance(rt, kLowOhms, Change::Step);
+    c.setSource(vt, 0.05, Change::Step);
+    c.reset();
+    std::vector<std::vector<double>> y;
+    std::vector<int> nodes;
+    std::vector<double> rest;
+    for (const char* o : outs) { nodes.push_back(c.node(o)); rest.push_back(c.v(nodes.back())); y.emplace_back(); }
+    for (int i = 0; i < samples(secs); ++i) {
+        if (i == on || i == off) {
+            c.setResistance(rt, i == on ? 1e3 : kLowOhms, Change::Step);
+            c.setSource(vt, i == on ? 12 : 0.05, Change::Step);
+        }
+        c.step();
+        for (size_t k = 0; k < nodes.size(); ++k) y[k].push_back(c.v(nodes[k]) - rest[k]);
+    }
+    return y;
+}
+}
+
+// Report (ruling R5: printed, and bounded only for sanity): a pair's mutual loading, left out of the model (each voice
+// sees its line alone). Pair 1, BASS DRUM and BLOCK 1, as one netlist on one trigger line (one VTRIG and RTRIG, both
+// input networks on tin) against each alone, driven the same: the peak of joined - alone, in dB re the voice's peak.
+TEST(test_pair_mutual_loading_report)
+{
+    Circuit a, b, j;
+    std::string err;
+    const std::string joined = joinPair(circuitText("bassdrum"), circuitText("block1"));
+    CHECK(a.load(circuitText("bassdrum"), kSimRate, {}, &err), err);
+    CHECK(b.load(circuitText("block1"), kSimRate, {}, &err), err);
+    CHECK(j.load(joined, kSimRate, {}, &err), "joined: " + err);
+    if (!err.empty()) return;
+    const auto ya = drivePair(a, { "out" }, 0.5), yb = drivePair(b, { "out" }, 0.5), yj = drivePair(j, { "out", "out_2" }, 0.5);
+    for (int k = 0; k < 2; ++k) {
+        const std::vector<double>& alone = k ? yb[0] : ya[0];
+        double peak = 0, diff = 0;
+        for (size_t i = 0; i < alone.size(); ++i) {
+            peak = std::max(peak, std::fabs(alone[i]));
+            diff = std::max(diff, std::fabs(yj[(size_t)k][i] - alone[i]));
+        }
+        const double dB = db(diff / peak);
+        std::printf("     pair 1 joined: %-8s peak %.3f V alone; joined - alone peaks at %.4f V (%.1f dB re its peak)\n",
+                    k ? "block1" : "bassdrum", peak, diff, dB);
+        CHECK(peak > 1e-3 && std::isfinite(dB) && dB < 0, std::string(k ? "block1" : "bassdrum") + ": strikes, the difference finite");
+    }
+    CHECK(a.capHits() == 0 && b.capHits() == 0 && j.capHits() == 0, "no cap hits");
+}
+
+// Report (ruling R5: printed, and bounded only for sanity): the machine's CPU at 48 kHz in 512-sample blocks, as times
+// real time (render time / audio time), this build. Sounding: every select pressed, every cell of every row set, the
+// 164 ms grid, so all twelve are struck every step (3 s timed after 1 s running). Idle: nothing selected or set,
+// stopped (3 s timed after 1 s, every voice asleep; the clock and trigger lines still run).
+TEST(test_voices_cpu_report)
+{
+    auto timed = [](const Controls& c, const std::vector<PanelEvent>& ev) {
+        auto m = std::make_unique<Machine>();
+        m->setControls(c);
+        CHECK(m->prepare(48000), "prepare");
+        std::vector<float> out(512);
+        for (int i = 0; i < 94; ++i) m->process(out.data(), 512, ev.data(), i == 0 ? (int)ev.size() : 0); // 1 s
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 281; ++i) m->process(out.data(), 512, nullptr, 0);                             // 3 s
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / (281 * 512 / 48000.0);
+    };
+    const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
+                                  "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
+    const double sounding = timed(allSelected(kSpeed), patternEvents(full, 48000, 0.05)), idle = timed(Controls {}, {});
+    std::printf("     CPU at 48 kHz: all twelve sounding %.3f x real time, idle %.3f x real time (render time / audio time)\n",
+                sounding, idle);
+    CHECK(std::isfinite(sounding) && sounding > 0 && std::isfinite(idle) && idle > 0, "the timings are positive");
 }
