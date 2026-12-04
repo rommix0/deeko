@@ -1,11 +1,11 @@
 * ROLLING DRUM (page 2), the VCA Tr622, the tone Tr632 and the re-strike circuit Tr624-Tr632. Netlist conventions:
-* Voices.h. Tuned (round 7): the rate and hold trimmers, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741, C675 and C684.
+* Voices.h. Tuned (round 7): the rate and hold trimmers, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741, C675, C684 and C683.
 * The select switch's line (SW921) goes to the re-strike circuit only, straight onto the base of the follower Tr632b
 * (the drawing numbers it Tr632 too). Its emitter fr (R637 10K to ground; the CHARLESTON's number too) charges the hold
 * cap C685 through D624; the trimmer Rt766 discharges it, and so does Tr631, a sink whose base is set by the SPEED pot's
 * ganged half: so SPEED sets how long the roll lasts, not its rate (the spec: the rate). Lug order: ruling R34
 * (RDW901a/b below): the roll lengthens as SPEED turns up. C685 holds Tr629 on through
-* R762 220K; Tr629's collector, through R757, holds Tr626 off; Tr626 off lets the astable Tr624/Tr625 (C683/C684 47n,
+* R762 220K; Tr629's collector, through R757, holds Tr626 off; Tr626 off lets the astable Tr624/Tr625 (C683/C684 47n, taken as 330n/56n,
 * R752/R755 4K7, R754 100K, R753 10K and the rheostat Rt768 500K lin: its rate) reach Tr627 through R756 and R758.
 * Tr627 drives Tr628, whose collector tn (R760 4K7 to +12 V) is the voice's own trigger: high while Tr625 is off. When
 * C685 has run down, Tr626 turns on and holds tn low. The astable runs all the time; only its path is gated.
@@ -43,7 +43,7 @@ Q631 h b631 0 NPN bf=600  ; Tr631 BC173C, the hold cap's sink; beta 600 picked f
 Rt765a b631 pw 9.99k  ; reading: trimmer 10K, printed Tr765 on the board (Rt765 on the drawing): Tr631's base end to the wiper; tuned to its ground end, 0.001 of the track (drawn: mid-track; round 7: the most off-bias for Tr631, the longest roll)
 Rt765b pw 0 0.01k  ; trimmer 10K: the wiper to the far end on ground; the wiper goes to Dw901/1's one end
 R764 e630 b631 100k  ; R764 100K
-R768 e630 0 1k  ; by-ear departure (round 7, 2026-12-02): drawn 10K (R768 10K; the drawing reuses the number for the rheostat Rt768). Taken as 1K, a dropped zero: it sets how long the roll lasts. At the sale video's SPEED with Rt766 at mid-track the last hit lands 354 ms after the edge (hold 349 ms after the line falls), 3 ms past the recording's last hit at 307-351 ms; the drawn 10K stops the roll at 88 ms (5 hits). Measured 2026-12-03, hits counted as R38 counts them (test_roll_restrike); the hit count itself (17 against the recording's 7-9) follows the rate, C684's open gap
+R768 e630 0 1k  ; by-ear departure (round 7, 2026-12-02): drawn 10K (R768 10K; the drawing reuses the number for the rheostat Rt768). Taken as 1K, a dropped zero: it sets how long the roll lasts. At the sale video's SPEED with Rt766 at mid-track the last hit lands 340 ms after the edge (9 hits; hold 349 ms after the line falls), inside the recording's last hit at 307-351 ms; the drawn 10K stops the roll at 88 ms (3 hits). Measured 2026-12-03 with C683 330n, hits counted as R38 counts them (test_roll_restrike)
 Q630 vcc b630 e630 NPN bf=600  ; Tr630 BC173C, follower; beta 600 picked from the C grade (420-800)
 R762b w b630 47k  ; reading: R762 47K; the drawing numbers it R762 too (R762 is also the 220K), so does the board
 RDW901a pw w 235k  ; reading: Dw901/1 470K A (SPEED's ganged half; VoiceBlock::setSpeed sets both halves): its end at Rt765's wiper to the wiper w. The drawing has no lug order; ruling R34 takes this one, where the roll lengthens as SPEED turns up: only it reaches the recording's whole-step rolls (bursts of 1150-2629 ms, multiples of the 164 ms step) at the sale video's SPEED (Rt765 at its ground end: about 100 ms of roll, a step or more with R764 5-10% high; the other order stays at 4-5 strikes)
@@ -63,12 +63,12 @@ R760 vcc tn 4.7k  ; R760 4K7
 R755 vcc c625 4.7k  ; R755 4K7, Tr625's collector load
 Q625 c625 b625 0 NPN bf=600  ; Tr625 BC173C, astable; beta 600 (C grade)
 R754 vcc b625 100k  ; R754 100K, Tr625's base
-C683 b625 c624 47n  ; C683 47nF, Tr624's collector to Tr625's base; as drawn (round 7, option C: back from its +10%, the tone's second kick 3.0 ms after each strike, as the recording's)
+C683 b625 c624 330n  ; by-ear departure (round 7, 2026-12-03): drawn 47n (C683 47nF, Tr624's collector to Tr625's base; checked at 600 dpi, the netlist matches it). Taken as 330n (option F, the user's pick): with R754 it sets the half Tr625 is off, tn high, so the timer becomes roughly symmetric (23 ms / 19 ms): tn's rise (noise and tone, the hit) and its fall (the tone-only click) alternate about 22 ms apart, a hit every 42 ms. The recording, measured event by event (takes 01/03/05), alternates so: a noise burst, then a tone-only click with a second kick 2.5-4 ms later, an event every ~22 ms, a hit every 43.6 ms. The drawn, lopsided timer can't alternate, so the real unit differs from its drawing here
 R752 vcc c624 4.7k  ; R752 4K7, Tr624's collector load
 Q624 c624 b624 0 NPN bf=600  ; Tr624 BC173C, astable; beta 600 (C grade)
-C684 c625 b624 56n  ; by-ear departure (round 7, 2026-12-02): drawn 47n. Taken as 56n (option C, the user's pick; +10% in tolerance before): chosen against the recording's event spacing, hits and clicks counted together (21.6-21.9 ms): with C683 as drawn, the model's hit period 22.2 ms and the second kick 3.0 ms after each hit. Counted as hits only (R38), the recording's period is 43.6 ms: an open gap (test_roll_restrike's KNOWN_GAP; options D/E wait on the user)
+C684 c625 b624 56n  ; by-ear departure (round 7, 2026-12-02): drawn 47n. Kept at 56n (option C, the user's pick; +10% in tolerance before): with R753 and Rt768 it sets the half Tr624 is off, tn low (19 ms); with C683 330n the other half (23 ms) makes the hit period 42.1 ms against the recording's 43.6 ms, events about 22 ms apart, as the recording's 21.6-21.9 ms
 R753 b624 r753 10k  ; R753 10K
-Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, with C684)
+Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, with C684 and C683)
 Rt768b vcc vcc 0.5k  ; trimmer 500K: the rest of the track, both ends on +12 V
 D621 tn env D  ; reading: D621 D525A, printed R621 on the drawing (D621 on the board)
 C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)

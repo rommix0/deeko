@@ -1324,10 +1324,12 @@ TEST(test_machine_reprepare_keeps_state)
 // Re-pinned 2026-12-02 (round 7, the ROLLING DRUM's option C, the user's pick: C683 back to its drawn 47n, C684 taken as
 // 56n): the unselected roll's astable at rest moves. Output peak 0.180 unchanged. Was 0xc19c8b8e3f1f26da /
 // 0x7a571c07956c59c4.
+// Re-pinned 2026-12-03 (round 7, the ROLLING DRUM's option F, the user's pick: C683 taken as 330n): the unselected
+// roll's astable at rest moves. Output peak 0.180 unchanged. Was 0xa9ddcd25c9165f64 / 0x894e85ef42963a9f.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xa9ddcd25c9165f64ull;
+constexpr uint64_t kGoldenMachine = 0xbecd79802aead762ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0x894e85ef42963a9full;
+constexpr uint64_t kGoldenMachine = 0x3def35665021bfcaull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
