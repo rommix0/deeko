@@ -1,9 +1,9 @@
 * ROLLING DRUM (page 2), the VCA Tr622, the tone Tr632 and the re-strike circuit Tr624-Tr632. Netlist conventions:
-* Voices.h. Tuned (round 7): the rate and hold trimmers, the tone's C arm and the noise part (R36) in tolerance; by-ear departures R768, R741, C675, C684 and C683.
+* Voices.h. Tuned (round 7): the rate and hold trimmers, the tone's C arm and the noise part (round 7: the roll's noise between strikes) in tolerance; by-ear departures R768, R741, C675, C684 and C683.
 * The select switch's line (SW921) goes to the re-strike circuit only, straight onto the base of the follower Tr632b
 * (the drawing numbers it Tr632 too). Its emitter fr (R637 10K to ground; the CHARLESTON's number too) charges the hold
 * cap C685 through D624; the trimmer Rt766 discharges it, and so does Tr631, a sink whose base is set by the SPEED pot's
-* ganged half: so SPEED sets how long the roll lasts, not its rate (the spec: the rate). Lug order: ruling R34
+* ganged half: so SPEED sets how long the roll lasts, not its rate (the spec: the rate). Lug order: round 7's call
 * (RDW901a/b below): the roll lengthens as SPEED turns up. C685 holds Tr629 on through
 * R762 220K; Tr629's collector, through R757, holds Tr626 off; Tr626 off lets the astable Tr624/Tr625 (C683/C684 47n, taken as 330n/56n,
 * R752/R755 4K7, R754 100K, R753 10K and the rheostat Rt768 500K lin: its rate) reach Tr627 through R756 and R758.
@@ -25,7 +25,7 @@
 * mixing resistor R743. So out (R742) carries the noise part only and out2 (R743) the tone only.
 * The drawing prints D621 and D622 as R621 and R622 (the board: D621, D622) and the trimmer Rt765 as Tr765 on the
 * board. R737 has no value on the drawing; the board prints 1M. Every other value matches the board (page 11).
-* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the VCA Tr622 and on the follower Tr632b; none
+* Device caps (Task 7; round 7: junction caps on the noise and tank transistors, not on the twin-T tones): CCB 5 pF and CBE 8 pF on the VCA Tr622 and on the follower Tr632b; none
 * on the tone Tr632 (the accepted ringers have none) or the re-strike's switching transistors Tr624-Tr631.
 VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
 VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)
@@ -43,11 +43,11 @@ Q631 h b631 0 NPN bf=600  ; Tr631 BC173C, the hold cap's sink; beta 600 picked f
 Rt765a b631 pw 9.99k  ; reading: trimmer 10K, printed Tr765 on the board (Rt765 on the drawing): Tr631's base end to the wiper; tuned to its ground end, 0.001 of the track (drawn: mid-track; round 7: the most off-bias for Tr631, the longest roll)
 Rt765b pw 0 0.01k  ; trimmer 10K: the wiper to the far end on ground; the wiper goes to Dw901/1's one end
 R764 e630 b631 100k  ; R764 100K
-R768 e630 0 1k  ; by-ear departure (round 7, 2026-12-02): drawn 10K (R768 10K; the drawing reuses the number for the rheostat Rt768). Taken as 1K, a dropped zero: it sets how long the roll lasts. At the sale video's SPEED with Rt766 at mid-track the last hit lands 340 ms after the edge (9 hits; hold 349 ms after the line falls), inside the recording's last hit at 307-351 ms; the drawn 10K stops the roll at 88 ms (3 hits). Measured 2026-12-03 with C683 330n, hits counted as R38 counts them (test_roll_restrike)
+R768 e630 0 1k  ; by-ear departure (round 7, 2026-12-02): drawn 10K (R768 10K; the drawing reuses the number for the rheostat Rt768). Taken as 1K, a dropped zero: it sets how long the roll lasts. At the sale video's SPEED with Rt766 at mid-track the last hit lands 340 ms after the edge (9 hits; hold 349 ms after the line falls), inside the recording's last hit at 307-351 ms; the drawn 10K stops the roll at 88 ms (3 hits). Measured 2026-12-03 with C683 330n, hits counted as test_roll_restrike counts them (noise bursts, not the tone-only clicks between)
 Q630 vcc b630 e630 NPN bf=600  ; Tr630 BC173C, follower; beta 600 picked from the C grade (420-800)
 R762b w b630 47k  ; reading: R762 47K; the drawing numbers it R762 too (R762 is also the 220K), so does the board
-RDW901a pw w 235k  ; reading: Dw901/1 470K A (SPEED's ganged half; VoiceBlock::setSpeed sets both halves): its end at Rt765's wiper to the wiper w. The drawing has no lug order; ruling R34 takes this one, where the roll lengthens as SPEED turns up: only it reaches the recording's whole-step rolls (bursts of 1150-2629 ms, multiples of the 164 ms step) at the sale video's SPEED (Rt765 at its ground end: about 100 ms of roll, a step or more with R764 5-10% high; the other order stays at 4-5 strikes)
-RDW901b w vcc 235k  ; reading: Dw901/1: the wiper to its end on +12 V, the A taper's low end (R34)
+RDW901a pw w 235k  ; reading: Dw901/1 470K A (SPEED's ganged half; VoiceBlock::setSpeed sets both halves): its end at Rt765's wiper to the wiper w. The drawing has no lug order; round 7 takes this one, where the roll lengthens as SPEED turns up: only it reaches the recording's whole-step rolls (bursts of 1150-2629 ms, multiples of the 164 ms step) at the sale video's SPEED (Rt765 at its ground end: about 100 ms of roll, a step or more with R764 5-10% high; the other order stays at 4-5 strikes)
+RDW901b w vcc 235k  ; reading: Dw901/1: the wiper to its end on +12 V, the A taper's low end (round 7's lug order)
 R901 w vcc 100k  ; R901 100K, across Dw901/1's wiper and its +12 V end
 R762 h b629 220k  ; R762 220K, the hold cap to Tr629's base
 Q629 g b629 0 NPN bf=600  ; Tr629 BC173C, the gate; beta 600 picked from the C grade (420-800)
@@ -71,22 +71,22 @@ R753 b624 r753 10k  ; R753 10K
 Rt768a vcc r753 499.5k  ; trimmer 500K lin (a rheostat, two terminals): +12 V to R753; tuned to its full track, 0.001 (drawn: mid-track; round 7: the re-strike period, with C684 and C683)
 Rt768b vcc vcc 0.5k  ; trimmer 500K: the rest of the track, both ends on +12 V
 D621 tn env D  ; reading: D621 D525A, printed R621 on the drawing (D621 on the board)
-C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
-Rt737a env 0 999k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to its far end, 0.001 of the track (drawn: mid-track; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+C674 env 0 110n  ; C674 100nF, the envelope; tuned: drawn 100n, +10% (tolerance 10%; round 7: the roll's noise between strikes and its 5-12 kHz)
+Rt737a env 0 999k  ; trimmer 1M: the envelope end to the wiper (grounded); tuned to its far end, 0.001 of the track (drawn: mid-track; round 7: the roll's noise between strikes and its 5-12 kHz)
 Rt737b 0 0 1k  ; trimmer 1M: the wiper to the far end, both on the ground rail
 R737 env n 1meg  ; reading: R737, no value on the drawing; the board prints 1M
 C675 nz n 12n  ; by-ear departure (round 7, 2026-12-02): drawn 6,8nF. Taken as 12n (option B, with R741; the SNARE's C625 pair): more noise into the VCA's base, a softer switch-on click
 D622 n b D  ; reading: D622 D525A, printed R622 on the drawing (D622 on the board)
 R738 b 0 470k  ; R738 470K
-Q622 c b 0 NPN bf=800  ; Tr622 BC173C, the VCA; beta tuned to 800, the C grade's top (420-800; 600 untuned; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+Q622 c b 0 NPN bf=800  ; Tr622 BC173C, the VCA; beta tuned to 800, the C grade's top (420-800; 600 untuned; round 7: the roll's noise between strikes and its 5-12 kHz)
 CCB622 c b 5p  ; device: Tr622 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
 CBE622 b 0 8p  ; device: Tr622 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
 R739 vcc c 22k  ; R739 22K, across the tank
-L606 vcc cl 225e-3 warp=C676  ; L606 250mH; tuned: drawn 250 mH, -10% (tolerance 10%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+L606 vcc cl 225e-3 warp=C676  ; L606 250mH; tuned: drawn 250 mH, -10% (tolerance 10%; round 7: the roll's noise between strikes and its 5-12 kHz)
 RL606 cl c 150  ; reading: L606's series resistance, not drawn; 10-200 ohms (CYMBAL 2's identical coil: 150 untuned)
-C676 vcc c 1.98n  ; C676 2,2nF: with L606, 6.8 kHz as drawn; tuned: drawn 2.2n, -10% (tolerance 10%; with L606, 7.54 kHz; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+C676 vcc c 1.98n  ; C676 2,2nF: with L606, 6.8 kHz as drawn; tuned: drawn 2.2n, -10% (tolerance 10%; with L606, 7.54 kHz; round 7: the roll's noise between strikes and its 5-12 kHz)
 C677 c p 1n  ; C677 1nF
-R740 p out 44.65k  ; R740 47K; tuned: drawn 47k, -5% (tolerance 5%; round 7, R36: the roll's noise between strikes and its 5-12 kHz)
+R740 p out 44.65k  ; R740 47K; tuned: drawn 47k, -5% (tolerance 5%; round 7: the roll's noise between strikes and its 5-12 kHz)
 R741 out 0 22k  ; by-ear departure (round 7, 2026-12-02): drawn 10K. Taken as 22K (option B, the user's pick; 10.5k in tolerance before): the noise part's output divider, the hiss between strikes and at 5-12 kHz up about 3 dB, as the SNARE's R649
 RMIX out 0 47k  ; R742 47K, mixing resistor (output.cir has the same)
 R747 vcc tc 68k  ; R747 68K, the tone's collector load

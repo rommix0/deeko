@@ -10,7 +10,7 @@
 * the collector. The emitter is grounded: no trimmer and no trigger, so nothing strikes it: it runs free if its loop
 * gain allows, and the VCA gates it. It reaches the VCA from a through R710 47K into x (R709 4K7 to ground), then C655.
 * Board (page 11): every value as drawn; it names Tr617 Tr616 and R701 R671.
-* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the tank-loaded Tr617; none on the tone
+* Device caps (Task 7; round 7: junction caps on the noise and tank transistors, not on the twin-T tones): CCB 5 pF and CBE 8 pF on the tank-loaded Tr617; none on the tone
 * Tr618 (the accepted ringers have none).
 VCC vcc 0 12              ; +12 V (+12V TO INSTRUMENTS BLOCK 600-700)
 VTRIG trig 0 0            ; the pair's trigger line (VoiceBlock sets RTRIG's resistance)

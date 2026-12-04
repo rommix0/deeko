@@ -6,7 +6,8 @@
 //   noise voices VNOISE nz 0 0 into their coupling capacitor; the output node out with its mixing resistor to
 //   ground (RMIX out 0 <R611 etc.>), and for SNARE and ROLLING DRUM also out2 with RMIX2 out2 0 100k; the ROLLING
 //   DRUM's ganged pot as RDW901a (one end to the wiper) / RDW901b (wiper to the other end), 470 k; trimmers as
-//   <Name>a / <Name>b the same way, the drawn value split at mid-track, with a "; trimmer <value>" comment.
+//   <Name>a / <Name>b the same way, the drawn value split where each netlist tunes it (round 1 split them at
+//   mid-track), with a "; trimmer <value>" comment.
 #pragma once
 #include <array>
 #include <string>

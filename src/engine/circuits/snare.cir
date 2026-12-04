@@ -13,7 +13,7 @@
 * junction dot). Output: from a through C628 to out2, the second mixing resistor R651. So out (R650) carries the
 * noise part only and out2 (R651) the tone only; the spec has the noise part on both.
 * Board (page 11): every value as drawn except L602, printed 56mH (the drawing 250mH: kept).
-* Device caps (Task 7, controller ruling R32): CCB 5 pF and CBE 8 pF on the follower Tr606 and the VCA Tr607, as in
+* Device caps (Task 7; round 7: junction caps on the noise and tank transistors, not on the twin-T tones): CCB 5 pF and CBE 8 pF on the follower Tr606 and the VCA Tr607, as in
 * the metals; none on the tone ringer Tr603 (the accepted ringers have none).
 * The drawing also prints an unattached "R635 470K" in this voice's corner, beside Tr606: no part, CHARLESTON's
 * R635b's label repeated (reading).
@@ -41,7 +41,7 @@ Q607 c b 0 NPN bf=600  ; Tr607 BC173C, the VCA; beta 600 picked from the C grade
 CCB607 c b 5p  ; device: Tr607 (VCA) collector-base capacitance, Cob 5 pF (max: no typical given), BC183C sheet
 CBE607 b 0 8p  ; device: Tr607 (VCA) emitter-base capacitance, Cib 8 pF typ, BC183C sheet
 R647 vcc c 22k  ; R647 22K, across the tank
-L602 vcc cl 250e-3 warp=C626  ; reading: L602 250mH on the drawing (printed above the tank), 56mH on the board; the drawing kept (R33)
+L602 vcc cl 250e-3 warp=C626  ; reading: L602 250mH on the drawing (printed above the tank), 56mH on the board; the drawing kept, as the spec's source table has it
 RL602 cl c 150  ; reading: L602's series resistance, not drawn; 10-200 ohms (CYMBAL 2's identical coil: 150 untuned)
 C626 vcc c 2.2n  ; reading: C626 printed "2,2mF", 2.2 nF (the board prints 2,2nF; 2.2 mF is absurd here): 6.8 kHz with L602
 C627 c p 1n  ; C627 1nF

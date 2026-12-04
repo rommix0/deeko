@@ -24,10 +24,10 @@ CCB611 vcc c612 5p  ; device: Tr611 (follower) collector-base capacitance, Cob 5
 CBE611 c612 e611 8p  ; device: Tr611 (follower) emitter-base capacitance, Cib 8 pF typ
 RT663a e611 noise 9.6k    ; Rt663 10K trimmer, emitter end to the wiper: tuned to 0.04 of its track from ground (was mid-track, the designer's start; Task 7: the strike against the body. 0.05 before Tr611/612 got beta 600: the line rose 1.6 dB)
 RT663b noise 0 400        ; Rt663: wiper to ground; the wiper is the noise line
-* The load: each noise voice's input path at rest, from its coupling cap to the envelope cap and its decay trimmer (at
-* mid-track: the envelope-to-wiper half, the wiper grounded). Past the coupling cap's node each path meets a diode into
-* the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear. Fixed: the voice's
-* own trimmer setting and its VCA conducting aren't fed back (spec, Blocks: noise input). Each line names its voice
+* The load: each noise voice's input path at rest, from its coupling cap to the envelope cap and its decay trimmer (the
+* envelope-to-wiper half as the voice's netlist tunes it, the wiper grounded). Past the coupling cap's node each path
+* meets a diode into the VCA's base at zero bias (and the follower's diode, also off): left out, so the load is linear.
+* Fixed: the voice's VCA conducting isn't fed back (spec, Blocks: noise input). Each line names its voice
 * after "load:". Noise::prepare takes each load part's value from its voice's netlist (Noise.h kNoiseLoads): the values
 * here are documentation, not used (test_noise_loads_mirror_voices prints a warning when one is out of date).
 C620 noise nch 3.62n      ; load: CHARLESTON. C620 3,3nF (tuned 3.62n, as charleston.cir)

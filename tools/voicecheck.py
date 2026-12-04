@@ -351,7 +351,7 @@ def db(v):
 
 def band_env(x, exclude=None):
     """Band levels over the first 80 ms in five windows, plus a 5 ms broadband RMS over 150 ms. exclude: each band
-    taken out first by a filter (stop_bands; not FFT zeroing: R11)."""
+    taken out first by a filter (stop_bands; not FFT zeroing, which would also change the waveform's time-domain measures)."""
     o = int(np.argmax(np.abs(x) > 0.05))
     x = stop_bands(sosfilt(HP20, x[max(0, o - 20):]), exclude)
     n = 5 * MS
@@ -682,7 +682,7 @@ def cmd_selftest(_cfg, _args):
     # exclude never touches the time domain: a 55 Hz hit with 40-60 Hz excluded keeps its pitch and its decay.
     m = measure(from_onset(a), v["band"], [[40, 60]])
     assert abs(m["peak"] - 55) < 2 and 100 < m["sd20"] < 140, (m["peak"], m["sd20"])
-    # R13: a 48 Hz hum at -30 dB under a 300 Hz hit lengthens its broadband -40 dB decay but not its band-passed one,
+    # A 48 Hz hum at -30 dB under a 300 Hz hit lengthens its broadband -40 dB decay but not its band-passed one,
     # and band_env with the hum excluded sees the clean hit.
     h300, hum = hit(300, 0.02), 10 ** (-30 / 20) * np.sin(2 * np.pi * 48 * t)
     mc, mh = measure(from_onset(h300), [100, 600]), measure(from_onset(h300 + hum), [100, 600])
