@@ -1,8 +1,8 @@
-# Deeko Box, piece 5: the app and plugin (design)
+# Deeko, piece 5: the app and plugin (design)
 
-Date: 2026-12-09. Status: draft for the user's review.
+Date: 2026-12-09. Status: approved by the user 2026-12-09.
 
-Deeko Box has its engine: the sequencer as drawn (piece 1), twelve circuit-simulated voices accepted by ear (piece 2),
+Deeko has its engine: the sequencer as drawn (piece 1), twelve circuit-simulated voices accepted by ear (piece 2),
 a 16-slot pattern memory in place of the card reader (piece 3) and the CPU work (piece 4, busy about 0.6 of a core).
 This piece puts it in front of a player: a standalone app and a VST3, Windows and Linux, copied from Def Box 110's app
 (`D:\analogs_drum_machines\defbox110\src\Plugin*`, its design `docs/superpowers/specs/2026-11-28-app-design.md`) and
@@ -57,13 +57,13 @@ each voice its own output.
 
 | | |
 |---|---|
-| Product / window / plugin name | Deeko Box |
+| Product / window / plugin name | Deeko (user's call, 2026-12-09, in place of "Deeko Box") |
 | Vendor (`COMPANY_NAME`) | rommix0 |
 | Manufacturer code | `DefB` |
 | Plugin code | `Deko` |
-| Bundle | `com.defbox.deekobox` |
-| CMake target | `DeekoBox` |
-| Source link (credits) | https://github.com/rommix0/deeko-box |
+| Bundle | `com.defbox.deeko` |
+| CMake target | `Deeko` |
+| Source link (credits) | https://github.com/rommix0/deeko |
 
 ## Names the player sees
 
@@ -91,7 +91,7 @@ judged by the user from screenshots:
 |  PATTERN  [1][2]...[16]  [COPY]                                                                |
 |  SPEED ( )   VOLUME ( )   [START] [STOP] [HOLD]   TIME  x16 x15 x12 x10 x9 x6 x5                |
 |  OUTPUTS  each voice MAIN/OWN (small toggles, grouped by row)                                   |
-| [Myrtle] (c) 2026 Anthony C. Bartman · github.com/rommix0/deeko-box · AGPLv3 · provided without warranty |
+| [Myrtle] (c) 2026 Anthony C. Bartman · github.com/rommix0/deeko · AGPLv3 · provided without warranty |
 +------------------------------------------------------------------------------------------------+
 ```
 
@@ -246,7 +246,7 @@ noise voice in Main (designer's call; the engine isn't changed for it).
 
 - Copy from Def Box 110: the JUCE 9.0.6 fetch (and `FETCHCONTENT_SOURCE_DIR_JUCE` reuse), the `juce_add_plugin` block
   (IS_SYNTH, NEEDS_MIDI_INPUT, FORMATS Standalone VST3, no MIDI output), `DEFBOX_COPY_VST3`, the Linux settings
-  (`JUCE_USE_XINPUT=0`), `assets/` (logo, decal, fonts; icons redrawn for Deeko Box), `cmake/vst3_exports.map`,
+  (`JUCE_USE_XINPUT=0`), `assets/` (logo, decal, fonts; icons redrawn for Deeko), `cmake/vst3_exports.map`,
   `tools/check_icon.py`.
 - `tests/processor_smoke.cpp`, adapted: the real processor with a fake DAW transport: HOST following steps through
   uneven blocks, a loop wrap, a jump and a tempo change; MIDI hits at their offsets; program change; OWN routing with
