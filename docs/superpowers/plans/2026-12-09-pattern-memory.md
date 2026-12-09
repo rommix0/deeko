@@ -91,7 +91,7 @@ Behaviour (the spec's Design section is binding):
   - `test_machine_bank_save_load`: fill three slots, leave slot 2 playing with an edit made after the last switch, leave a switch to slot 6 pending (running). `saveBank()` into a fresh prepared `Machine`'s `loadBank`: `playingSlot() == 2`, `pendingSlot() == -1`, every `slotSteps` equal, `storedSteps` shows slot 2's grid including the late edit. A bad block (wrong size) returns false and changes nothing. Re-`prepare(96000)` keeps the bank, the playing slot and the pending slot.
   - In `tests/engine_tests.cpp` `test_machine_no_alloc_in_process`: add `SelectSlot` (slot 1), `CopySlot` (0 to 2) and a second `SelectSlot` (slot 0) to the event array, so switches run inside the no-allocation check.
 
-- [ ] **Step 2: Build and run** `engine_tests test_s` and `engine_tests test_copy` and `engine_tests test_machine_bank`: expect build failures (the new kinds and methods don't exist).
+- [ ] **Step 2: Build** `engine_tests` (then run it with the filters `slot`, `switch` and `bank`): expect build failures (the new kinds and methods don't exist).
 
 - [ ] **Step 3: Implement** the Interfaces and Behaviour above in `Machine.h/.cpp`. Keep the pending slot as a `Machine` member (it isn't saved). Update the comments on `PanelEvent` and `prepare()`.
 
