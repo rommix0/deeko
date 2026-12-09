@@ -1472,6 +1472,70 @@ TEST(test_machine_golden)
     CHECK(kGoldenMachine == 0 || h == kGoldenMachine, "the machine's output is exactly the pinned one");
 }
 
+// CPU piece, Task 4: a circuit whose step left its whole state bit-identical twice running skips its steps until an
+// input changes; nothing it outputs differs from the same circuit with shortcuts off.
+namespace {
+// Steps a and its shortcuts-off twin b n times; false at the first node that differs.
+bool stepTwins(Circuit& a, Circuit& b, int n)
+{
+    for (int i = 0; i < n; ++i) {
+        a.step();
+        b.step();
+        for (int k = 1; k < a.nodeCount(); ++k) if (!(a.v(k) == b.v(k))) return false;
+    }
+    return true;
+}
+bool loadTwins(Circuit& a, Circuit& b, std::string_view text)
+{
+    b.setShortcuts(false);
+    if (!a.load(text) || !b.load(text)) return false;
+    a.reset();
+    b.reset();
+    return true;
+}
+} // namespace
+
+TEST(test_circuit_fixed_point_skip)
+{
+    Circuit a, b;
+    CHECK(loadTwins(a, b, circuitText("triggers")), "load");
+    CHECK(stepTwins(a, b, 2000), "bit for bit with shortcuts off");
+    std::printf("     triggers held: %lld of 2000 steps skipped\n", a.skippedSteps());
+    CHECK(a.skippedSteps() > 1500 && b.skippedSteps() == 0, "the settled trigger lines skip most steps");
+    // Held high, their last bits cycle every 8 steps: skipped too, replaying the cycle.
+    for (int r = 1; r <= 6; ++r) for (Circuit* c : { &a, &b }) c->setSource(c->source("VQ" + std::to_string(r)), 3.4, Change::Step);
+    const long long s0 = a.skippedSteps();
+    CHECK(stepTwins(a, b, 2000), "held high: bit for bit with shortcuts off");
+    std::printf("     triggers held high: %lld of 2000 steps skipped\n", a.skippedSteps() - s0);
+    CHECK(a.skippedSteps() - s0 > 1500, "held high, they skip too");
+}
+
+TEST(test_circuit_fixed_point_wakes)
+{
+    Circuit a, b;
+    CHECK(loadTwins(a, b, circuitText("triggers")), "load");
+    CHECK(stepTwins(a, b, 2000), "settle");
+    const int q1 = a.source("VQ1"), line = a.node("t1"), r = a.resistor("R501");
+    const double rest = a.v(line);
+    for (Circuit* c : { &a, &b }) c->setSource(q1, 3.4, Change::Step);
+    CHECK(stepTwins(a, b, 500) && a.v(line) != rest, "a row line edge wakes it");
+    for (Circuit* c : { &a, &b }) c->setSource(q1, 0, Change::Step);
+    CHECK(stepTwins(a, b, 2000), "and setting it back");
+    CHECK(std::fabs(a.v(line) - rest) < 1e-12, "back at rest (held, its last bit may alternate)");
+    long long s0 = a.skippedSteps();
+    for (Circuit* c : { &a, &b }) c->setSource(q1, 0, Change::Smooth);
+    CHECK(stepTwins(a, b, 1) && a.skippedSteps() == s0 + 1, "setting the value it has doesn't wake it");
+    s0 = a.skippedSteps();
+    for (Circuit* c : { &a, &b }) c->setResistance(r, 15e3, Change::Smooth);
+    CHECK(stepTwins(a, b, 2000) && a.skippedSteps() < s0 + 2000, "a resistance change wakes it");
+    Circuit n, m;
+    CHECK(loadTwins(n, m, "NOISE N1 n 0\nR1 n out 1k\nC1 out 0 100n\n"), "load the NOISE netlist");
+    CHECK(stepTwins(n, m, 2000) && n.skippedSteps() > 0, "the NOISE netlist settles");
+    s0 = n.skippedSteps();
+    for (Circuit* c : { &n, &m }) c->setSource(c->source("N1"), 1, Change::Smooth, 0.5);
+    CHECK(stepTwins(n, m, 200) && n.skippedSteps() == s0, "a band-limited step wakes it through its correction");
+}
+
 int main(int argc, char** argv)
 {
     // engine_tests lives in the build dir or build/<Config>.

@@ -132,6 +132,7 @@ void Circuit::setResistance(int idx, double ohms, Change kind)
     if (idx < 0 || idx >= (int)res.size() || !(ohms > 0)) return;
     if (kind == Change::Step) brk = true;
     auto& r = res[idx];
+    if (kind == Change::Step || ohms != r.r) period = filled = 0;
     const double dg = 1.0 / ohms - 1.0 / r.r;
     r.r = ohms;
     auto add = [&](int row, int c, double d) {
@@ -337,6 +338,9 @@ bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOv
     jSave.assign(dio.size() + 2 * bjt.size(), 0.0);
     flipped.assign(inv.size(), 0);
     piv.assign(m, 0);
+    const size_t nSnap = 2 * (size_t)m + 2 * cap.size() + 2 * ind.size() + dio.size() + 2 * bjt.size() + 2 * inv.size() + 3 * src.size() + 1;
+    for (auto& r : ring) r.assign(nSnap, 0.0);
+    for (auto& r : xHist) r.assign(m, 0.0);
     buildSparse();
     reset();
     return true;
@@ -946,6 +950,7 @@ void Circuit::restart()
 
 void Circuit::reset()
 {
+    period = filled = cool = 0;
     havePrev = false;
     beLeft = 0;
     brk = false;                               // a Step set after reset (the clock's power-up) holds
@@ -1010,7 +1015,77 @@ void Circuit::reset()
 // setTrigger: the select switch, and the selected line's every change). A sampled signal (the noise line, the voices
 // into Output), a pot and an INV gate's drive are not breakpoints. The flag holds until the next step(), so a block that
 // slept through a breakpoint takes it on its first step; another one inside the two samples starts them again.
+// Everything step() reads that a step can change, in s (sized at load); step() is a deterministic function of this
+// state and the inputs. restore() puts a snapshot back.
+void Circuit::snapshot(std::vector<double>& s) const
+{
+    size_t k = 0;
+    for (double v : x) s[k++] = v;
+    for (double v : xPrev) s[k++] = v;
+    for (const auto& c : cap) { s[k++] = c.v; s[k++] = c.i; }
+    for (const auto& l : ind) { s[k++] = l.i; s[k++] = l.v; }
+    for (const auto& d : dio) s[k++] = d.vd;
+    for (const auto& q : bjt) { s[k++] = q.vbe; s[k++] = q.vbc; }
+    for (const auto& g : inv) { s[k++] = g.high; s[k++] = g.vinPrev; }
+    for (const auto& r : src) { s[k++] = r.v; s[k++] = r.level; s[k++] = r.corr; }
+    s[k++] = havePrev;
+}
+
+void Circuit::restore(const std::vector<double>& s)
+{
+    size_t k = 0;
+    for (double& v : x) v = s[k++];
+    for (double& v : xPrev) v = s[k++];
+    for (auto& c : cap) { c.v = s[k++]; c.i = s[k++]; }
+    for (auto& l : ind) { l.i = s[k++]; l.v = s[k++]; }
+    for (auto& d : dio) d.vd = s[k++];
+    for (auto& q : bjt) { q.vbe = s[k++]; q.vbc = s[k++]; }
+    for (auto& g : inv) { g.high = s[k++] != 0; g.vinPrev = s[k++]; }
+    for (auto& r : src) { r.v = s[k++]; r.level = s[k++]; r.corr = s[k++]; }
+    havePrev = s[k++] != 0;
+}
+
+// The fixed-point skip (shortcuts on). After each solved step the state goes into a ring. Once it is periodic with a
+// period p of at most kMaxPeriod, confirmed over p + 1 steps (period 1: three equal states; the trigger lines' last
+// bits cycle with period 2 when low and 8 when high), steps are skipped until an input changes (setSource /
+// setResistance to a new value, or any Step) or reset(): each skipped step puts back the state the cycle had there,
+// exactly what solving would have given.
 void Circuit::step()
+{
+    if (period > 0 && useShortcuts && !brk && beLeft == 0) {
+        ++nSkip;
+        if (period > 1) { restore(ring[(size_t)((cycBase + phase) % kRing)]); phase = (phase + 1) % period; }
+        return;
+    }
+    solveStep();
+    if (!useShortcuts) return;
+    // A cheap gate first: the state holds x, so a step whose x matches none of the last kMaxPeriod can't be periodic.
+    // After a miss the next kCool steps aren't checked at all (a sounding circuit misses every step); a settling one is
+    // caught at most kCool steps later.
+    if (cool > 0) { --cool; return; }
+    const size_t xb = x.size() * sizeof(double);
+    bool maybe = false;
+    for (const auto& h : xHist) maybe = maybe || std::memcmp(x.data(), h.data(), xb) == 0;
+    xHead = (xHead + 1) % kMaxPeriod;
+    std::copy(x.begin(), x.end(), xHist[(size_t)xHead].begin());
+    if (!maybe) { filled = 0; cool = kCool; return; }
+    head = (head + 1) % kRing;
+    snapshot(ring[(size_t)head]);
+    filled = std::min(filled + 1, kRing);
+    const auto at = [&](int back) -> const std::vector<double>& { return ring[(size_t)((head - back + kRing) % kRing)]; };
+    for (int p = 1; p <= kMaxPeriod; ++p) {
+        if (filled < 2 * p + 1) break;
+        bool same = true;
+        for (int j = 0; j <= p && same; ++j) same = std::memcmp(at(j).data(), at(j + p).data(), at(j).size() * sizeof(double)) == 0;
+        if (!same) continue;
+        period = p;
+        cycBase = (head - p + 1 + kRing) % kRing;   // the next step's state, then the rest of the cycle in order
+        phase = 0;
+        break;
+    }
+}
+
+void Circuit::solveStep()
 {
     if (brk) { beLeft = 2; havePrev = false; brk = false; }
     const bool predicted = predict();
@@ -1080,6 +1155,7 @@ void Circuit::setSource(int idx, double volts, Change kind, double frac)
     if (idx < 0 || idx >= (int)src.size()) return;
     if (kind == Change::Step) brk = true;
     auto& s = src[idx];
+    if (kind == Change::Step || volts != (s.blep ? s.level : s.v)) period = filled = 0;
     if (!s.blep) { s.v = volts; return; }
     const double d = volts - s.level;
     if (d == 0) return;

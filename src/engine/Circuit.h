@@ -76,6 +76,7 @@ public:
     long long iterations() const { return nIter; }
     long long capHits() const { return nCap; }
     long long jumpSteps() const { return nJump; }  // jump()'s pseudo-steps so far (tests)
+    long long skippedSteps() const { return nSkip; } // steps skipped at a bit-exact fixed point (shortcuts)
     long long factorisations() const { return nFact; } // matrix factorisations (dense or sparse)
     int nodeCount() const { return (int)nodeNames.size(); }
     // true: always the dense solver with partial pivoting (null tests for the sparse one).
@@ -168,6 +169,17 @@ private:
     // indIdx: per inductor, the index of (row,row).
     const Kernel* kernel = nullptr;
     bool useKernel = true, useShortcuts = true;
+    void solveStep();                          // step() without the fixed-point skip
+    void snapshot(std::vector<double>& s) const;
+    void restore(const std::vector<double>& s);
+    static constexpr int kMaxPeriod = 8, kRing = 2 * kMaxPeriod + 1;
+    std::vector<double> ring[kRing];           // the last solved steps' states (sized at load)
+    int head = 0, filled = 0;                  // ring's newest entry; how many are valid since the last change
+    std::vector<double> xHist[kMaxPeriod];     // x after the last kMaxPeriod solved steps (step()'s cheap gate)
+    int xHead = 0, cool = 0;                   // cool: steps left before the gate checks again
+    static constexpr int kCool = 32;
+    int period = 0, cycBase = 0, phase = 0;    // 0: solving; p: skipping a cycle of p states starting at ring[cycBase]
+    long long nSkip = 0;
     std::vector<double> stampBase, lu;
     std::vector<int> idxOfOff;
     // lu indices of each device's matrix entries, -1 where a terminal is ground: diodes (a,a) (k,k) (a,k) (k,a);
