@@ -1883,6 +1883,39 @@ TEST(test_cpu_triangle)
     CHECK(std::fabs(20 * std::log10(po / pr)) <= 0.5 && std::fabs(20 * std::log10(ro / rr)) <= 0.5, "peak and RMS within 0.5 dB");
 }
 
+// The machine's current tolerances (CPU piece, Task 6): the voices, noise and output take kVoiceITol, the free-running
+// ROLLING DRUM and TRIANGLE kFreeRunITol, the clock and trigger lines stay at the strict default (the clock sets every
+// step's timing). A looser tolerance cuts a noise-fed metal's second Newton passes.
+TEST(test_fast_tolerance)
+{
+    auto m = std::make_unique<Machine>();
+    CHECK(m->prepare(48000), "prepare");
+    int k = 0, ok = 0;
+    m->forEachCircuit([&](Circuit& c) {
+        const int v = k - 3;                     // clock, triggers, noise, the twelve voices, output
+        const double want = k < 2 ? kStrictITol : v == RollingDrum || v == Triangle ? kFreeRunITol : kVoiceITol;
+        ok += c.fastTolerance() == want;
+        ++k;
+    });
+    CHECK(ok == 16, "every circuit's tolerance as set, got " + std::to_string(ok));
+    long long it[2];
+    for (int loose = 0; loose < 2; ++loose) {
+        VoiceBlock b;
+        b.circuit().setFastTolerance(loose ? kVoiceITol : kStrictITol);
+        CHECK(b.prepare(circuitText("cymbal1")), "prepare");
+        uint32_t r = 1;
+        for (int i = 0; i < 48000; ++i) {
+            r = r * 1664525u + 1013904223u;
+            b.setTrigger(i < 960 ? 12.0 : 0.05, true, i == 0 || i == 960 ? Change::Step : Change::Smooth);
+            b.setNoise(0.1 * ((r >> 8) / 16777216.0 - 0.5));
+            b.step();
+        }
+        it[loose] = b.circuit().iterations();
+    }
+    std::printf("     CYMBAL 1 struck with noise, 0.5 s: %lld Newton passes strict, %lld at kVoiceITol\n", it[0], it[1]);
+    CHECK(it[1] < 0.95 * it[0], "the looser tolerance cuts the passes");
+}
+
 // Every circuit of the machine runs its build-time generated elimination; a value override keeps it (same plan); a
 // netlist whose structure differs from the generated plan falls back to the generic path and still strikes.
 TEST(test_kernels_generated)

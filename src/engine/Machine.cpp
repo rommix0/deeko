@@ -11,6 +11,11 @@ bool Machine::prepare(double hostSr, std::string* err)
 {
     // The parts keep their own pot and switch settings across a load; apply() fills them in the first time.
     apply(ctl, true);
+    // Current tolerances with shortcuts on (Circuit.h): the clock and trigger lines keep the strict default.
+    for (int v = 0; v < kVoices; ++v)
+        voices[(Voice)v].circuit().setFastTolerance(v == RollingDrum || v == Triangle ? kFreeRunITol : kVoiceITol);
+    noise.circuit().setFastTolerance(kVoiceITol);
+    output.circuit().setFastTolerance(kVoiceITol);
     if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !voices.prepare(err)) return false;
     noise.setLevel(kNoiseLevel);
     if (!prepareOutput(err)) return false;

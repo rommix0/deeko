@@ -1445,10 +1445,14 @@ TEST(test_machine_reprepare_keeps_state)
 // shortcuts on): the trigger lines' last bits move, and the voices with them. test_cpu_null: -148 dB (golden pattern)
 // and -154 / -160 dB (busy, MSVC / GCC) re the reference. Output peak 0.180 unchanged. Was 0xc8bab9e744fce07a /
 // 0xf914aa5601f421ad.
+// Re-pinned 2026-12-09 (CPU piece, Task 6: with shortcuts on, the voices, noise and output stop Newton at a 1e-8 A
+// junction current tolerance, the ROLLING DRUM and TRIANGLE at 1e-6; the clock and trigger lines stay at 1e-9):
+// test_cpu_null -78.1 dB (golden pattern), -70.4 dB (busy without the free-running two) re the reference. Output
+// peak 0.180 unchanged. Was 0x10ac830e176c8554 / 0xda080f01ff501f95.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x10ac830e176c8554ull;
+constexpr uint64_t kGoldenMachine = 0x23a9f4faaa13b875ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xda080f01ff501f95ull;
+constexpr uint64_t kGoldenMachine = 0xccd563cfab6eda70ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif

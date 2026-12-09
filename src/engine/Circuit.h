@@ -13,6 +13,13 @@ namespace deeko {
 // as 192 kHz (A/B, all six voices; bands to 16 kHz within 0.5 dB) at about 70% of the cost.
 constexpr double kSimRate = 96000.0;
 
+// Junction current tolerances (amps): a linearised solve whose every junction current is this close to its
+// linearisation needs no second Newton pass. kStrictITol is the solver's own (the reference, the clock and the trigger
+// lines); with shortcuts on a circuit may take a looser one (setFastTolerance; the CPU piece, Task 6). kVoiceITol holds
+// every struck voice within -65 dB of the strict render; kFreeRunITol is for the free-running ROLLING DRUM and TRIANGLE,
+// judged by ear.
+constexpr double kStrictITol = 1e-9, kVoiceITol = 1e-8, kFreeRunITol = 1e-6;
+
 // A netlist value with an optional SPICE suffix in any case: f p n u k meg (a bare m is rejected). false if it
 // doesn't parse. Netlists and the tools share it.
 bool parseValue(const std::string& t, double& v);
@@ -90,6 +97,9 @@ public:
     // (Machine::setReference, the null tests). Like setGenerated, it survives load().
     void setShortcuts(bool on) { useShortcuts = on; }
     bool shortcuts() const { return useShortcuts; }
+    // The junction current tolerance with shortcuts on (amps; default kStrictITol). Like setGenerated, it survives load().
+    void setFastTolerance(double amps) { fastITol = amps; }
+    double fastTolerance() const { return fastITol; }
     bool hasPlan() const { return sparseOk; }
     uint64_t planSignature() const;            // a hash of the planned elimination's structure
     // C++ source of factor_<id>() and subst_<id>() for this plan (tools/gen_kernels.cpp).
@@ -169,6 +179,7 @@ private:
     // indIdx: per inductor, the index of (row,row).
     const Kernel* kernel = nullptr;
     bool useKernel = true, useShortcuts = true;
+    double fastITol = kStrictITol;
     void solveStep();                          // step() without the fixed-point skip
     void snapshot(std::vector<double>& s) const;
     void restore(const std::vector<double>& s);

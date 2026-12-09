@@ -15,7 +15,7 @@ constexpr int kMaxIter = 60;      // Newton iterations per solve (the snare's no
 constexpr double kTol = 1e-6;     // volts
 constexpr int kSubDepth = 4;      // halvings of a failed sample: a regenerative flip lands within h / 16
 constexpr int kJumpSteps = 400;   // pseudo-transient steps for one flip
-constexpr double kITol = 1e-9;    // amps: a junction current this close to its linearisation needs no second solve
+constexpr double kITol = kStrictITol;   // amps: a junction current this close to its linearisation needs no second solve
 
 std::string lower(std::string s)
 {
@@ -149,9 +149,11 @@ void Circuit::setResistance(int idx, double ohms, Change kind)
 bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOverride>& ov, std::string* err)
 {
     const bool keepKernel = useKernel, keepShortcuts = useShortcuts;   // the caller's switches outlive a load
+    const double keepITol = fastITol;
     *this = Circuit();
     useKernel = keepKernel;
     useShortcuts = keepShortcuts;
+    fastITol = keepITol;
     h = 1.0 / sr;
     struct { double is = 1e-14, bf = 200, br = 4; } npn, pnp;
     struct { double is = 2.5e-9, n = 1.75; } dm;
@@ -688,7 +690,7 @@ bool Circuit::solve(bool dc, int maxIter)
         if (dx < kTol && !limited) return true;
         // The linearised solve is already the answer when no junction's current is off by more than kITol (a
         // reverse-biased junction may swing by volts while carrying nothing) and every op-amp stayed linear.
-        if (!dc && !reference && !limited && ierr < kITol) {
+        if (!dc && !reference && !limited && ierr < (useShortcuts ? fastITol : kITol)) {
             bool linear = true;
             for (auto& p : amp) linear = linear && inLinear(p.vpLin) && inLinear(v(p.p));
             if (linear) return true;
