@@ -1866,6 +1866,30 @@ TEST(test_cpu_roll)
     CHECK(std::fabs(20 * std::log10(o.peak / r.peak)) <= 0.5, "peak within 0.5 dB");
 }
 
+// Each voice alone (its row every step, 164 ms grid, 2 s), optimised vs reference, within -60 dB of its own peak: the
+// mix null (test_cpu_null) measures against the loudest voice, so a quiet voice's drift would hide there. The
+// free-running ROLLING DRUM and TRIANGLE are judged by test_cpu_roll and test_cpu_triangle instead.
+TEST(test_cpu_null_each_voice)
+{
+    double worst = -1000;
+    int worstV = -1;
+    for (int v = 0; v < kVoices; ++v) {
+        if (v == RollingDrum || v == Triangle) continue;
+        const char* rows[6] = { "................", "................", "................",
+                                "................", "................", "................" };
+        rows[kPairOf[v]] = "xxxxxxxxxxxxxxxx";
+        Controls c;
+        c.speed = kSpeed;
+        for (float& l : c.rowLevel) l = 1;
+        c.select[kPairOf[v]][kLowerOf[v]] = true;
+        const std::vector<PanelEvent> ev = patternEvents(rows, 48000, 0.05);
+        const double d = nullDb(renderMachine(c, ev, 2.0, false), renderMachine(c, ev, 2.0, true));
+        if (d > worst) { worst = d; worstV = v; }
+        CHECK(d <= -60, std::string(kNetlist[v]) + " alone within -60 dB of the reference: " + std::to_string(d));
+    }
+    std::printf("     each voice alone re the reference: worst %.1f dB (%s)\n", worst, worstV >= 0 ? kNetlist[worstV] : "-");
+}
+
 // TRIANGLE alone (row C every step, 164 ms grid, 4 s), optimised vs reference: its tone oscillator runs free (the
 // envelope gates it), so like the roll it's held to its structure: peak and RMS each within 0.5 dB.
 TEST(test_cpu_triangle)
