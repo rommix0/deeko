@@ -1744,6 +1744,13 @@ TEST(test_voices_cpu_report)
                 f.busy, f.idle, f.worst512Ms, f.worst64Ms);
     CHECK(std::isfinite(f.busy) && f.busy > 0 && std::isfinite(f.idle) && f.idle > 0, "the timings are positive");
     CHECK(f.worst512Ms > 0 && f.worst64Ms > 0, "the slowest blocks are positive");
+#ifdef NDEBUG
+    // The CPU piece's goals that were met (spec 2026-12-09-cpu). Busy <= 0.5 was missed (0.61 on Windows after Task 6):
+    // the user's call, the reduced-netlist design, so it has no check here.
+    std::printf("     (busy <= 0.5 not checked: missed in the CPU piece, left to the reduced-netlist design)\n");
+    CHECK(f.worst512Ms < 10.67, "the slowest 512-sample block fits its 10.67 ms");
+    CHECK(f.idle <= 0.1, "idle within a tenth of a core");
+#endif
 }
 
 // Reference mode (spec 2026-12-09-cpu): every one of the machine's 16 circuits runs with the speed-ups off, set before

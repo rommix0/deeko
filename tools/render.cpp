@@ -8,6 +8,7 @@
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
 // --set <voice>:<Part>=<value> (repeatable; voice as voicesim's, value in parseValue's units): overrides a part of
 // that voice's netlist, and of noise.cir's mirrored load parts, for listening options. One noise voice's at a time.
+// --reference: every circuit with the speed-ups off (Machine::setReference), the CPU piece's null reference.
 // Exit 1 on bad arguments, a step outside the clock's range, a failed prepare or a failed write.
 #include <algorithm>
 #include <cmath>
@@ -87,12 +88,12 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--set voice:Part=value ...] [--clicks]");
+    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--set voice:Part=value ...] [--clicks] [--reference]");
     std::vector<PartOverride> ov[kVoices];
-    bool clicksOn = false;
+    bool clicksOn = false, reference = false;
     for (int i = 4; i < argc; ++i)
-        if (std::string(argv[i]) == "--clicks") {
-            clicksOn = true;
+        if (std::string(argv[i]) == "--clicks" || std::string(argv[i]) == "--reference") {
+            (std::string(argv[i]) == "--clicks" ? clicksOn : reference) = true;
             for (int j = i; j + 1 < argc; ++j) argv[j] = argv[j + 1];
             --argc;
             --i;
@@ -174,6 +175,7 @@ int main(int argc, char** argv)
 
     const int sr = 44100, block = 512;
     Machine m;
+    m.setReference(reference);
     m.setControls(c);
     std::string err;
     if (!m.prepare(sr, &err)) return fail("prepare: " + err);
