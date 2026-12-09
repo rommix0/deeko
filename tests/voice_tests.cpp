@@ -1857,3 +1857,56 @@ TEST(test_cpu_roll)
     CHECK(std::fabs(o.period / r.period - 1) <= 0.01, "mean hit period within 1%");
     CHECK(std::fabs(20 * std::log10(o.peak / r.peak)) <= 0.5, "peak within 0.5 dB");
 }
+
+// Every circuit of the machine runs its build-time generated elimination; a value override keeps it (same plan); a
+// netlist whose structure differs from the generated plan falls back to the generic path and still strikes.
+TEST(test_kernels_generated)
+{
+    auto m = std::make_unique<Machine>();
+    CHECK(m->prepare(48000), "prepare");
+    int gen = 0;
+    m->forEachCircuit([&](Circuit& c) { gen += c.generated(); });
+    CHECK(gen == 16, "every circuit generated, got " + std::to_string(gen));
+    CHECK(m->prepareVoice(Snare, { { "R649", 10e3 } }), "prepareVoice");
+    gen = 0;
+    m->forEachCircuit([&](Circuit& c) { gen += c.generated(); });
+    CHECK(gen == 16, "a value override keeps the snare generated");
+    VoiceBlock b;
+    std::string err;
+    CHECK(b.prepare(std::string(circuitText("snare")) + "\nRXTRA out vcc 100meg\n", {}, &err), "prepare: " + err);
+    CHECK(b.circuit().hasPlan() && !b.circuit().generated(), "a changed structure falls back to the generic path");
+    double peak = 0;
+    for (int i = 0; i < 9600; ++i) {
+        b.setTrigger(i < 960 ? 12.0 : 0.05, true, i == 0 || i == 960 ? Change::Step : Change::Smooth);
+        b.setNoise(0);
+        b.step();
+        peak = std::max(peak, std::fabs(b.out()));
+    }
+    CHECK(std::isfinite(peak) && peak > 0, "and still strikes");
+}
+
+// The generated elimination does the generic one's arithmetic: every node bit for bit, each netlist driven for 0.1 s
+// (a trigger line step where it has one).
+TEST(test_kernels_match_generic)
+{
+    std::vector<std::string> names(std::begin(kNetlist), std::end(kNetlist));
+    for (const char* n : { "clock", "triggers", "noise", "output" }) names.push_back(n);
+    for (const std::string& n : names) {
+        Circuit a, g;
+        g.setGenerated(false);
+        CHECK(a.load(circuitText(n)) && g.load(circuitText(n)), n + ": load");
+        for (Circuit* c : { &a, &g }) {
+            if (const int r = c->resistor("RTRIG"); r >= 0) c->setResistance(r, 1e3, Change::Step);
+            c->reset();
+        }
+        const int drive = a.source("VTRIG") >= 0 ? a.source("VTRIG") : a.source("VQ1");
+        bool same = true;
+        for (int i = 0; i < 9600 && same; ++i) {
+            if (drive >= 0 && i == 100) for (Circuit* c : { &a, &g }) c->setSource(drive, n == "triggers" ? 3.4 : 12.0, Change::Step);
+            a.step();
+            g.step();
+            for (int k = 1; k < a.nodeCount(); ++k) same = same && a.v(k) == g.v(k);
+        }
+        CHECK(same, n + ": generated and generic agree bit for bit");
+    }
+}
