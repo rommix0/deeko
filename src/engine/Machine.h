@@ -92,6 +92,7 @@ private:
     Grid liveGrid() const;
     void loadLive(const Grid& g);
     void switchTo(int slot);
+    void barEnd(int was);   // was: counter.step() before the change
 
     Clock clock;
     StepCounter counter;

@@ -301,3 +301,17 @@ TEST(test_machine_bank_save_load)
     CHECK(m->prepare(96000), "re-prepare");
     CHECK(grids(*m) == before && m->playingSlot() == 2 && m->pendingSlot() == 6, "re-prepare keeps the bank");
 }
+
+// A shorter time signature mid-bar resets the counter to step 0 at once (its reset reacts to level): that ends the
+// bar too, so a pending switch lands there.
+TEST(test_switch_lands_at_time_sig_reset)
+{
+    auto m = barMachine(16);
+    run(*m, { { 0, PanelEvent::Start } }, 1);
+    for (long long i = 0; i < 48000LL * 4 && m->currentStep() != 13; ++i) run(*m, {}, 1);
+    run(*m, { selectSlot(1) }, 1);
+    CHECK(m->currentStep() == 13 && m->pendingSlot() == 1, "at step 13 with a switch pending");
+    m->setControls(barControls(12));
+    CHECK(m->currentStep() == 0, "x12 resets the counter from step 13");
+    CHECK(m->playingSlot() == 1 && m->pendingSlot() == -1, "the time signature's reset lands the switch");
+}

@@ -57,7 +57,11 @@ void Machine::apply(const Controls& c, bool all)
         if (all || c.select[p][0] != ctl.select[p][0] || c.select[p][1] != ctl.select[p][1])
             triggers.setSelect(p, c.select[p][0], c.select[p][1]);
     }
-    if (all || c.timeSig != ctl.timeSig) counter.setTimeSig(c.timeSig);
+    if (all || c.timeSig != ctl.timeSig) {
+        const int was = counter.step();
+        counter.setTimeSig(c.timeSig); // a shorter bar than the step reached resets the counter to 0 at once
+        barEnd(was);
+    }
     if (all || c.hold != ctl.hold) counter.setHold(c.hold);
     ctl = c;
 }
@@ -109,6 +113,12 @@ void Machine::loadLive(const Grid& g)
     }
 }
 
+// The counter reaching step 0 from a later step ends the bar: a pending switch lands.
+void Machine::barEnd(int was)
+{
+    if (pending >= 0 && was > 0 && counter.step() == 0) switchTo(pending);
+}
+
 void Machine::switchTo(int slot)
 {
     bank.slot[(size_t)bank.playing] = liveGrid();
@@ -149,7 +159,7 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
         for (int k = rs.need(); k > 0; --k) {
             const int was = counter.step();
             if (clock.step()) counter.clock(clock.ck());
-            if (pending >= 0 && was > 0 && counter.step() == 0) switchTo(pending); // the bar's end
+            barEnd(was);
             triggers.setRowLines(memory.rowLines(counter.stepLines()));
             triggers.step();
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)
