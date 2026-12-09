@@ -1679,31 +1679,69 @@ TEST(test_pair_mutual_loading_report)
     CHECK(a.capHits() == 0 && b.capHits() == 0 && j.capHits() == 0, "no cap hits");
 }
 
-// Report (the spec asks for it printed; bounded only for sanity, so it can fail): the machine's CPU at 48 kHz in 512-sample blocks, as times
-// real time (render time / audio time), this build. Sounding: every select pressed, every cell of every row set, the
-// 164 ms grid, so all twelve are struck every step (3 s timed after 1 s running). Idle: nothing selected or set,
-// stopped (3 s timed after 1 s, every voice asleep; the clock and trigger lines still run).
-TEST(test_voices_cpu_report)
+// The machine at 48 kHz in blocks of `block`: 1 s run untimed (events placed), then each block of the next timedS
+// seconds timed, in ms.
+std::vector<double> blockTimes(const Controls& c, const std::vector<PanelEvent>& ev, int block, double timedS)
 {
-    auto timed = [](const Controls& c, const std::vector<PanelEvent>& ev) {
-        auto m = std::make_unique<Machine>();
-        m->setControls(c);
-        CHECK(m->prepare(48000), "prepare");
-        std::vector<float> out(512);
-        std::vector<PanelEvent> local;
-        size_t e = 0;
-        for (int i = 0; i < 94; ++i) {                                                                   // 1 s
-            blockEvents(ev, e, i * 512, 512, local);
-            m->process(out.data(), 512, local.data(), (int)local.size());
-        }
+    auto m = std::make_unique<Machine>();
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    std::vector<float> out((size_t)block);
+    std::vector<PanelEvent> local;
+    size_t e = 0;
+    const int warm = 48000 / block, n = (int)(timedS * 48000 / block);
+    for (int i = 0; i < warm; ++i) {
+        blockEvents(ev, e, i * block, block, local);
+        m->process(out.data(), block, local.data(), (int)local.size());
+    }
+    std::vector<double> ms((size_t)n);
+    for (int i = 0; i < n; ++i) {
         const auto t0 = std::chrono::steady_clock::now();
-        for (int i = 0; i < 281; ++i) m->process(out.data(), 512, nullptr, 0);                             // 3 s
-        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / (281 * 512 / 48000.0);
-    };
+        m->process(out.data(), block, nullptr, 0);
+        ms[(size_t)i] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+    return ms;
+}
+
+// The CPU piece's figures (spec 2026-12-09-cpu): busy and idle as times real time (render time / audio time), each the
+// best of three runs; the slowest block in ms, each block's minimum over three deterministic runs (an OS interrupt
+// can't make a block slow in all three), then the maximum over blocks. Busy: every select pressed, every cell set, the
+// 164 ms grid, so all twelve are struck every step (3 s timed after 1 s; clock flips and trigger edges fall inside).
+// Idle: nothing selected or set, stopped (the clock and trigger lines still run).
+struct CpuFigures { double busy, idle, worst512Ms, worst64Ms; };
+CpuFigures measureCpu()
+{
     const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
                                   "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
-    const double sounding = timed(allSelected(kSpeed), patternEvents(full, 48000, 0.05)), idle = timed(Controls {}, {});
-    std::printf("     CPU at 48 kHz: all twelve sounding %.3f x real time, idle %.3f x real time (render time / audio time)\n",
-                sounding, idle);
-    CHECK(std::isfinite(sounding) && sounding > 0 && std::isfinite(idle) && idle > 0, "the timings are positive");
+    const Controls busyC = allSelected(kSpeed);
+    const std::vector<PanelEvent> busyEv = patternEvents(full, 48000, 0.05);
+    // ratio: best total of three runs / audio time; worst: max over blocks of each block's min over the runs.
+    auto runs = [](const Controls& c, const std::vector<PanelEvent>& ev, int block, double secs, double& ratio, double& worst) {
+        std::vector<double> best;
+        ratio = 1e300;
+        for (int r = 0; r < 3; ++r) {
+            const std::vector<double> ms = blockTimes(c, ev, block, secs);
+            double total = 0;
+            for (double t : ms) total += t;
+            ratio = std::min(ratio, total / (ms.size() * block / 48.0));
+            if (best.empty()) best = ms;
+            else for (size_t i = 0; i < ms.size(); ++i) best[i] = std::min(best[i], ms[i]);
+        }
+        worst = *std::max_element(best.begin(), best.end());
+    };
+    CpuFigures f {};
+    double unused;
+    runs(busyC, busyEv, 512, 3.0, f.busy, f.worst512Ms);
+    runs(Controls {}, {}, 512, 3.0, f.idle, unused);
+    runs(busyC, busyEv, 64, 1.0, unused, f.worst64Ms);
+    return f;
+}
+
+TEST(test_voices_cpu_report)
+{
+    const CpuFigures f = measureCpu();
+    std::printf("     CPU at 48 kHz: busy %.3f x real time, idle %.3f; slowest block 512: %.2f ms of 10.67, 64: %.3f ms of 1.33\n",
+                f.busy, f.idle, f.worst512Ms, f.worst64Ms);
+    CHECK(std::isfinite(f.busy) && f.busy > 0 && std::isfinite(f.idle) && f.idle > 0, "the timings are positive");
+    CHECK(f.worst512Ms > 0 && f.worst64Ms > 0, "the slowest blocks are positive");
 }
