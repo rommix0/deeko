@@ -147,6 +147,10 @@ DRUM's timer runs from the ganged half of SPEED.
   - The roll's ganged half is set from the rotation whose step length matches the DAW's tempo, clamped to SPEED's
     range when the tempo is outside it.
   - DAW playing = START at the DAW's position (the counter placed on that step); DAW stopped = STOP.
+  - **The DAW is the authority on the step (designer's call, after the builder check):** every sixteenth places the
+    counter on n mod the time signature, so a time-signature change mid-play takes effect at the next sixteenth and
+    the song plays the same wherever play starts and in an offline render. The wired x16-x5 reset isn't used in HOST.
+  - CK falls on the sixteenth, so the step lines rise (and the hits land) on the grid.
   - Never trust the position to advance by block x tempo: keep "the next step not yet played" while playback is
     continuous; re-derive it only after a jump or a loop wrap (from the host's loop points); a jump never plays a step
     twice. If the host stops giving a position mid-play, carry on from the same place at the last tempo and pick the
@@ -178,7 +182,10 @@ offset) used in HOST, and a clock-held state for OFF. Test-first in `engine_test
 
 **Engine change:** `Machine::process` takes the per-voice OWN flags and up to twelve output pointers. Test-first: with
 no OWN voices, Main is bit-identical to today (golden hash unchanged); an OWN voice's output nulls against that voice
-alone through the output stage; Main with it OWN nulls against Main with that voice's select off.
+alone through the output stage; Main with it OWN nulls against Main with that voice's select off. The noise
+generator steps only while a noise voice is awake, so an OWN noise voice can move the noise heard by the noise voices
+still in Main: for the SNARE, CYMBAL 1, CYMBAL 2, HI-HAT and ROLLING DRUM the Main null uses a pattern with no other
+noise voice in Main (designer's call; the engine isn't changed for it).
 
 ## MIDI in
 
@@ -264,8 +271,9 @@ alone through the output stage; Main with it OWN nulls against Main with that vo
   trigger edges in one block). At buffers under about 128 samples the busiest moments may crackle. HOST skips the
   clock circuit, which helps a little. If the user's try-out crackles, the second core or the reduced-netlist design
   comes next.
-- **All twelve OWN** adds up to twelve output-stage copies while they sound (about 0.03 of a core each). Measured and
-  reported; if it's too heavy, the fallback is a linear tap with the stage's gain, which the user would A/B.
+- **OWN outputs cost CPU.** Each OWN voice adds an output-stage copy (about 0.033 of a core while it sounds) and its
+  own resampler (about 0.025): about 0.06 each. With all twelve OWN and all twelve struck every step that is about 1.2
+  cores, over real time on one core (found by the builder check).
 - **The dim "set but unlit" state** departs from the real unit's lamps; the user may want it as drawn.
 
 ## Left to the builder
