@@ -85,6 +85,10 @@ public:
     // The planned elimination runs as build-time generated code (Kernels.h) when one matches this plan.
     bool generated() const { return sparseOk && kernel != nullptr && useKernel; }
     void setGenerated(bool on) { useKernel = on; } // tests: false runs the generic planned elimination
+    // The CPU piece's speed-ups (spec 2026-12-09-cpu): on by default; off, step() does exactly what it did before them
+    // (Machine::setReference, the null tests). Like setGenerated, it survives load().
+    void setShortcuts(bool on) { useShortcuts = on; }
+    bool shortcuts() const { return useShortcuts; }
     bool hasPlan() const { return sparseOk; }
     uint64_t planSignature() const;            // a hash of the planned elimination's structure
     // C++ source of factor_<id>() and subst_<id>() for this plan (tools/gen_kernels.cpp).
@@ -163,7 +167,7 @@ private:
     // per capacitor, the planned-entry index of (a,a), (b,b), (a,b), (b,a), or -1 where a terminal is ground;
     // indIdx: per inductor, the index of (row,row).
     const Kernel* kernel = nullptr;
-    bool useKernel = true;
+    bool useKernel = true, useShortcuts = true;
     std::vector<double> stampBase, lu;
     std::vector<int> idxOfOff;
     // lu indices of each device's matrix entries, -1 where a terminal is ground: diodes (a,a) (k,k) (a,k) (k,a);

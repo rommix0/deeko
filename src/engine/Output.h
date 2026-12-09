@@ -20,6 +20,7 @@ public:
     void step();                               // one sample
     double out() const { return c.v(outNode); } // Dw608's wiper; callers remove its DC
     const Circuit& circuit() const { return c; }
+    Circuit& circuit() { return c; }               // Machine::setReference
 
 private:
     Circuit c;

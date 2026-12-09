@@ -147,7 +147,10 @@ void Circuit::setResistance(int idx, double ohms, Change kind)
 
 bool Circuit::load(std::string_view netlist, double sr, const std::vector<PartOverride>& ov, std::string* err)
 {
+    const bool keepKernel = useKernel, keepShortcuts = useShortcuts;   // the caller's switches outlive a load
     *this = Circuit();
+    useKernel = keepKernel;
+    useShortcuts = keepShortcuts;
     h = 1.0 / sr;
     struct { double is = 1e-14, bf = 200, br = 4; } npn, pnp;
     struct { double is = 2.5e-9, n = 1.75; } dm;

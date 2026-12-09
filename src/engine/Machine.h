@@ -84,6 +84,16 @@ public:
                + output.circuit().capHits();
     }
     double noiseVolts() const { return noise.volts(); } // the noise line; it holds while every noise voice sleeps
+    // Reference mode (the CPU piece's null tests): every circuit solves with the speed-ups off, as before them
+    // (Circuit::setGenerated(false), setShortcuts(false)). Kept through prepare() and prepareVoice().
+    void setReference(bool r) { ref = r; forEachCircuit([r](Circuit& c) { c.setGenerated(!r); c.setShortcuts(!r); }); }
+    bool reference() const { return ref; }
+    template <class F> void forEachCircuit(F&& f)  // the 16: clock, trigger lines, noise, the twelve voices, output
+    {
+        f(clock.circuit()); f(triggers.circuit()); f(noise.circuit());
+        for (int v = 0; v < kVoices; ++v) f(voices[(Voice)v].circuit());
+        f(output.circuit());
+    }
 
 private:
     void apply(const Controls& c, bool all);
@@ -106,6 +116,7 @@ private:
     Resampler rs;
     Controls ctl;
     double dc = 0;
+    bool ref = false;
     std::array<Fired, kMaxFired> fired {};
     int nFired = 0;
 };

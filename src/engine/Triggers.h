@@ -31,6 +31,7 @@ public:
     // churn between edges.
     bool edge(Voice v) const { return edges >> kPairOf[v] & 1; }
     const Circuit& circuit() const { return c; }
+    Circuit& circuit() { return c; }               // Machine::setReference
 
 private:
     Circuit c;

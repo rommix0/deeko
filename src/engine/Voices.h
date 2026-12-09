@@ -53,6 +53,7 @@ public:
     bool loaded() const { return ok; }
     bool usesNoise() const { return ok && nz >= 0; }
     const Circuit& circuit() const { return c; }
+    Circuit& circuit() { return c; }               // Machine::setReference
 
 private:
     void wake() { quiet = 0; sleeping = false; }

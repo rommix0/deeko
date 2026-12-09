@@ -18,6 +18,7 @@ public:
     double edgeFrac() const { return frac; }   // where in the last step CK crossed (0-1)
     double speedHalf() const { return taperA(rot); } // Dw901/1 (the Rolling Drum's 470 k half): its track fraction
     const Circuit& circuit() const { return c; }
+    Circuit& circuit() { return c; }               // Machine::setReference
 
 private:
     Circuit c;

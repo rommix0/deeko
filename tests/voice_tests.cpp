@@ -1745,3 +1745,115 @@ TEST(test_voices_cpu_report)
     CHECK(std::isfinite(f.busy) && f.busy > 0 && std::isfinite(f.idle) && f.idle > 0, "the timings are positive");
     CHECK(f.worst512Ms > 0 && f.worst64Ms > 0, "the slowest blocks are positive");
 }
+
+// Reference mode (spec 2026-12-09-cpu): every one of the machine's 16 circuits runs with the speed-ups off, set before
+// prepare() and kept through prepare() and prepareVoice() (else the null tests would compare optimised with optimised).
+TEST(test_reference_survives_prepare)
+{
+    auto a = std::make_unique<Machine>(), b = std::make_unique<Machine>();
+    a->setReference(true);
+    CHECK(a->prepare(48000) && b->prepare(48000), "prepare");
+    CHECK(a->prepareVoice(Snare, {}), "prepareVoice");
+    int n = 0, off = 0, on = 0;
+    a->forEachCircuit([&](Circuit& c) { ++n; off += !c.generated() && !c.shortcuts(); });
+    b->forEachCircuit([&](Circuit& c) { on += c.shortcuts(); });
+    CHECK(n == 16, "16 circuits, got " + std::to_string(n));
+    CHECK(off == 16, "reference: every circuit generic and without shortcuts, got " + std::to_string(off));
+    CHECK(on == 16 && a->reference() && !b->reference(), "default: every circuit with shortcuts");
+}
+
+// The machine at 48 kHz in 512-sample blocks, optimised or in reference mode.
+std::vector<float> renderMachine(const Controls& c, const std::vector<PanelEvent>& ev, double secs, bool reference)
+{
+    auto m = std::make_unique<Machine>();
+    m->setReference(reference);
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    const int n = (int)std::lround(secs * 48000);
+    std::vector<float> out((size_t)n);
+    std::vector<PanelEvent> local;
+    size_t e = 0;
+    for (int pos = 0; pos < n; pos += 512) {
+        const int len = std::min(512, n - pos);
+        blockEvents(ev, e, pos, len, local);
+        m->process(out.data() + pos, len, local.data(), (int)local.size());
+    }
+    return out;
+}
+
+// 20 log10(max |opt - ref| / ref's peak); -inf when identical.
+double nullDb(const std::vector<float>& opt, const std::vector<float>& ref)
+{
+    double diff = 0, peak = 0;
+    for (size_t i = 0; i < ref.size(); ++i) {
+        diff = std::max(diff, (double)std::fabs(opt[i] - ref[i]));
+        peak = std::max(peak, (double)std::fabs(ref[i]));
+    }
+    return 20 * std::log10(diff / peak);
+}
+
+// The speed-ups hold the sound: the busy pattern without the ROLLING DRUM (judged by test_cpu_roll) and the golden
+// pattern, each within -60 dB of the reference render.
+TEST(test_cpu_null)
+{
+    const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
+                                  "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
+    Controls busy = allSelected(kSpeed);
+    busy.select[5][1] = false;
+    const std::vector<PanelEvent> busyEv = patternEvents(full, 48000, 0.05);
+    const double dBusy = nullDb(renderMachine(busy, busyEv, 4.0, false), renderMachine(busy, busyEv, 4.0, true));
+    // test_machine_golden's pattern: row A steps 1, 5, 9, 13, row E steps 3, 11, START at 0.3 s, BASS DRUM and SNARE.
+    const char* const goldRows[6] = { "x...x...x...x...", "................", "................",
+                                      "................", "..x.......x.....", "................" };
+    Controls gold;
+    gold.speed = 0.95f;
+    gold.select[0][0] = gold.select[4][0] = true;
+    for (float& l : gold.rowLevel) l = 1;
+    const std::vector<PanelEvent> goldEv = patternEvents(goldRows, 48000, 0.3);
+    const double dGold = nullDb(renderMachine(gold, goldEv, 4.0, false), renderMachine(gold, goldEv, 4.0, true));
+    std::printf("     null re the reference: busy without the roll %.1f dB, golden pattern %.1f dB\n", dBusy, dGold);
+    CHECK(dBusy <= -60 && dGold <= -60, "within -60 dB of the reference");
+}
+
+// The ROLLING DRUM alone (row F every step, 164 ms grid, 4 s), optimised vs reference: its free-running timer moves with
+// last bits, so it's held to its structure: hits (upward crossings of half the peak by the 1 ms moving maximum of
+// |x|, 5 ms hold-off) within 1, mean hit period within 1%, peak within 0.5 dB.
+TEST(test_cpu_roll)
+{
+    struct Stats { int hits = 0; double period = 0, peak = 0; };
+    auto stats = [](const std::vector<float>& x) {
+        Stats s;
+        for (float v : x) s.peak = std::max(s.peak, (double)std::fabs(v));
+        const size_t w = 48;
+        long long first = -1, last = -1, hold = 0;
+        bool above = false;
+        for (size_t i = w; i < x.size(); ++i) {
+            double env = 0;
+            for (size_t k = i - w; k < i; ++k) env = std::max(env, (double)std::fabs(x[k]));
+            const bool now = env > 0.5 * s.peak;
+            if (now && !above && (long long)i >= hold) {
+                ++s.hits;
+                if (first < 0) first = (long long)i;
+                last = (long long)i;
+                hold = (long long)i + 240;
+            }
+            above = now;
+        }
+        s.period = s.hits > 1 ? double(last - first) / (s.hits - 1) / 48.0 : 0;
+        return s;
+    };
+    const char* const rowF[6] = { "................", "................", "................",
+                                  "................", "................", "xxxxxxxxxxxxxxxx" };
+    Controls c;
+    c.speed = kSpeed;
+    for (float& l : c.rowLevel) l = 1;
+    c.select[5][1] = true;
+    const std::vector<PanelEvent> ev = patternEvents(rowF, 48000, 0.05);
+    const Stats o = stats(renderMachine(c, ev, 4.0, false)), r = stats(renderMachine(c, ev, 4.0, true));
+    std::printf("     roll: hits %d vs %d, mean period %.3f vs %.3f ms, peak %.4f vs %.4f\n", o.hits, r.hits, o.period,
+                r.period, o.peak, r.peak);
+    CHECK(r.hits > 10, "the roll hits");
+    CHECK(std::abs(o.hits - r.hits) <= 1, "hits within 1");
+    CHECK(std::fabs(o.period / r.period - 1) <= 0.01, "mean hit period within 1%");
+    CHECK(std::fabs(20 * std::log10(o.peak / r.peak)) <= 0.5, "peak within 0.5 dB");
+}

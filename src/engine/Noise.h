@@ -75,6 +75,7 @@ public:
     // the DC and their DC points are solved with VNOISE at 0.
     double ac() const { return c.v(out) - rest; }
     const Circuit& circuit() const { return c; }
+    Circuit& circuit() { return c; }               // Machine::setReference
 
 private:
     Circuit c;
