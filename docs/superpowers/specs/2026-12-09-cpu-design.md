@@ -147,6 +147,11 @@ that is really slow is slow in every run).
 - No instruction-set flags; LTO allowed.
 - Timings as the best or minimum of three runs; a `jump()` cap only on the user's say.
 
+## Listening
+
+- 2026-12-09: the ROLLING DRUM and TRIANGLE A/Bs (reference then optimised, three times; `roll_ab.wav`,
+  `triangle_ab.wav` under `reference/ComputeRhythm/renders/cpu/`). The user: "they sound the same." Accepted.
+
 ## Done
 
 Busy at 2x or better and no 512-sample block over budget on Windows, idle at 10x, Linux measured, the null test
