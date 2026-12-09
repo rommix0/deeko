@@ -274,6 +274,11 @@ noise voice in Main (designer's call; the engine isn't changed for it).
 - **OWN outputs cost CPU.** Each OWN voice adds an output-stage copy (about 0.033 of a core while it sounds) and its
   own resampler (about 0.025): about 0.06 each. With all twelve OWN and all twelve struck every step that is about 1.2
   cores, over real time on one core (found by the builder check).
+  - **User's call (2026-12-09): "A few at a time."** Guarded in `processor_smoke`: four voices OWN (one from each of
+    four rows) with the busy pattern stays under real time (busy <= 0.9 of a core, about 0.82 expected). Its slowest
+    512-sample block (about 10.5 ms expected against 10.67) is reported, not guarded. All twelve OWN is reported only.
+  - The builder skips an OWN copy and its resampler while the voice is at rest and the resampler's history is silent
+    (exact: they would output the rest value), so OWN voices that aren't sounding cost almost nothing.
 - **The dim "set but unlit" state** departs from the real unit's lamps; the user may want it as drawn.
 
 ## Left to the builder
