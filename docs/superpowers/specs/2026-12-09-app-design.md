@@ -1,0 +1,287 @@
+# Deeko Box, piece 5: the app and plugin (design)
+
+Date: 2026-12-09. Status: draft for the user's review.
+
+Deeko Box has its engine: the sequencer as drawn (piece 1), twelve circuit-simulated voices accepted by ear (piece 2),
+a 16-slot pattern memory in place of the card reader (piece 3) and the CPU work (piece 4, busy about 0.6 of a core).
+This piece puts it in front of a player: a standalone app and a VST3, Windows and Linux, copied from Def Box 110's app
+(`D:\analogs_drum_machines\defbox110\src\Plugin*`, its design `docs/superpowers/specs/2026-11-28-app-design.md`) and
+adapted. The method is the `analog-drum-emulation` skill, `references/app-and-plugin.md`.
+
+## Intent
+
+The user plays and programs it like the original: the 6 x 16 grid of lit step buttons, a fader and two instrument
+buttons per row, CANCEL per row and GENERAL CANCEL, SPEED and VOLUME, HOLD and the time-signature switches, and the
+pattern slots where the card slot was. In a DAW it follows the transport (HOST), plays as a MIDI sound module, and gives
+each voice its own output.
+
+## Goals
+
+- Standalone app and VST3, Windows and Linux, built as Def Box 110 is (JUCE, static runtime, `check_icon.py`).
+- A panel laid out like the real unit (from the videos), with our own artwork and wording and the Def Box look.
+- Every control of the original, pressed with the mouse, plus the pattern-slot picker.
+- SEQUENCER INT / HOST / OFF (user's call, 2026-12-09: "DAW drives the clock").
+- Thirteen outputs: Main plus one per voice, each voice MAIN or OWN (user's call, 2026-12-09: "One per voice (12)").
+- MIDI in plays the twelve voices; MIDI program change picks a pattern slot.
+- A DAW project saves and restores the pattern bank and every knob and switch.
+
+## Non-goals
+
+- MIDI out (the original has no trigger jack).
+- A card reader (user's call, 2026-12-04).
+- A second core. Busy is about 0.6 of a core (piece 4); add one if the user's DAW try-out crackles.
+- The release: dist zip, README, `check_dist.py`, licences in the package. That is the next piece.
+- Sample-accurate automation (controls land per block, as today).
+- macOS.
+
+## Anti-goals
+
+- "Eko", "ComputeRhythm" or "Computerhythm" anywhere user-visible: window title, panel, plugin and bus names, parameter
+  names.
+- The original's graphics copied. The videos set the layout and controls only.
+- Allocation, locks or I/O on the audio thread.
+- A save that loses the user's patterns, or a newer save format that an older build silently mangles.
+- A change to what the voices sound like in Main (the engine's golden hashes don't move unless a step below says so).
+
+## Approaches considered
+
+1. **Copy Def Box 110's app and adapt it (chosen; user's OK, 2026-12-09).** Same processor/editor split, APVTS,
+   buses, state, LookAndFeel, assets, CMake targets and `processor_smoke`. The panel is a thin layer over `Machine`,
+   which already takes panel events and reports lamps, the step and the bank.
+2. A shared app library for all the Def Boxes. It ties separate AGPL repos together, and a change for one machine puts
+   the others at risk. Dropped.
+3. A panel from pre-drawn artwork. A second art pipeline that looks worse at 1.5x display scaling; the drawn panel
+   already works. Dropped.
+
+## Identity (fixed forever once a VST3 ships)
+
+| | |
+|---|---|
+| Product / window / plugin name | Deeko Box |
+| Vendor (`COMPANY_NAME`) | rommix0 |
+| Manufacturer code | `DefB` |
+| Plugin code | `Deko` |
+| Bundle | `com.defbox.deekobox` |
+| CMake target | `DeekoBox` |
+| Source link (credits) | https://github.com/rommix0/deeko-box |
+
+## Names the player sees
+
+The schematic's names, except **HI-HAT** for CHARLESTON (user's call, 2026-12-09). The code and netlists keep
+`Charleston`. Panel, bus, parameter and MIDI-map names: BASS DRUM, BLOCK 1, TIMBALE 1, BLOCK 2, CLAVE, TRIANGLE,
+HI-HAT, TIMBALE 2, SNARE, CYMBAL 2, CYMBAL 1, ROLLING DRUM. (The user may rename others later; only labels change.)
+
+## The panel
+
+Layout from the videos (labels unreadable there, so the wording is ours). Sketch; exact geometry is the builder's,
+judged by the user from screenshots:
+
+```
++------------------------------------------------------------------------------------------------+
+| [DEF BOX logo] DEEKO (striped)                        SEQUENCER [INT|HOST|OFF]   124 BPM        |
+|                                                                                                |
+|  A  |fader| [BASS DRUM][BLOCK 1]    o o o o  o o o o  o o o o  o o o o    [CANCEL]               |
+|  B  |fader| [TIMBALE 1][BLOCK 2]    o o o o  ...                          [CANCEL]               |
+|  C  |fader| [CLAVE][TRIANGLE]       ...                                   [CANCEL]               |
+|  D  |fader| [HI-HAT][TIMBALE 2]     ...                                   [CANCEL]               |
+|  E  |fader| [SNARE][CYMBAL 2]       ...                                   [CANCEL]               |
+|  F  |fader| [CYMBAL 1][ROLLING DRUM] ...                                  [CANCEL]               |
+|                                      1 2 3 4 ... 16 (step numbers)        [GENERAL CANCEL]      |
+|                                                                                                |
+|  PATTERN  [1][2]...[16]  [COPY]                                                                |
+|  SPEED ( )   VOLUME ( )   [START] [STOP] [HOLD]   TIME  x16 x15 x12 x10 x9 x6 x5                |
+|  OUTPUTS  each voice MAIN/OWN (small toggles, grouped by row)                                   |
+| [Myrtle] (c) 2026 Anthony C. Bartman · github.com/rommix0/deeko-box · AGPLv3 · provided without warranty |
++------------------------------------------------------------------------------------------------+
+```
+
+- **Step buttons:** mouse-down sends `PanelEvent::Step{down=true}`, mouse-up `{down=false}` (the cell sets on
+  release, never toggles; only CANCEL clears, piece 1's reading, awaiting the user's try-out). Each button draws two
+  states: the lamp (`Machine::stepLamps`, as drawn: lit while its cell is set and its step line is high) bright, and a
+  set cell whose lamp is off (`storedSteps`) dim. **Designer's call:** on the real unit a stopped machine with HOLD off
+  shows nothing, which would hide the pattern; the dim state is ours. The user judges it.
+- **Instrument buttons** are the select switches SW910-SW921 (latching, lit while pressed). The fader under each row
+  is that row's level (DW902-DW907).
+- **CANCEL / GENERAL CANCEL / START / STOP:** momentary, sent as their `PanelEvent`s down and up.
+- **HOLD** and the **time-signature** switches are latching (the time signature is one of seven, radio-style).
+- **Pattern picker:** 16 slot buttons. The playing slot is lit; a pending one blinks until it lands at the bar's end
+  (`playingSlot`, `pendingSlot`). COPY then a slot copies the playing slot onto it (`CopySlot`). Designer's call on
+  the two-click COPY.
+- **SPEED** shows the step rate as BPM (sixteenth notes: BPM = 15000 / step ms) under the knob. In HOST, while the DAW
+  drives, SPEED is dimmed and the readout shows the DAW's tempo.
+- Controls that do nothing in the current state are dimmed, not hidden: SPEED, START, STOP while HOST drives; START and
+  STOP in OFF.
+- **Space = START, Return = STOP** when the panel has focus and they do something (as Def Box 110).
+- Releasing the mouse outside a button still sends its up. Closing the editor releases any held button.
+- The Def Box look: D-DIN (OFL) compiled in, the DEF BOX logo with a striped "DEEKO", the credits corner bottom left.
+  The original's colours are fine; its graphics are not.
+
+## Parameters (APVTS; IDs fixed once a VST3 ships)
+
+| ID | Name | Range / choices | Default |
+|---|---|---|---|
+| `speed` | Speed | 0-1 (rotation) | the rotation for 164.21 ms a step (0.9046, the sale video's grid) |
+| `volume` | Volume | 0-1 | 0.7 |
+| `level_a` ... `level_f` | Row A ... Row F Level | 0-1 | 1 |
+| `sel_<voice>` (12) | <Name> (e.g. "Hi-Hat") | off / on | the upper of each pair on, the lower off (as `render`) |
+| `timesig` | Time Signature | x16, x15, x12, x10, x9, x6, x5 | x16 |
+| `hold` | Hold | off / on | off |
+| `seqmode` | Sequencer | INT, HOST, OFF | HOST |
+| `out_<voice>` (12) | <Name> Output | MAIN, OWN | MAIN |
+
+`<voice>` IDs: `bassdrum`, `block1`, `timbale1`, `block2`, `clave`, `triangle`, `hihat`, `timbale2`, `snare`,
+`cymbal2`, `cymbal1`, `rollingdrum`. The panel's buttons (steps, CANCELs, START/STOP, slots) are not parameters.
+
+## Sequencer modes and host sync
+
+The clock circuit's square wave CK drives the step counter: the counter advances on a CK edge and the step lines (so
+the row triggers) are high while CK is low. A step's trigger pulse therefore lasts CK's low time, and the ROLLING
+DRUM's timer runs from the ganged half of SPEED.
+
+- **INT:** as today. The clock circuit runs; START/STOP from the panel. The DAW transport is ignored.
+- **HOST:** the DAW's sixteenth notes replace the clock circuit (user's call).
+  - Step n is the sixteenth at quarter-note position n / 4; the counter's step is n mod the time signature. Every
+    time signature counts sixteenths, so x12 gives a 3/4 bar of sixteenths.
+  - CK is driven from the DAW's position, with the same low fraction the clock circuit has at that step length, so the
+    voices see the same trigger pulse as in INT. The clock circuit isn't stepped.
+  - The roll's ganged half is set from the rotation whose step length matches the DAW's tempo, clamped to SPEED's
+    range when the tempo is outside it.
+  - DAW playing = START at the DAW's position (the counter placed on that step); DAW stopped = STOP.
+  - Never trust the position to advance by block x tempo: keep "the next step not yet played" while playback is
+    continuous; re-derive it only after a jump or a loop wrap (from the host's loop points); a jump never plays a step
+    twice. If the host stops giving a position mid-play, carry on from the same place at the last tempo and pick the
+    DAW up again on the next valid block.
+  - With no host position (the standalone app), HOST behaves as INT.
+- **OFF:** the counter is held stopped; the grid can still be edited; MIDI plays the voices.
+- **Step length to SPEED:** a table of the clock circuit's period and low fraction against rotation, computed offline
+  by a tool (as `render`'s `speedFor` searches today) and compiled in. A test checks the table against the simulated
+  clock at a few rotations. Builder's call on the table's size and interpolation.
+
+**Engine change:** `Machine` gains an external-clock input (the DAW's CK edges and a counter placement, by sample
+offset) used in HOST, and a clock-held state for OFF. Test-first in `engine_tests`.
+
+## Audio, buses and routing
+
+- Buses: Main plus twelve voice outputs, all stereo (the same mono signal on both channels; FL Studio and other hosts
+  handle stereo pairs best), the voice outputs disabled by default, accepted in `isBusesLayoutSupported` as Def Box
+  110 does.
+- **OWN takes the voice out of Main** and puts it on its own output, carrying its row level and VOLUME. If the DAW
+  hasn't enabled that output, the voice stays in Main.
+- **How:** an OWN voice drives a copy of the output stage (the same netlist, the other voices at rest), and Main's
+  stage sees that voice at rest. Exact by construction. A quiet copy costs little (the fixed-point skip); builder's
+  call to skip a copy's steps while its voice and output are both at rest.
+  - This replaces the "measure the preamp's colour first" step offered in conversation: the copy is exact, so there is
+    nothing to measure. Builder's call; the cost is measured and reported (below).
+- **Headroom:** all twelve struck at once with every level and VOLUME at 1 peaks at 1.195. Every output is scaled by
+  0.75 so that case peaks near -1 dBFS (builder confirms the figure). Main's sound is otherwise unchanged.
+- `setLatencySamples(machine.latencySamples())` after `prepare` so the DAW aligns the audio.
+
+**Engine change:** `Machine::process` takes the per-voice OWN flags and up to twelve output pointers. Test-first: with
+no OWN voices, Main is bit-identical to today (golden hash unchanged); an OWN voice's output nulls against that voice
+alone through the output stage; Main with it OWN nulls against Main with that voice's select off.
+
+## MIDI in
+
+- Notes play the voices at their sample offsets, in every SEQUENCER mode, on any channel. MIDI never writes patterns.
+- Map (General MIDI, user's OK 2026-12-09):
+
+  | Note | Voice | Note | Voice |
+  |---|---|---|---|
+  | 36 | BASS DRUM | 61 | TIMBALE 2 |
+  | 38 | SNARE | 64 | TIMBALE 1 |
+  | 40 | ROLLING DRUM | 75 | CLAVE |
+  | 42 | HI-HAT | 76 | BLOCK 2 |
+  | 49 | CYMBAL 1 | 81 | TRIANGLE |
+  | 51 | CYMBAL 2 | 60 | BLOCK 1 |
+
+- Velocity is ignored (the original has no accent). Note-offs and other notes are ignored.
+- **A MIDI hit is the voice's own trigger:** its pair's trigger line high for CK's low time at the current step length
+  (INT and OFF: SPEED's; HOST: the DAW's), fed to that voice only, whether or not its select switch is pressed. It is
+  combined with the sequencer's line (the higher of the two). Test: a MIDI hit nulls within -60 dB of the same voice
+  fired alone by the sequencer at the same step length.
+- **Program change** 0-15 (shown 1-16) on any channel picks that pattern slot, exactly as the panel's picker
+  (`SelectSlot`: at the bar's end while running, at once while stopped).
+- Up to 256 MIDI events per block; extras dropped. `kMaxFired` (1024) stays, so a MIDI flood can't push out a step.
+
+**Engine change:** a `PanelEvent` (or sibling event) kind for a voice hit, in the same offset-ordered queue.
+
+## State
+
+- `getStateInformation`: the APVTS state plus `bank` (the 198-byte `saveBank()` block as hex) and `format` = 1.
+- `setStateInformation`: parameters via `apvts.replaceState`; the bank via `loadBank`. A bad block keeps the current
+  bank (and logs). A newer `format` loads the parameters and leaves the bank untouched.
+- **Threads:** `saveBank`/`loadBank` aren't safe beside `process()` (piece 3). The audio thread publishes a bank
+  snapshot after any block that changed it (a triple buffer); `getStateInformation` reads that. `setStateInformation`
+  hands the block to the audio thread, applied at the start of the next block; before `prepareToPlay` (no audio
+  running) it loads directly. Test: a load before `prepareToPlay` plays the loaded pattern.
+- The standalone app keeps its state between runs (JUCE's standalone does).
+
+## Display and threads
+
+- After each block the audio thread publishes what the panel draws: the six rows' lamps and stored steps, the current
+  step, the playing and pending slots, the sixteen slots' "has any step" flags, whether the host drives, the host
+  tempo. A triple buffer (or atomics; builder's call). The editor reads it on a 30 Hz timer.
+- Panel buttons go to the audio thread through a lock-free FIFO (`juce::AbstractFifo`, 256 events), drained at offset
+  0 of the next block.
+- Nothing else crosses threads except parameter atomics.
+
+## Carry-overs fixed in this piece
+
+- Re-preparing while running advances the counter one step (the clock's power-up edge): skip that first edge. Test.
+- `process()` before `prepare()`: the processor outputs silence until prepared. Test in `processor_smoke`.
+- The full-scale clip at 1.195: the 0.75 output scale above.
+- `REMOVE_ITEM ... ${CMAKE_SOURCE_DIR}/src/engine/KernelsNone.cpp` and the other `CMAKE_SOURCE_DIR` uses in the engine's
+  CMake: `CMAKE_CURRENT_SOURCE_DIR`, so the engine builds inside the plugin's project.
+- `Machine::capHits()` reads plain counters: the panel doesn't show it; it stays a test and tool read.
+- Left as they are: controls land per block (non-goal above).
+
+## Build, tools and repo
+
+- Copy from Def Box 110: the JUCE 9.0.6 fetch (and `FETCHCONTENT_SOURCE_DIR_JUCE` reuse), the `juce_add_plugin` block
+  (IS_SYNTH, NEEDS_MIDI_INPUT, FORMATS Standalone VST3, no MIDI output), `DEFBOX_COPY_VST3`, the Linux settings
+  (`JUCE_USE_XINPUT=0`), `assets/` (logo, decal, fonts; icons redrawn for Deeko Box), `cmake/vst3_exports.map`,
+  `tools/check_icon.py`.
+- `tests/processor_smoke.cpp`, adapted: the real processor with a fake DAW transport: HOST following steps through
+  uneven blocks, a loop wrap, a jump and a tempo change; MIDI hits at their offsets; program change; OWN routing with
+  outputs enabled and disabled; panel events through the FIFO; a state round trip, a load before `prepareToPlay` and a
+  newer format. It prints the CPU figures.
+- `engine_tests` keeps passing on Windows and Linux; its count grows with the engine changes above.
+
+## Verification and done
+
+- Engine changes test-first in `engine_tests`; the golden hashes don't move (Main with nothing OWN is unchanged).
+- `processor_smoke` passes on Windows and Linux. CPU at 48 kHz, 512-sample blocks: busy (all twelve every step) in
+  Main, and with all twelve OWN, reported; the worst block stays under its budget in Main (guarded, as piece 4).
+- The GUI can't be driven from here: layout by PrintWindow screenshot (`SetProcessDPIAware` first), shown to the user;
+  logic by `processor_smoke`.
+- **Done = the user has tried it** in the standalone app and in FL Studio: the grid and its lamps, selects and
+  faders, CANCELs, HOLD, time signatures, pattern slots and COPY, INT / HOST / OFF, MIDI notes and program change, the
+  twelve outputs, save and reload. The panel's look is the user's call from screenshots before that.
+
+## Risks
+
+- **Small DAW buffers.** Piece 4's slowest 64-sample block was 1.73 ms against a 1.33 ms budget (a clock edge and
+  trigger edges in one block). At buffers under about 128 samples the busiest moments may crackle. HOST skips the
+  clock circuit, which helps a little. If the user's try-out crackles, the second core or the reduced-netlist design
+  comes next.
+- **All twelve OWN** adds up to twelve output-stage copies while they sound (about 0.03 of a core each). Measured and
+  reported; if it's too heavy, the fallback is a linear tap with the stage's gain, which the user would A/B.
+- **The dim "set but unlit" state** departs from the real unit's lamps; the user may want it as drawn.
+
+## Left to the builder
+
+Exact panel geometry and colours (checked by screenshot), icon artwork, the editor's component structure, the speed
+table's size and interpolation, the display handoff's form, skipping quiet output-stage copies, how the external clock
+enters `Machine` (as long as the tests above hold).
+
+## Calls made by the designer
+
+- HOST counts sixteenths at every time signature; the counter's step is the DAW's sixteenth mod the time signature.
+- HOST drives CK with the clock circuit's low fraction at that step length, and the roll from the matching rotation.
+- OWN voices run a copy of the output stage, not a measured linear tap.
+- A 0.75 scale on every output for headroom.
+- The dim state for set cells whose lamp is off.
+- MIDI hits use the voice's own trigger pulse, combined with the sequencer's by taking the higher.
+- Program change picks pattern slots; slots are not a parameter.
+- Two-click COPY on the pattern picker.
+- Defaults: SPEED at the sale video's grid, levels at 1, VOLUME 0.7, upper selects on, HOST.
