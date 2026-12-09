@@ -1300,8 +1300,11 @@ TEST(test_machine_no_alloc_in_process)
     m->setControls(patternControls(0.95f));
     CHECK(m->prepare(48000), "prepare");
     std::vector<float> out(256);
-    std::array<PanelEvent, 6> ev { stepPress(0, 0, 0, true), stepPress(10, 0, 0, false), PanelEvent { 20, PanelEvent::Start },
-                                   stepPress(100, 4, 2, true), stepPress(120, 4, 2, false), PanelEvent { 200, PanelEvent::RowCancel, 1 } };
+    std::array<PanelEvent, 9> ev { stepPress(0, 0, 0, true), stepPress(10, 0, 0, false), PanelEvent { 20, PanelEvent::Start },
+                                   stepPress(100, 4, 2, true), stepPress(120, 4, 2, false), PanelEvent { 200, PanelEvent::RowCancel, 1 },
+                                   PanelEvent { .offset = 210, .kind = PanelEvent::SelectSlot, .slot = 1 },
+                                   PanelEvent { .offset = 220, .kind = PanelEvent::CopySlot, .slot = 0, .to = 2 },
+                                   PanelEvent { .offset = 230, .kind = PanelEvent::SelectSlot, .slot = 0 } };
     const long long before = g_news;
     for (int i = 0; i < 100; ++i) {
         m->setControls(patternControls(i % 2 ? 0.95f : 0.9f));

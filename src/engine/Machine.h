@@ -9,6 +9,7 @@
 #include "Clock.h"
 #include "Noise.h"
 #include "Output.h"
+#include "Pattern.h"
 #include "Resampler.h"
 #include "Sequencer.h"
 #include "Triggers.h"
@@ -27,8 +28,11 @@ struct Controls {                 // pot positions 0..1 (rotation, not resistanc
 
 // Step: a step button pressed (down) or released (the cell sets on release). Rows 0-5 (A-F), steps 0-15;
 // out-of-range rows and steps are ignored.
-struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop } kind;
-                    int row = 0, step = 0; bool down = true; };
+// SelectSlot (slot): play that pattern slot. While running it waits for the bar's end (the counter wrapping to step
+// 0; the last pick wins, picking the playing slot cancels it); while stopped, or at STOP, it lands at once.
+// CopySlot (slot onto to): onto the playing slot it loads the step memory at once. Slots 0-15; others are ignored.
+struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot } kind;
+                    int row = 0, step = 0; bool down = true; int slot = 0, to = 0; };
 
 // A voice's trigger rising through 6 V. offset: the host sample (in the process() call that reported it) whose
 // simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
@@ -41,7 +45,8 @@ public:
     static constexpr int kMaxFired = 1024;   // per process() call; more are dropped
 
     // Loads the netlists (allocates). Again later (a new host rate): the analog state and timing restart, while
-    // the step memory, START/STOP, time signature, HOLD, selects and pots are kept.
+    // the step memory, the pattern bank (with a pending switch), START/STOP, time signature, HOLD, selects and pots
+    // are kept.
     bool prepare(double hostSr, std::string* err = nullptr);
     // Tool and tuning hook (render --set), after prepare() and before process(): re-prepares voice v with part
     // overrides; for a noise voice the noise line too, with v's overrides mirrored onto its load parts (seed 1, as
@@ -61,6 +66,15 @@ public:
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
+    // Pattern memory. The step memory is the playing slot's live copy; the bank holds the others.
+    int  playingSlot() const { return bank.playing; }
+    int  pendingSlot() const { return pending; }   // -1: none
+    uint16_t slotSteps(int slot, int row) const;   // bit k = step k+1 set; the playing slot reads the step memory
+    // The whole bank (the playing slot from the step memory); a pending switch isn't saved. loadBank: the playing
+    // slot loads into the step memory at once and a pending switch is dropped; false on a bad block, nothing changed.
+    // Neither is safe on another thread while process() runs.
+    std::array<uint8_t, kBankBytes> saveBank() const;
+    bool loadBank(const uint8_t* p, size_t n);
     // Samples the solver couldn't converge (each committed a failed iterate), over every circuit: clock, trigger
     // amplifiers, noise generator, voices and output stage. Since the last prepare() (prepareVoice() resets the counts
     // of the circuits it re-prepares).
@@ -75,10 +89,15 @@ private:
     void apply(const Controls& c, bool all);
     void event(const PanelEvent& e);
     bool prepareOutput(std::string* err);
+    Grid liveGrid() const;
+    void loadLive(const Grid& g);
+    void switchTo(int slot);
 
     Clock clock;
     StepCounter counter;
     StepMemory memory;
+    PatternBank bank;      // bank.slot[bank.playing] is stale while it plays: the step memory holds it
+    int pending = -1;
     Triggers triggers;
     Noise noise;
     Voices voices;

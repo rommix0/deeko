@@ -1,9 +1,11 @@
 // Pattern memory tests: the bank and its byte format; the machine playing the bank.
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "harness.h"
+#include "Machine.h"
 #include "Pattern.h"
 using namespace deeko;
 
@@ -74,4 +76,228 @@ TEST(test_bank_rejects_bad_blocks)
         CHECK(!loadBank(target, x.bytes.data(), x.bytes.size()), std::string(x.what) + " is rejected");
         CHECK(sameBank(target, before), std::string(x.what) + " leaves the bank unchanged");
     }
+}
+
+// ---- The machine playing the bank. Steps are indexes 0-15, as PanelEvent::step and currentStep() count them.
+
+namespace {
+std::unique_ptr<Machine> prepared(const Controls& c = {})
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(c);
+    std::string err;
+    CHECK(m->prepare(48000, &err), "prepare: " + err);
+    return m;
+}
+
+void run(Machine& m, std::vector<PanelEvent> ev = {}, int n = 16)
+{
+    std::vector<float> out((size_t)n);
+    m.process(out.data(), n, ev.data(), (int)ev.size());
+}
+
+PanelEvent selectSlot(int slot, int at = 0)
+{
+    PanelEvent e { at, PanelEvent::SelectSlot };
+    e.slot = slot;
+    return e;
+}
+
+PanelEvent copySlot(int from, int to)
+{
+    PanelEvent e { 0, PanelEvent::CopySlot };
+    e.slot = from;
+    e.to = to;
+    return e;
+}
+
+void setCell(Machine& m, int row, int step)
+{
+    run(m, { { 0, PanelEvent::Step, row, step, true }, { 1, PanelEvent::Step, row, step, false } });
+}
+
+// Rows A and E select BASS DRUM and SNARE; slot 1 holds row A step 0, slot 0 row E step 3; slot 0 plays, stopped.
+Controls barControls(int sig)
+{
+    Controls c;
+    c.speed = 1.0f;
+    c.timeSig = sig;
+    c.select[0][0] = c.select[4][0] = true;
+    for (float& l : c.rowLevel) l = 1;
+    return c;
+}
+
+std::unique_ptr<Machine> barMachine(int sig)
+{
+    auto m = prepared(barControls(sig));
+    run(*m, { selectSlot(1) });
+    setCell(*m, 0, 0);
+    run(*m, { selectSlot(0) });
+    setCell(*m, 4, 3);
+    return m;
+}
+
+struct Abs { long long at; Voice voice; bool operator==(const Abs&) const = default; };
+} // namespace
+
+TEST(test_slots_keep_their_grids)
+{
+    auto m = prepared();
+    setCell(*m, 0, 0);
+    run(*m, { selectSlot(1) });
+    CHECK(m->playingSlot() == 1, "stopped: the switch lands at once");
+    CHECK(m->storedSteps(0) == 0, "slot 1 starts empty");
+    setCell(*m, 4, 3);
+    run(*m, { selectSlot(0) });
+    CHECK(m->storedSteps(0) == 1 && m->storedSteps(4) == 0, "slot 0's grid is back in the flip-flops");
+    CHECK(m->slotSteps(1, 4) == 1u << 3, "slot 1 kept its edit");
+    CHECK(m->slotSteps(0, 0) == 1, "the playing slot reads the flip-flops");
+    run(*m, { selectSlot(-1), selectSlot(16) });
+    CHECK(m->playingSlot() == 0, "out-of-range slots are ignored");
+    CHECK(m->slotSteps(16, 0) == 0 && m->slotSteps(-1, 0) == 0 && m->slotSteps(0, 6) == 0, "out of range reads 0");
+}
+
+TEST(test_switch_lands_at_bar_end)
+{
+    for (int sig : { 16, 12 }) {
+        const std::string at = " (time signature " + std::to_string(sig) + ")";
+        auto m = barMachine(sig);
+        run(*m, { { 0, PanelEvent::Start } }, 1);
+        bool picked = false, wrapped = false, waitOk = true, landOk = false, bassStepOk = false;
+        int snares = 0, bassBefore = 0;
+        long long firstBass = -1;
+        for (long long i = 0; i < 48000LL * 6 && firstBass < 0; ++i) {
+            std::vector<PanelEvent> ev;
+            if (!picked && m->currentStep() == 1) { ev.push_back(selectSlot(1)); picked = true; }
+            run(*m, ev, 1);
+            if (picked && !wrapped) {
+                if (m->currentStep() == 0) {
+                    wrapped = true;
+                    landOk = m->playingSlot() == 1 && m->pendingSlot() == -1;
+                } else if (m->pendingSlot() != 1 || m->playingSlot() != 0) waitOk = false;
+            }
+            int count = 0;
+            const Fired* f = m->lastTriggers(count);
+            for (int k = 0; k < count; ++k) {
+                if (f[k].voice == Snare) ++snares;
+                if (f[k].voice == BassDrum && !wrapped) ++bassBefore;
+                if (f[k].voice == BassDrum && wrapped && firstBass < 0) {
+                    firstBass = i;
+                    bassStepOk = m->currentStep() == 0;
+                }
+            }
+        }
+        CHECK(picked && wrapped, "the bar wrapped after the pick" + at);
+        CHECK(waitOk, "pending until the wrap, the old slot playing" + at);
+        CHECK(landOk, "the switch lands on the wrap's sample" + at);
+        CHECK(snares == 1, std::to_string(snares) + " snares: the old slot's step 3 plays out" + at);
+        CHECK(bassBefore == 0, "no bass drum before the wrap" + at);
+        CHECK(firstBass >= 0 && bassStepOk, "the new slot's step 0 fires on step 0" + at);
+    }
+}
+
+TEST(test_switch_block_size_invariant)
+{
+    const long long pickAt = 2400; // within the bar's first steps
+    auto render = [&](int block, long long n, long long* wrapAt) {
+        auto m = barMachine(16);
+        std::vector<Abs> fired;
+        std::vector<float> out((size_t)n);
+        for (long long pos = 0; pos < n; pos += block) {
+            const int len = (int)std::min<long long>(block, n - pos);
+            std::vector<PanelEvent> ev;
+            if (pos == 0) ev.push_back({ 0, PanelEvent::Start });
+            if (pickAt >= pos && pickAt < pos + len) ev.push_back(selectSlot(1, (int)(pickAt - pos)));
+            m->process(out.data() + pos, len, ev.data(), (int)ev.size());
+            int count = 0;
+            const Fired* f = m->lastTriggers(count);
+            for (int k = 0; k < count; ++k) fired.push_back({ pos + f[k].offset, f[k].voice });
+            if (wrapAt && *wrapAt < 0 && m->playingSlot() == 1) *wrapAt = pos;
+        }
+        return std::make_pair(fired, out);
+    };
+    long long wrapAt = -1;
+    render(1, 48000LL * 4, &wrapAt);
+    CHECK(wrapAt > pickAt, "the switch landed within 4 s");
+    if (wrapAt < 0) return;
+    const long long n = wrapAt + 4800;
+    const auto ref = render(1, n, nullptr);
+    bool bass = false;
+    for (const Abs& a : ref.first) bass = bass || (a.voice == BassDrum && a.at >= wrapAt);
+    CHECK(bass, "the new slot fired");
+    for (int block : { 7, 512 }) {
+        const auto r = render(block, n, nullptr);
+        CHECK(r.first == ref.first, "block " + std::to_string(block) + ": the same triggers");
+        CHECK(r.second == ref.second, "block " + std::to_string(block) + ": the same output");
+    }
+}
+
+TEST(test_switch_pick_rules)
+{
+    auto m = prepared();
+    run(*m, { { 0, PanelEvent::Start } });
+    run(*m, { selectSlot(2, 0), selectSlot(3, 5) });
+    CHECK(m->pendingSlot() == 3 && m->playingSlot() == 0, "the last pick wins");
+    run(*m, { selectSlot(0) });
+    CHECK(m->pendingSlot() == -1, "picking the playing slot cancels the pending one");
+    for (int i = 0; i < 5; ++i) run(*m, { selectSlot(3) });
+    CHECK(m->pendingSlot() == 3 && m->playingSlot() == 0, "a repeated pick stays pending");
+    run(*m, { { 0, PanelEvent::Stop } });
+    CHECK(m->playingSlot() == 3 && m->pendingSlot() == -1, "STOP lands the pending switch");
+    run(*m, { selectSlot(4) });
+    CHECK(m->playingSlot() == 4 && m->pendingSlot() == -1, "stopped: lands at once");
+}
+
+TEST(test_copy_slot)
+{
+    auto m = prepared();
+    setCell(*m, 0, 0);
+    run(*m, { copySlot(0, 5) });
+    CHECK(m->slotSteps(5, 0) == 1, "copied from the flip-flops");
+    CHECK(m->storedSteps(0) == 1 && m->playingSlot() == 0, "the playing slot unchanged");
+    run(*m, { selectSlot(7) });
+    setCell(*m, 2, 9);
+    run(*m, { selectSlot(0) });
+    run(*m, { copySlot(7, 0) });
+    CHECK(m->storedSteps(2) == 1u << 9 && m->storedSteps(0) == 0, "onto the playing slot: the flip-flops at once");
+    std::vector<uint16_t> before;
+    for (int s = 0; s < 16; ++s)
+        for (int r = 0; r < 6; ++r) before.push_back(m->slotSteps(s, r));
+    run(*m, { copySlot(3, 3), copySlot(-1, 2), copySlot(2, 16), copySlot(16, 0) });
+    std::vector<uint16_t> after;
+    for (int s = 0; s < 16; ++s)
+        for (int r = 0; r < 6; ++r) after.push_back(m->slotSteps(s, r));
+    CHECK(after == before, "a copy onto itself or out of range changes nothing");
+}
+
+TEST(test_machine_bank_save_load)
+{
+    auto grids = [](const Machine& m) {
+        std::vector<uint16_t> g;
+        for (int s = 0; s < 16; ++s)
+            for (int r = 0; r < 6; ++r) g.push_back(m.slotSteps(s, r));
+        return g;
+    };
+    auto m = prepared();
+    setCell(*m, 0, 0);
+    run(*m, { selectSlot(1) });
+    setCell(*m, 1, 1);
+    run(*m, { selectSlot(2) });
+    setCell(*m, 2, 2);
+    run(*m, { { 0, PanelEvent::Start } });
+    setCell(*m, 3, 3); // after the last switch, so only the flip-flops hold it
+    run(*m, { selectSlot(6) });
+    CHECK(m->pendingSlot() == 6, "a switch pending at save");
+    const auto bytes = m->saveBank();
+    auto m2 = prepared();
+    CHECK(m2->loadBank(bytes.data(), bytes.size()), "the saved bank loads");
+    CHECK(m2->playingSlot() == 2 && m2->pendingSlot() == -1, "the playing slot, no pending switch");
+    CHECK(grids(*m2) == grids(*m), "every slot");
+    CHECK(m2->storedSteps(2) == 1u << 2 && m2->storedSteps(3) == 1u << 3, "the flip-flops hold slot 2, late edit too");
+    const auto kept = grids(*m2);
+    CHECK(!m2->loadBank(bytes.data(), bytes.size() - 1), "a short block is rejected");
+    CHECK(grids(*m2) == kept && m2->playingSlot() == 2, "and changes nothing");
+    const auto before = grids(*m);
+    CHECK(m->prepare(96000), "re-prepare");
+    CHECK(grids(*m) == before && m->playingSlot() == 2 && m->pendingSlot() == 6, "re-prepare keeps the bank");
 }

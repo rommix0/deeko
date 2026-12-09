@@ -70,8 +70,74 @@ void Machine::event(const PanelEvent& e)
     case PanelEvent::RowCancel: if (rowOk) memory.cancelRow(e.row); break;
     case PanelEvent::GeneralCancel: memory.cancelAll(); break;
     case PanelEvent::Start: counter.setRunning(true); break;
-    case PanelEvent::Stop: counter.setRunning(false); break;
+    case PanelEvent::Stop:
+        counter.setRunning(false);
+        if (pending >= 0) switchTo(pending);
+        break;
+    case PanelEvent::SelectSlot: {
+        if (e.slot < 0 || e.slot >= PatternBank::kSlots) break;
+        if (e.slot == bank.playing) pending = -1;
+        else if (running()) pending = e.slot;
+        else switchTo(e.slot);
+        break;
     }
+    case PanelEvent::CopySlot: {
+        const auto ok = [](int s) { return s >= 0 && s < PatternBank::kSlots; };
+        if (!ok(e.slot) || !ok(e.to) || e.slot == e.to) break;
+        const Grid g = e.slot == bank.playing ? liveGrid() : bank.slot[(size_t)e.slot];
+        if (e.to == bank.playing) loadLive(g);
+        else bank.slot[(size_t)e.to] = g;
+        break;
+    }
+    }
+}
+
+Grid Machine::liveGrid() const
+{
+    Grid g;
+    for (int r = 0; r < 6; ++r) g.row[r] = memory.lamps(r, 0xFFFF);
+    return g;
+}
+
+// As a card read would: B(k+1) strobes column k, each row's C line carrying its bit.
+void Machine::loadLive(const Grid& g)
+{
+    for (int k = 0; k < 16; ++k) {
+        uint8_t c = 0;
+        for (int r = 0; r < 6; ++r) c |= uint8_t((g.row[r] >> k & 1) << r);
+        memory.cardWrite(k, c);
+    }
+}
+
+void Machine::switchTo(int slot)
+{
+    bank.slot[(size_t)bank.playing] = liveGrid();
+    bank.playing = slot;
+    pending = -1;
+    loadLive(bank.slot[(size_t)slot]);
+}
+
+uint16_t Machine::slotSteps(int slot, int row) const
+{
+    if (slot < 0 || slot >= PatternBank::kSlots || row < 0 || row >= 6) return 0;
+    return slot == bank.playing ? memory.lamps(row, 0xFFFF) : bank.slot[(size_t)slot].row[row];
+}
+
+std::array<uint8_t, kBankBytes> Machine::saveBank() const
+{
+    PatternBank b = bank;
+    b.slot[(size_t)b.playing] = liveGrid();
+    return deeko::saveBank(b);
+}
+
+bool Machine::loadBank(const uint8_t* p, size_t n)
+{
+    PatternBank b;
+    if (!deeko::loadBank(b, p, n)) return false;
+    bank = b;
+    pending = -1;
+    loadLive(bank.slot[(size_t)bank.playing]);
+    return true;
 }
 
 void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
@@ -81,7 +147,9 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
     for (int i = 0; i < n; ++i) {
         for (; e < nEv && std::clamp(ev[e].offset, 0, n - 1) <= i; ++e) event(ev[e]);
         for (int k = rs.need(); k > 0; --k) {
+            const int was = counter.step();
             if (clock.step()) counter.clock(clock.ck());
+            if (pending >= 0 && was > 0 && counter.step() == 0) switchTo(pending); // the bar's end
             triggers.setRowLines(memory.rowLines(counter.stepLines()));
             triggers.step();
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)
