@@ -1792,14 +1792,15 @@ double nullDb(const std::vector<float>& opt, const std::vector<float>& ref)
     return 20 * std::log10(diff / peak);
 }
 
-// The speed-ups hold the sound: the busy pattern without the ROLLING DRUM (judged by test_cpu_roll) and the golden
-// pattern, each within -60 dB of the reference render.
+// The speed-ups hold the sound: the busy pattern without the ROLLING DRUM and TRIANGLE (free-running oscillators, judged
+// by test_cpu_roll / test_cpu_triangle and by ear) and the golden pattern, each within -60 dB of the reference render.
 TEST(test_cpu_null)
 {
     const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
                                   "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
     Controls busy = allSelected(kSpeed);
-    busy.select[5][1] = false;
+    busy.select[5][1] = false;                   // ROLLING DRUM
+    busy.select[2][1] = false;                   // TRIANGLE
     const std::vector<PanelEvent> busyEv = patternEvents(full, 48000, 0.05);
     const double dBusy = nullDb(renderMachine(busy, busyEv, 4.0, false), renderMachine(busy, busyEv, 4.0, true));
     // test_machine_golden's pattern: row A steps 1, 5, 9, 13, row E steps 3, 11, START at 0.3 s, BASS DRUM and SNARE.
@@ -1811,7 +1812,7 @@ TEST(test_cpu_null)
     for (float& l : gold.rowLevel) l = 1;
     const std::vector<PanelEvent> goldEv = patternEvents(goldRows, 48000, 0.3);
     const double dGold = nullDb(renderMachine(gold, goldEv, 4.0, false), renderMachine(gold, goldEv, 4.0, true));
-    std::printf("     null re the reference: busy without the roll %.1f dB, golden pattern %.1f dB\n", dBusy, dGold);
+    std::printf("     null re the reference: busy without the roll and triangle %.1f dB, golden pattern %.1f dB\n", dBusy, dGold);
     CHECK(dBusy <= -60 && dGold <= -60, "within -60 dB of the reference");
 }
 
@@ -1856,6 +1857,30 @@ TEST(test_cpu_roll)
     CHECK(std::abs(o.hits - r.hits) <= 1, "hits within 1");
     CHECK(std::fabs(o.period / r.period - 1) <= 0.01, "mean hit period within 1%");
     CHECK(std::fabs(20 * std::log10(o.peak / r.peak)) <= 0.5, "peak within 0.5 dB");
+}
+
+// TRIANGLE alone (row C every step, 164 ms grid, 4 s), optimised vs reference: its tone oscillator runs free (the
+// envelope gates it), so like the roll it's held to its structure: peak and RMS each within 0.5 dB.
+TEST(test_cpu_triangle)
+{
+    const char* const rowC[6] = { "................", "................", "xxxxxxxxxxxxxxxx",
+                                  "................", "................", "................" };
+    Controls c;
+    c.speed = kSpeed;
+    for (float& l : c.rowLevel) l = 1;
+    c.select[2][1] = true;
+    const std::vector<PanelEvent> ev = patternEvents(rowC, 48000, 0.05);
+    auto stats = [](const std::vector<float>& x, double& peak, double& rms) {
+        peak = rms = 0;
+        for (float v : x) { peak = std::max(peak, (double)std::fabs(v)); rms += (double)v * v; }
+        rms = std::sqrt(rms / x.size());
+    };
+    double po, ro, pr, rr;
+    stats(renderMachine(c, ev, 4.0, false), po, ro);
+    stats(renderMachine(c, ev, 4.0, true), pr, rr);
+    std::printf("     triangle: peak %.4f vs %.4f, RMS %.5f vs %.5f\n", po, pr, ro, rr);
+    CHECK(pr > 1e-3, "the triangle sounds");
+    CHECK(std::fabs(20 * std::log10(po / pr)) <= 0.5 && std::fabs(20 * std::log10(ro / rr)) <= 0.5, "peak and RMS within 0.5 dB");
 }
 
 // Every circuit of the machine runs its build-time generated elimination; a value override keeps it (same plan); a

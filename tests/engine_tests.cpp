@@ -1441,10 +1441,14 @@ TEST(test_machine_reprepare_keeps_state)
 // hi-hat's and CYMBAL 1's outputs at rest move with them, and noise.cir's load lines mirror their input parts, so the
 // noise line under the unselected noise voices moves. Output peak 0.180 unchanged. Was 0xbecd79802aead762 /
 // 0x3def35665021bfca.
+// Re-pinned 2026-12-09 (CPU piece, Task 6: a circuit with no C or L no longer extrapolates its Newton start with
+// shortcuts on): the trigger lines' last bits move, and the voices with them. test_cpu_null: -148 dB (golden pattern)
+// and -154 / -160 dB (busy, MSVC / GCC) re the reference. Output peak 0.180 unchanged. Was 0xc8bab9e744fce07a /
+// 0xf914aa5601f421ad.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0xc8bab9e744fce07aull;
+constexpr uint64_t kGoldenMachine = 0x10ac830e176c8554ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xf914aa5601f421adull;
+constexpr uint64_t kGoldenMachine = 0xda080f01ff501f95ull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
@@ -1475,16 +1479,19 @@ TEST(test_machine_golden)
 // CPU piece, Task 4: a circuit whose step left its whole state bit-identical twice running skips its steps until an
 // input changes; nothing it outputs differs from the same circuit with shortcuts off.
 namespace {
-// Steps a and its shortcuts-off twin b n times; false at the first node that differs.
-bool stepTwins(Circuit& a, Circuit& b, int n)
+// Steps a and its shortcuts-off twin b n times; false at the first node that differs by more than tol volts (0: bit
+// for bit). A static circuit (no C or L) differs in its last bits with shortcuts on (it doesn't extrapolate), so its
+// twins compare within 10 uV: a missed wake would differ by volts.
+bool stepTwins(Circuit& a, Circuit& b, int n, double tol = 0)
 {
     for (int i = 0; i < n; ++i) {
         a.step();
         b.step();
-        for (int k = 1; k < a.nodeCount(); ++k) if (!(a.v(k) == b.v(k))) return false;
+        for (int k = 1; k < a.nodeCount(); ++k) if (!(std::fabs(a.v(k) - b.v(k)) <= tol)) return false;
     }
     return true;
 }
+constexpr double kStaticTol = 1e-5;  // Newton stops within kTol (1 uV) of the root, from either start
 bool loadTwins(Circuit& a, Circuit& b, std::string_view text)
 {
     b.setShortcuts(false);
@@ -1499,13 +1506,13 @@ TEST(test_circuit_fixed_point_skip)
 {
     Circuit a, b;
     CHECK(loadTwins(a, b, circuitText("triggers")), "load");
-    CHECK(stepTwins(a, b, 2000), "bit for bit with shortcuts off");
+    CHECK(stepTwins(a, b, 2000, kStaticTol), "matches shortcuts off");
     std::printf("     triggers held: %lld of 2000 steps skipped\n", a.skippedSteps());
     CHECK(a.skippedSteps() > 1500 && b.skippedSteps() == 0, "the settled trigger lines skip most steps");
     // Held high, their last bits cycle every 8 steps: skipped too, replaying the cycle.
     for (int r = 1; r <= 6; ++r) for (Circuit* c : { &a, &b }) c->setSource(c->source("VQ" + std::to_string(r)), 3.4, Change::Step);
     const long long s0 = a.skippedSteps();
-    CHECK(stepTwins(a, b, 2000), "held high: bit for bit with shortcuts off");
+    CHECK(stepTwins(a, b, 2000, kStaticTol), "held high: matches shortcuts off");
     std::printf("     triggers held high: %lld of 2000 steps skipped\n", a.skippedSteps() - s0);
     CHECK(a.skippedSteps() - s0 > 1500, "held high, they skip too");
 }
@@ -1514,26 +1521,46 @@ TEST(test_circuit_fixed_point_wakes)
 {
     Circuit a, b;
     CHECK(loadTwins(a, b, circuitText("triggers")), "load");
-    CHECK(stepTwins(a, b, 2000), "settle");
+    CHECK(stepTwins(a, b, 2000, kStaticTol), "settle");
     const int q1 = a.source("VQ1"), line = a.node("t1"), r = a.resistor("R501");
     const double rest = a.v(line);
     for (Circuit* c : { &a, &b }) c->setSource(q1, 3.4, Change::Step);
-    CHECK(stepTwins(a, b, 500) && a.v(line) != rest, "a row line edge wakes it");
+    CHECK(stepTwins(a, b, 500, kStaticTol) && a.v(line) != rest, "a row line edge wakes it");
     for (Circuit* c : { &a, &b }) c->setSource(q1, 0, Change::Step);
-    CHECK(stepTwins(a, b, 2000), "and setting it back");
+    CHECK(stepTwins(a, b, 2000, kStaticTol), "and setting it back");
     CHECK(std::fabs(a.v(line) - rest) < 1e-12, "back at rest (held, its last bit may alternate)");
     long long s0 = a.skippedSteps();
     for (Circuit* c : { &a, &b }) c->setSource(q1, 0, Change::Smooth);
-    CHECK(stepTwins(a, b, 1) && a.skippedSteps() == s0 + 1, "setting the value it has doesn't wake it");
+    CHECK(stepTwins(a, b, 1, kStaticTol) && a.skippedSteps() == s0 + 1, "setting the value it has doesn't wake it");
     s0 = a.skippedSteps();
     for (Circuit* c : { &a, &b }) c->setResistance(r, 15e3, Change::Smooth);
-    CHECK(stepTwins(a, b, 2000) && a.skippedSteps() < s0 + 2000, "a resistance change wakes it");
+    CHECK(stepTwins(a, b, 2000, kStaticTol) && a.skippedSteps() < s0 + 2000, "a resistance change wakes it");
     Circuit n, m;
     CHECK(loadTwins(n, m, "NOISE N1 n 0\nR1 n out 1k\nC1 out 0 100n\n"), "load the NOISE netlist");
     CHECK(stepTwins(n, m, 2000) && n.skippedSteps() > 0, "the NOISE netlist settles");
     s0 = n.skippedSteps();
     for (Circuit* c : { &n, &m }) c->setSource(c->source("N1"), 1, Change::Smooth, 0.5);
     CHECK(stepTwins(n, m, 200) && n.skippedSteps() == s0, "a band-limited step wakes it through its correction");
+}
+
+// A circuit with no capacitors or inductors has no state to extrapolate: it starts each sample's Newton from the last
+// solution, so once its inputs hold it reaches a fixed point and skips (the trigger lines after a row line falls;
+// with the extrapolation their last bits cycled every 58 samples).
+TEST(test_static_circuit_settles)
+{
+    Circuit a;
+    CHECK(a.load(circuitText("triggers")), "load");
+    a.reset();
+    auto rows = [&a](double v) { for (int r = 1; r <= 6; ++r) a.setSource(a.source("VQ" + std::to_string(r)), v, Change::Step); };
+    for (int i = 0; i < 3; ++i) {
+        rows(3.4);
+        for (int k = 0; k < 3000; ++k) a.step();
+        rows(0);
+        const long long s0 = a.skippedSteps();
+        for (int k = 0; k < 3000; ++k) a.step();
+        std::printf("     triggers after a fall: %lld of 3000 steps skipped\n", a.skippedSteps() - s0);
+        CHECK(a.skippedSteps() - s0 > 2500, "the trigger lines settle after a fall");
+    }
 }
 
 int main(int argc, char** argv)

@@ -924,9 +924,12 @@ void Circuit::restoreState()
 // Newton's first guess for this sample: each unknown extrapolated from the last two samples (the junctions
 // linearised there), so a smooth signal's first solve is already within tolerance. Not across a jump (a gate edge
 // or a trigger line), and never in reference mode. Only the starting point moves; the converged answer doesn't.
+// With shortcuts on, a circuit with no capacitors or inductors doesn't extrapolate: it has no state, so its solution
+// follows the inputs alone, and starting from the last solution lets it reach a fixed point the skip can hold (the
+// extrapolation kept the trigger lines' last bits cycling, every 58 samples after all six rows fell).
 bool Circuit::predict()
 {
-    const bool use = havePrev && !reference;
+    const bool use = havePrev && !reference && !(useShortcuts && cap.empty() && ind.empty());
     havePrev = true;
     for (size_t i = 0; i < dio.size(); ++i) jStart[i] = dio[i].vd;
     for (size_t i = 0; i < bjt.size(); ++i) { jStart[dio.size() + 2 * i] = bjt[i].vbe; jStart[dio.size() + 2 * i + 1] = bjt[i].vbc; }
