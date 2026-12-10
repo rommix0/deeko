@@ -225,10 +225,11 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         machine.process(mainOut + at, ownAt, len, events.data() + e0, e - e0, edges.data(), nCk);
     }
 
-    // The same mono signal on every channel of a bus, scaled for headroom.
+    // The same mono signal on every channel of a bus, scaled and soft-clipped.
     const auto finish = [&](int bus) {
         auto b = getBusBuffer(buffer, false, bus);
-        b.applyGain(0, 0, n, kOutputScale);
+        float* x = b.getWritePointer(0);
+        for (int i = 0; i < n; ++i) x[i] = softClip(x[i] * kOutputScale);
         for (int ch = 1; ch < b.getNumChannels(); ++ch) b.copyFrom(ch, 0, b, 0, 0, n);
     };
     finish(0);

@@ -800,7 +800,8 @@ static void editorTests()
         CHECK(p.engine().storedSteps(2) == 1u << 5 && p.engine().storedSteps(3) == 0, "step up: set, its row only");
         click(*ed, 2, 5);
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 1u << 5, "pressed again: still set (no toggle)");
+        CHECK(p.engine().storedSteps(2) == 0, "pressed again: cleared (the keys toggle)");
+        click(*ed, 2, 5);
         click(*ed, 3, 0);
         ed->cancelButton(2, true);
         ed->cancelButton(2, false);
@@ -1036,6 +1037,33 @@ static void editorTests()
         r.block(512);
         ed->refresh();
         CHECK(ed->cellState(0, 1) == 1 && ed->cellState(RollingDrum, 1) == 1, "stopped: dim");
+    }
+
+    // panel_snapshot: the panel with every state showing, for the eye (build/renders/panel_states.png, 1.5x): set and
+    // empty cells, the playing column, two sounds off, BASS DRUM on MAIN, START lit
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        const int pat[][4] = { { 0, 0, 4, 8 }, { 3, 2, 6, 14 }, { 4, 3, 9, 11 }, { 6, 0, 2, 4 }, { 8, 4, 12, 13 },
+                               { 9, 1, 7, 15 }, { 11, 10, 11, 12 } };
+        for (const auto& r : pat) for (int i = 1; i < 4; ++i) click(*ed, r[0], r[i]);
+        setParam(p, "sel_triangle", 0);
+        setParam(p, "sel_timbale2", 0);
+        setParam(p, "out_bassdrum", 0);
+        start(p);
+        render(p, 75);   // about 0.8 s: the playing column a few steps in
+        ed->refresh();
+        const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f);
+        const auto dir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory()
+                             .getParentDirectory().getParentDirectory().getChildFile("renders");
+        dir.createDirectory();
+        const auto f = dir.getChildFile("panel_states.png");
+        f.deleteFile();
+        juce::FileOutputStream out(f);
+        CHECK(out.openedOk() && juce::PNGImageFormat().writeImageToStream(img, out), "panel_states.png written");
     }
 
     // editor_lamps (HOLD): HOLD raises every step line, so each row's lamps are its set cells, row by row
@@ -1303,6 +1331,28 @@ int main()
         }
         CHECK(peak > 0.05f, "the 4096 blocks sound");
         CHECK(same, "4096 blocks equal 512 blocks");
+    }
+
+    // output_level (try-out, "the overall output is a bit quiet"): twice the old scale (+6 dB); BASS DRUM alone at the
+    // defaults peaks at 0.266 in Main (0.133 before). The soft clip: untouched to 0.7, smooth, odd, under -1 dBFS.
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        setCell(p, 0, 0);
+        start(p);
+        const float peak = render(p, 60)[0];
+        std::printf("BASS DRUM alone at the defaults: Main peak %.4f (%.2f dBFS)\n", peak, 20.0 * std::log10(peak));
+        CHECK(std::abs(peak - 0.2664f) < 0.01f, "BASS DRUM alone: twice the old level");
+        float last = 0.0f;
+        bool ok = true;
+        for (int i = 0; i <= 4000; ++i) {
+            const float x = i * 0.001f, y = DeekoProcessor::softClip(x);
+            ok = ok && (x > 0.7f || y == x) && y >= last && y < 0.8913f && DeekoProcessor::softClip(-x) == -y;
+            last = y;
+        }
+        CHECK(ok, "soft clip: x to 0.7, rising, odd, under -1 dBFS");
+        CHECK(DeekoProcessor::softClip(0.7001f) - 0.7001f > -1e-5f, "soft clip: no step at the knee");
     }
 
     // headroom: all twelve struck at once, every level and VOLUME at 1: Main under -1 dBFS

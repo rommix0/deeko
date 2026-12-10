@@ -145,11 +145,21 @@ TEST(test_memory_button)
     CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "release sets exactly row C step 10");
     CHECK(m.lamps(2, 1u << 9) == (1u << 9) && m.lamps(2, 1u << 8) == 0, "the lamp lights only with its step line high");
     CHECK(m.lamps(2, 0) == 0, "no step line, no lamp");
+    // Toggle (departure, 2026-12-10, the user's call at the try-out: "the pattern buttons should be toggle-able"):
+    // Q-bar on D, so each release flips the cell.
+    m.button(2, 9, true);
+    CHECK(m.lamps(2, 0xFFFF) == (1u << 9), "a second press, held: still set");
+    m.button(2, 9, false);
+    CHECK(cellsSet(m) == 0, "a second release clears it");
     press(m, 2, 9);
-    CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "a second press leaves it set (D is the button, not Q-bar)");
+    CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "a third sets it again");
+    press(m, 2, 9);
     for (int r = 0; r < StepMemory::kRows; ++r)
         for (int k = 0; k < 16; ++k) press(m, r, k);
     CHECK(cellsSet(m) == 192, "every button sets its own cell");
+    for (int r = 0; r < StepMemory::kRows; ++r)
+        for (int k = 0; k < 16; k += 2) press(m, r, k);
+    CHECK(cellsSet(m) == 96 && m.lamps(5, 0xFFFF) == 0xAAAA, "and clears its own cell");
 }
 
 TEST(test_memory_cancel)
@@ -204,7 +214,7 @@ TEST(test_memory_row_lines)
 TEST(test_memory_press_on_current_step)
 {
     // Step 4's line is high while the button is pressed and released: the cell sets on release and the row line
-    // goes high then, once; pressing again doesn't drop it.
+    // goes high then; each later release toggles it (clear, set, clear), the line following the cell, once each.
     StepMemory m;
     const uint16_t lines = 1u << 3;
     int rises = 0;
@@ -225,7 +235,7 @@ TEST(test_memory_press_on_current_step)
         m.button(1, 3, false);
         look();
     }
-    CHECK(prev && rises == 1, "row B rose " + std::to_string(rises) + " times");
+    CHECK(!prev && rises == 2, "row B rose " + std::to_string(rises) + " times, and ends low");
     CHECK((m.rowLines(lines) & ~2) == 0, "other rows untouched");
 }
 

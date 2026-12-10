@@ -25,7 +25,15 @@ class DeekoProcessor : public juce::AudioProcessor
 public:
     // Every output (Main and each OWN bus): all twelve struck at once, every level and VOLUME at 1, peak at 1.142
     // unscaled (measured), so Main at 0.845 (-1.46 dBFS).
-    static constexpr float kOutputScale = 0.74f;
+    static constexpr float kOutputScale = 1.48f;   // the try-out's "a bit quiet": twice piece 5's 0.74 (+6 dB)
+    // Untouched to 0.7 (-3.1 dBFS), then a tanh knee that never reaches -1 dBFS: all twelve struck at once with every
+    // level and VOLUME at 1 (1.69 after the scale) stays under it.
+    static float softClip(float x)
+    {
+        constexpr float k = 0.7f, c = 0.89f - k;   // the ceiling: 0.89, just under -1 dBFS
+        const float a = std::abs(x);
+        return a <= k ? x : std::copysign(k + c * std::tanh((a - k) / c), x);
+    }
 
     DeekoProcessor();
 

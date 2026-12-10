@@ -7,8 +7,10 @@ namespace {
 // The original's colours: a cream case, black panels, orange step keys, small red lamps, black knobs.
 const juce::Colour kBody { 0xff1b1b1d }, kCream { 0xffede4cd }, kCreamLow { 0xffd9ceb2 }, kPanel { 0xff141414 },
     kInk { 0xff222222 }, kInkDim { 0xff6e6a60 }, kLabel { 0xffe9e3d2 }, kLabelDim { 0xff8d897f },
-    kStepOff { 0xff6b3b1a }, kStepSet { 0xffc4621d }, kStepLit { 0xffffb446 }, kRed { 0xffe5392b },
-    kRedOff { 0xff4d1c17 }, kKey { 0xff2c2c2e }, kKnob { 0xff0d0d0e };
+    // Brightness carries every state, not hue alone (the try-out: contrast, colour blindness): empty/set 3.8:1, set
+    // and lit 2.5:1 plus a ring, red on/off 4.5:1, dark text on red 5.6:1, outlines 5:1 on the panel.
+    kStepOff { 0xff404042 }, kStepSet { 0xffea8226 }, kStepLit { 0xfffff7e0 }, kRed { 0xffff5a3c },
+    kRedOff { 0xff404042 }, kRim { 0xff8a8680 }, kKey { 0xff2c2c2e }, kKnob { 0xff0d0d0e };
 // Panel names per Voice (Triggers.h order; the parameter IDs are kVoiceId). CHARLESTON is shown as HI-HAT.
 const char* const kVoiceName[kVoices] = { "BASS DRUM", "BLOCK 1", "TIMBALE 1", "BLOCK 2", "CLAVE", "TRIANGLE",
                                           "HI-HAT", "TIMBALE 2", "SNARE", "CYMBAL 2", "CYMBAL 1", "ROLLING DRUM" };
@@ -78,8 +80,8 @@ DeekoLookAndFeel::DeekoLookAndFeel()
     setColour(juce::TextButton::buttonColourId, kKey);
     setColour(juce::TextButton::buttonOnColourId, kRed);
     setColour(juce::TextButton::textColourOffId, kLabel);
-    setColour(juce::TextButton::textColourOnId, juce::Colours::white);
-    setColour(juce::ComboBox::outlineColourId, juce::Colour(0xff4a4a4c));   // the buttons' outline
+    setColour(juce::TextButton::textColourOnId, kInk);
+    setColour(juce::ComboBox::outlineColourId, kRim);   // the buttons' outline
     setColour(juce::TooltipWindow::backgroundColourId, kPanel);
     setColour(juce::TooltipWindow::textColourId, kLabel);
 }
@@ -151,8 +153,12 @@ void PadButton::paint(juce::Graphics& g)
         g.setGradientFill(juce::ColourGradient(face.brighter(0.15f), r.getTopLeft(), face.darker(down ? 0.4f : 0.2f),
                                                r.getBottomLeft(), false));
         g.fillRoundedRectangle(r.reduced(1.0f), 2.5f);
-        g.setColour(juce::Colours::black.withAlpha(0.5f));
+        g.setColour(state == 0 ? kRim : juce::Colours::black.withAlpha(0.5f));   // an empty key's outline
         g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 1.0f);
+        if (state == 2) {                                   // the playing step: a ring, not colour alone
+            g.setColour(kStepLit);
+            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 4.0f, 1.5f);
+        }
         break;
     }
     case Lamp:
@@ -163,7 +169,7 @@ void PadButton::paint(juce::Graphics& g)
             g.fillEllipse(getLocalBounds().toFloat());
         }
         const auto d = r.reduced(3.0f);
-        g.setColour(juce::Colour(0xff050505));
+        g.setColour(style == Lamp && state != 2 ? kRim : juce::Colour(0xff050505));   // an unlit lamp's rim shows
         g.fillEllipse(d.expanded(2.0f));
         g.setGradientFill(juce::ColourGradient(c.brighter(0.3f), d.getTopLeft(), c.darker(down ? 0.5f : 0.25f),
                                                d.getBottomRight(), false));

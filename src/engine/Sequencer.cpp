@@ -81,9 +81,10 @@ void StepMemory::button(int row, int step, bool down)
 {
     const uint16_t bit = uint16_t(1u << step);
     held[row] = down ? held[row] | bit : held[row] & ~bit;
-    // Pressed: CK grounded, D on +3 V. Released: CK rises as the right pole leaves ground while D is still high
-    // (left pole still on R402, or between contacts); D only drops when R401 meets ground again, after the edge.
-    cell[row][step].set(!down, true, true, true);
+    // Pressed: CK grounded. Released: CK rises as the right pole leaves ground, and the cell takes D. Drawn, D is the
+    // button's left pole (high through the edge), so a release only sets; here D is the cell's own Q-bar, so a release
+    // toggles (departure, 2026-12-10, the user's call at the try-out: "the pattern buttons should be toggle-able").
+    cell[row][step].set(!down, cell[row][step].qn(), true, true);
     sync(row, step);
 }
 

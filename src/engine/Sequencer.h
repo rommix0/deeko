@@ -42,6 +42,8 @@ private:
 // - CK: R405 pulls it up to +3 V; the button's right pole grounds it while pressed; D403 pulls it low while B is low.
 // - D: R401 470R to ground at rest; while pressed, R402 to +3 V (open between contacts reads high too); D401 from C.
 //   So the cell sets as the button is released (CK rises, D still high). Q-bar and PRE are unconnected: no toggle.
+//   Departure (2026-12-10, the user's call at the try-out): Q-bar drives D in place of the button's left pole, so
+//   each release toggles the cell; CANCEL still clears the row.
 // - CLR: the row's bus, R481 to +3 V, pulled to ground by the row's CANCEL or GENERAL CANCEL SW-909 (triangle D).
 // - Q drives R407 into the node that D404 clamps to the step line A, so the node is high only when Q and A are both
 //   high. It lights the lamp through Tr401 (+12 V) and drives the row line through D407 (a diode-OR).
