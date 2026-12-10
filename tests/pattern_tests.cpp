@@ -372,25 +372,27 @@ TEST(test_panel_view)
 
 TEST(test_triple_buffer)
 {
-    struct Pair { int a, b; };
+    struct Pair { int v[32]; };   // wide enough that a copy can tear
+    const auto fill = [](int i) { Pair x; for (int& e : x.v) e = i; return x; };
+    const auto same = [](const Pair& x) { for (int e : x.v) if (e != x.v[0]) return false; return true; };
     TripleBuffer<Pair> tb;
-    Pair p { -1, -1 };
+    Pair p {};
     CHECK(!tb.read(p), "nothing written yet: no news");
-    tb.write({ 1, 1 });
-    CHECK(tb.read(p) && p.a == 1 && p.b == 1, "reads the first write");
+    tb.write(fill(1));
+    CHECK(tb.read(p) && p.v[0] == 1 && same(p), "reads the first write");
     CHECK(!tb.read(p), "no news the second time");
     constexpr int N = 100000;
-    std::thread w([&] { for (int i = 1; i <= N; ++i) tb.write({ i, i }); });
+    std::thread w([&] { for (int i = 1; i <= N; ++i) tb.write(fill(i)); });
     int last = 1, reads = 0;
     bool torn = false, back = false;
     while (last < N) {
         Pair q;
         if (tb.read(q)) {
             ++reads;
-            if (q.a != q.b) torn = true;
-            if (q.a < last) back = true;
-            last = q.a;
-        }
+            if (!same(q)) torn = true;
+            if (q.v[0] < last) back = true;
+            last = q.v[0];
+        } else std::this_thread::yield();
     }
     w.join();
     CHECK(!torn, "no torn struct");

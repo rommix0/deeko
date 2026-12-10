@@ -227,6 +227,7 @@ uint16_t Machine::slotSteps(int slot, int row) const
     return slot == bank.playing ? memory.lamps(row, 0xFFFF) : bank.slot[(size_t)slot].row[row];
 }
 
+// O(96) slotSteps calls: fine at ~30 Hz.
 PanelView Machine::view() const
 {
     PanelView v {};
