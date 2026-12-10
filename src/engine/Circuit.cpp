@@ -1065,14 +1065,18 @@ void Circuit::step()
     solveStep();
     if (!useShortcuts) return;
     // A cheap gate first: the state holds x, so a step whose x matches none of the last kMaxPeriod can't be periodic.
-    // After a miss the next kCool steps aren't checked at all (a sounding circuit misses every step); a settling one is
-    // caught at most kCool steps later.
-    if (cool > 0) { --cool; return; }
+    // After a miss the next kCool steps aren't checked (a sounding circuit misses every step); a settling one is caught
+    // at most kCool steps later. x goes into the history on every checked step and on the last kMaxPeriod steps before
+    // one, so a check always sees the kMaxPeriod steps just before it and any period up to kMaxPeriod can be caught.
+    // (Recorded on checked steps only, 33 apart after a miss, a cycle was caught only when those covered all its
+    // phases: with kMaxPeriod 32, never one of 21-31 distinct states.)
+    if (cool > kMaxPeriod) { --cool; return; }
     const size_t xb = x.size() * sizeof(double);
     bool maybe = false;
-    for (const auto& h : xHist) maybe = maybe || std::memcmp(x.data(), h.data(), xb) == 0;
+    if (cool == 0) for (const auto& h : xHist) maybe = maybe || std::memcmp(x.data(), h.data(), xb) == 0;
     xHead = (xHead + 1) % kMaxPeriod;
     std::copy(x.begin(), x.end(), xHist[(size_t)xHead].begin());
+    if (cool > 0) { --cool; return; }
     if (!maybe) { filled = 0; cool = kCool; return; }
     head = (head + 1) % kRing;
     snapshot(ring[(size_t)head]);

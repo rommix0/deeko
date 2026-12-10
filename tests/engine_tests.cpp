@@ -1559,6 +1559,39 @@ TEST(test_circuit_fixed_point_wakes)
     CHECK(stepTwins(n, m, 200) && n.skippedSteps() == s0, "a band-limited step wakes it through its correction");
 }
 
+// A long resting cycle is caught: the output stage at rest with every fader at 0.39 cycles in its last bits with a
+// period of 30 (MSVC). The skip's cheap gate used to record x on checked steps only, 33 steps apart after a miss, so a
+// cycle was caught only when those steps covered all its phases: with kMaxPeriod 32, a cycle of distinct states with a
+// period of 21-31 never was.
+TEST(test_circuit_skip_long_cycle)
+{
+    Output a, b;
+    for (int v = 0; v < kVoices; ++v) for (Output* o : { &a, &b }) o->setLevel((Voice)v, 0.39);
+    b.circuit().setShortcuts(false);
+    CHECK(a.prepare() && b.prepare(), "prepare");
+    double worst = 0;
+    for (int i = 0; i < 40000; ++i) { a.step(); b.step(); worst = std::max(worst, std::fabs(a.out() - b.out())); }
+    std::vector<double> x;
+    const long long s0 = a.circuit().skippedSteps();
+    for (int i = 0; i < 20000; ++i) {
+        a.step();
+        b.step();
+        worst = std::max(worst, std::fabs(a.out() - b.out()));
+        x.push_back(b.out());
+    }
+    int period = 0;
+    for (int p = 1; p < 200 && !period; ++p) {
+        bool ok = true;
+        for (size_t n = 10000; n < x.size() && ok; ++n) ok = x[n] == x[n - (size_t)p];
+        if (ok) period = p;
+    }
+    const long long skipped = a.circuit().skippedSteps() - s0;
+    std::printf("     output at rest, faders 0.39: period %d (shortcuts off), %lld of 20000 steps skipped, worst %.3g V\n",
+                period, skipped, worst);
+    CHECK(worst <= 1e-9, "matches shortcuts off");
+    CHECK(skipped > 19000, "the resting cycle is skipped");
+}
+
 // A circuit with no capacitors or inductors has no state to extrapolate: it starts each sample's Newton from the last
 // solution, so once its inputs hold it reaches a fixed point and skips (the trigger lines after a row line falls;
 // with the extrapolation their last bits cycled every 58 samples).

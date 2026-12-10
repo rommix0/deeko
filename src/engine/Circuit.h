@@ -183,14 +183,15 @@ private:
     void solveStep();                          // step() without the fixed-point skip
     void snapshot(std::vector<double>& s) const;
     void restore(const std::vector<double>& s);
-    // 32: at rest with its faders down, the output stage's last bits cycle with a period between 17 and 32 since it got a
-    // level pot per voice (sections, 2026-12-09); 8 missed it, and idle went from 0.095 to 0.12 of a core.
+    // 32: at rest, the output stage's last bits cycle with a period that depends on its twelve faders (sections,
+    // 2026-12-09): 12 at 0 in the Machine, 30 at 0.39; a scan of 300 settings found 1-48, about 11% of them above 16
+    // and 1% above 32.
     static constexpr int kMaxPeriod = 32, kRing = 2 * kMaxPeriod + 1;
     std::vector<double> ring[kRing];           // the last solved steps' states (sized at load)
     int head = 0, filled = 0;                  // ring's newest entry; how many are valid since the last change
-    std::vector<double> xHist[kMaxPeriod];     // x after the last kMaxPeriod solved steps (step()'s cheap gate)
+    std::vector<double> xHist[kMaxPeriod];     // x of the last kMaxPeriod recorded steps (step()'s cheap gate)
     int xHead = 0, cool = 0;                   // cool: steps left before the gate checks again
-    static constexpr int kCool = 32;
+    static constexpr int kCool = 2 * kMaxPeriod;   // x is recorded on the last kMaxPeriod of these: half
     int period = 0, cycBase = 0, phase = 0;    // 0: solving; p: skipping a cycle of p states starting at ring[cycBase]
     long long nSkip = 0;
     std::vector<double> stampBase, lu;
