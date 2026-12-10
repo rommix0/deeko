@@ -761,7 +761,7 @@ static void stateTests()
             for (int s = 0; s < 16; ++s)
                 for (int r = 0; r < kVoices; ++r)
                     if (q.engine().slotSteps(s, r) != (s == 0 && r == 0 ? 2u : 0u)) CHECK(false, "no slot half-loaded");
-            CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - 0.9046f) < 1e-6f
+            CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - (float)knobForPeriod(164.21)) < 1e-6f
                   && q.apvts.getRawParameterValue("sel_snare")->load() == 1.0f, "the parameters stay at their defaults");
         }
     }
@@ -1140,7 +1140,7 @@ int main()
             CHECK(v != nullptr, id.toRawUTF8());
             return v ? v->load() : -1.0f;
         };
-        CHECK(std::abs(value("speed") - 0.9046f) < 1e-6f, "speed defaults to the sale video's grid");
+        CHECK(std::abs(value("speed") - (float)knobForPeriod(164.21)) < 1e-6f, "speed defaults to the sale video's grid");
         CHECK(std::abs(value("volume") - 0.7f) < 1e-6f, "volume 0.7");
         for (int v = 0; v < kVoices; ++v) {
             CHECK(value(juce::String("level_") + kIds[v]) == 1.0f, "levels 1");
@@ -1248,7 +1248,34 @@ int main()
         UiView v {};
         CHECK(p.readView(v), "a view published");
         CHECK(v.v.running && (v.v.stored[0] & 1) && !v.hostDriving, "view: running, cell A1 set");
-        CHECK(std::abs(v.bpm - 15000.0 / clockShape(0.9046f).periodMs) < 1e-9 && std::abs(v.bpm - 91.35) < 0.1, "view: SPEED's BPM");
+        CHECK(std::abs(v.bpm - 91.35) < 0.1, "view: SPEED's BPM, the sale video's grid");
+    }
+
+    // speed_linear (try-out): the SPEED knob is linear in BPM, the clock's slowest to its fastest
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        const double lo = 15000.0 / maxPeriodMs(), hi = 15000.0 / minPeriodMs();
+        for (const float k : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f }) {
+            setParam(p, "speed", k);
+            render(p, 1);
+            UiView v {};
+            CHECK(p.readView(v), "a view published");
+            const double want = lo + k * (hi - lo);
+            CHECK(std::abs(v.bpm - want) <= 0.001 * want, ("SPEED " + std::to_string(k) + ": " + std::to_string(v.bpm)
+                  + " BPM, want " + std::to_string(want)).c_str());
+        }
+        // and the clock runs at it: half a turn is about 182 BPM (82 ms a step), 49 steps in 4 s (the audio taper: 12)
+        setParam(p, "speed", 0.5f);
+        start(p);
+        int steps = 0, last = p.engine().currentStep();
+        for (int b = 0; b < 375; ++b) {   // 4 s of 512s
+            render(p, 1);
+            if (const int s = p.engine().currentStep(); s != last) { ++steps; last = s; }
+        }
+        const double want = 4000.0 / (15000.0 / (lo + 0.5 * (hi - lo)));
+        CHECK(std::abs(steps - want) <= 2.0, ("SPEED 0.5: " + std::to_string(steps) + " steps in 4 s, want " + std::to_string(want)).c_str());
     }
 
     // oversized block (Review Focus 1): 4096 after prepareToPlay(48000, 512) renders as eight 512s do

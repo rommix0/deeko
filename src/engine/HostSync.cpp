@@ -50,7 +50,8 @@ int HostSync::segment(int n, int base, double p0, double pps, int timeSig, doubl
         const double at = (double)(now_ + f);
         // A jump never replays a step: the same sixteenth, or (a loop's end reached a hair early, then its start) the
         // same step less than kCatch of a sixteenth ago.
-        if (!cont && haveLast_ && ((!allowRepeat && nextN_ == lastN_) || (step == lastStep_ && at - lastAt_ < kCatch * len))) {
+        // (lastStep_ outlives reset() and Start: a re-prepare mid-play mustn't replay the step it just played.)
+        if (!cont && ((haveLast_ && !allowRepeat && nextN_ == lastN_) || (lastStep_ >= 0 && step == lastStep_ && at - lastAt_ < kCatch * len))) {
             ++nextN_;
             continue;
         }

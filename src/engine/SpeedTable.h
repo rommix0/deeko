@@ -16,4 +16,18 @@ double rotationFor(double periodMs);   // the inverse, clamped: a period beyond 
 double minPeriodMs();                  // fastest clock in the table
 double maxPeriodMs();                  // slowest
 
+// The panel's SPEED knob (0-1) is linear in BPM, slowest to fastest; these give the circuit's rotation for it, and the
+// knob for a period. (The drawn pot's audio taper stays in the circuit: only the knob's scale changes.)
+inline double rotationForKnob(double knob)
+{
+    const double lo = 15000.0 / maxPeriodMs(), hi = 15000.0 / minPeriodMs();
+    const double k = knob < 0.0 ? 0.0 : knob > 1.0 ? 1.0 : knob;
+    return rotationFor(15000.0 / (lo + k * (hi - lo)));
+}
+inline double knobForPeriod(double periodMs)
+{
+    const double lo = 15000.0 / maxPeriodMs(), hi = 15000.0 / minPeriodMs();
+    return (15000.0 / periodMs - lo) / (hi - lo);
+}
+
 } // namespace deeko

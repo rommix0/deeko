@@ -22,7 +22,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout DeekoProcessor::createLayout
     using ID = juce::ParameterID;
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     const juce::NormalisableRange<float> pot(0.0f, 1.0f);   // continuous: the short constructor snaps to 0.01
-    l.add(std::make_unique<F>(ID { "speed", 1 }, "Speed", pot, 0.9046f)); // 164.21 ms a step: the sale video's grid
+    l.add(std::make_unique<F>(ID { "speed", 1 }, "Speed", pot, (float)knobForPeriod(164.21))); // the sale video's grid (91.35 BPM)
     l.add(std::make_unique<F>(ID { "volume", 1 }, "Volume", pot, 0.7f));
     for (int v = 0; v < kVoices; ++v)
         l.add(std::make_unique<F>(ID { juce::String("level_") + kVoiceId[v], 1 }, juce::String(kVoiceName[v]) + " Level",
@@ -78,7 +78,7 @@ bool DeekoProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 Controls DeekoProcessor::controls() const
 {
     Controls c;
-    c.speed = pSpeed->load();
+    c.speed = (float)rotationForKnob(pSpeed->load());   // the knob is linear in BPM
     c.volume = pVolume->load();
     for (int v = 0; v < kVoices; ++v) {
         c.level[v] = pLevel[v]->load();
@@ -110,7 +110,7 @@ void DeekoProcessor::publishView()
     const ClockSource src = machine.clockSource();
     const bool daw = src == ClockSource::External && hostSync.stepMs() > 0.0;   // the DAW's tempo, or its last
     view.write({ machine.view(), src == ClockSource::External && hostSync.driving(),
-                 15000.0 / (daw ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs), src });
+                 15000.0 / (daw ? hostSync.stepMs() : clockShape(rotationForKnob(pSpeed->load())).periodMs), src });
     playingOut.store(machine.playingSlot(), std::memory_order_relaxed);
 }
 

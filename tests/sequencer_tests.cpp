@@ -282,3 +282,18 @@ TEST(test_rotation_for_inverts)
     CHECK(std::fabs(clockShape(rotationFor(1e6)).periodMs - maxPeriodMs()) < 1e-9, "slow end");
     CHECK(minPeriodMs() < 164.21 && 164.21 < maxPeriodMs(), "164.21 ms in range");
 }
+
+// The panel's SPEED knob is linear in BPM (the user's call at the try-out, "should be linear"): the drawn audio-taper
+// pot crowds the tempo into the last part of its turn. knob 0 = the slowest clock, 1 = the fastest, evenly between.
+TEST(test_speed_knob_linear)
+{
+    const double lo = 15000.0 / maxPeriodMs(), hi = 15000.0 / minPeriodMs();
+    for (int i = 0; i <= 20; ++i) {
+        const double k = i / 20.0, want = lo + k * (hi - lo);
+        const double bpm = 15000.0 / clockShape(rotationForKnob(k)).periodMs;
+        CHECK(std::fabs(bpm - want) <= 0.001 * want, "knob " + std::to_string(k) + ": " + std::to_string(bpm) + " BPM, want "
+              + std::to_string(want));
+    }
+    CHECK(std::fabs(15000.0 / clockShape(rotationForKnob(knobForPeriod(164.21))).periodMs - 15000.0 / 164.21) <= 0.05,
+          "the sale video's 164.21 ms round trip");
+}
