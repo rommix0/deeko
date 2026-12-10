@@ -23,6 +23,7 @@ public:
     int step() const { return running ? ci101.q : -1; } // 0-15, -1 when stopped
     int timeSig() const { return sig; }
     uint16_t stepLines() const;     // bit k = step line A(k+1) high; 0xFFFF under HOLD, even when stopped
+    bool linesUp() const { return !ckGated(); } // the gated CK low: step()'s line is up (HOLD aside)
 
 private:
     bool ckGated() const { return running ? ck : true; } // Tr104: STOP holds CK high

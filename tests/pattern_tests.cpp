@@ -370,6 +370,49 @@ TEST(test_panel_view)
         CHECK(v.lamps[r] == m->stepLamps(r) && v.stored[r] == m->storedSteps(r), "matches the accessors");
 }
 
+// The view's step is the step whose lines last rose (the gated CK's fall), not the counter, which moves on at CK's
+// rise: one host sample before each trigger it shows the step before (-1 before the first), at the trigger the
+// triggering step, and that step's cell is set in the trigger's row. Step k is set in row k % 6, each row's upper voice
+// selected, at the default SPEED (CK high about 80% of a step, so a counter-read view would lead by most of a step).
+TEST(test_view_step_follows_the_sound)
+{
+    Controls c;
+    c.speed = 0.9046f;
+    for (int r = 0; r < 6; ++r) { c.select[r][0] = true; c.rowLevel[r] = 1; }
+    auto m = prepared(c);
+    for (int k = 0; k < 16; ++k) setCell(*m, k % 6, k);
+    CHECK(m->view().step == -1, "stopped: -1");
+    run(*m, { { 0, PanelEvent::Start } }, 1);
+    CHECK(m->view().step == -1, "started, before the first step's lines rise: -1");
+    int prev = m->view().step, expect = 0, triggers = 0;
+    bool ok = true;
+    for (long long i = 0; i < 48000LL * 4 && triggers < 20; ++i) {
+        run(*m, {}, 1);
+        const PanelView v = m->view();
+        int count = 0;
+        const Fired* f = m->lastTriggers(count);
+        if (count > 0) {
+            const int row = kPairOf[f[0].voice];
+            const bool good = count == 1 && prev == (triggers == 0 ? -1 : (expect + 15) % 16) && v.step == expect
+                              && row == expect % 6 && (v.stored[row] >> v.step & 1);
+            if (!good && ok)
+                std::printf("  trigger %d (voice %d): view step %d before, %d at it; expected %d\n", triggers,
+                            (int)f[0].voice, prev, v.step, expect);
+            ok = ok && good;
+            expect = (expect + 1) % 16;
+            ++triggers;
+        } else if (v.step != prev) {
+            if (ok) std::printf("  view step moved %d -> %d with no trigger, at sample %lld\n", prev, v.step, i);
+            ok = false;
+        }
+        prev = v.step;
+    }
+    CHECK(triggers == 20, "20 steps played, got " + std::to_string(triggers));
+    CHECK(ok, "the view's step changes only with a trigger, to the triggering step");
+    run(*m, { { 0, PanelEvent::Stop } }, 1);
+    CHECK(m->view().step == -1, "stopped again: -1");
+}
+
 TEST(test_triple_buffer)
 {
     struct Pair { int v[32]; };   // wide enough that a copy can tear

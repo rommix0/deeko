@@ -133,6 +133,7 @@ void Machine::event(const PanelEvent& e)
 void Machine::stop()
 {
     counter.setRunning(false);
+    shown = -1;
     if (pending >= 0) switchTo(pending);
 }
 
@@ -228,12 +229,12 @@ uint16_t Machine::slotSteps(int slot, int row) const
     return slot == bank.playing ? memory.lamps(row, 0xFFFF) : bank.slot[(size_t)slot].row[row];
 }
 
-// O(96) slotSteps calls: fine at ~30 Hz.
+// O(96) slotSteps calls, after every block on the processor's audio thread: small beside the block's simulation.
 PanelView Machine::view() const
 {
     PanelView v {};
     for (int r = 0; r < 6; ++r) { v.lamps[r] = stepLamps(r); v.stored[r] = storedSteps(r); }
-    v.step = currentStep();
+    v.step = shown;
     v.running = running();
     v.playing = bank.playing;
     v.pending = pending;
@@ -299,6 +300,7 @@ void Machine::process(float* main, float* const* own, int n, const PanelEvent* e
                 else counter.clock(clock.ck());
             }
             barEnd(was);
+            if (counter.linesUp()) shown = counter.step(); // INT's clock, a HOST Fall, a START with CK low
             triggers.setRowLines(memory.rowLines(counter.stepLines()));
             triggers.step();
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)

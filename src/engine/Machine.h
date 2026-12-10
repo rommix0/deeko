@@ -47,8 +47,9 @@ struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Star
 // simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
 // latency: the audio it starts comes out latencySamples() later. The sequencer's only: a Hit isn't reported.
 // The panel as the audio thread sees it (Machine::view()): lamps = lit step lamps (cell set and its step line high),
-// stored = the step memory's cells, bit k = step k+1; step -1 while stopped; pending -1 for none; slotsUsed: bit per
-// slot with any cell.
+// stored = the step memory's cells, bit k = step k+1; step: the step whose line last rose (latched as the gated CK
+// falls, with its trigger; the counter itself moves on at CK's rise), -1 while stopped and from a START until the first
+// step's line rises; pending -1 for none; slotsUsed: bit per slot with any cell.
 struct PanelView { uint16_t lamps[6], stored[6]; int step, playing, pending; uint16_t slotsUsed; bool running; };
 
 struct Fired { int offset; Voice voice; };
@@ -93,7 +94,7 @@ public:
                  int nCk = 0);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
     uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
-    PanelView view() const;                  // audio thread; no allocation
+    PanelView view() const;                  // the processor's audio thread, after every block; no allocation
     uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
     int  currentStep() const { return counter.step(); } // 0-15, or -1 while stopped
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
@@ -162,6 +163,7 @@ private:
     StepMemory memory;
     PatternBank bank;      // bank.slot[bank.playing] is stale while it plays: the step memory holds it
     int pending = -1;
+    int shown = -1;        // PanelView::step: the counter's step as its line last rose; -1 once stopped
     Triggers triggers;
     Noise noise;
     Voices voices;
