@@ -2,9 +2,11 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "harness.h"
+#include "Handoff.h"
 #include "Machine.h"
 #include "Pattern.h"
 using namespace deeko;
@@ -336,4 +338,62 @@ TEST(test_reprepare_keeps_step)
         for (long long i = 0; i < 48000LL * 4 && m->currentStep() == at; ++i) run(*m, {}, 1);
         CHECK(m->currentStep() == at + 1, "the next step follows");
     }
+}
+
+// ---- The panel's snapshot and the triple buffer.
+
+TEST(test_panel_view)
+{
+    auto m = barMachine(16);   // slot 1: row A step 0; slot 0 (playing): row E step 3
+    PanelView v = m->view();
+    CHECK(v.stored[4] == 0x0008 && v.stored[0] == 0, "stored: the playing slot's cells");
+    CHECK(v.lamps[4] == 0 && v.lamps[0] == 0, "stopped: no lamp lit");
+    CHECK(v.step == -1 && !v.running, "stopped");
+    CHECK(v.playing == 0 && v.pending == -1, "slot 0 plays, nothing pending");
+    CHECK(v.slotsUsed == 0x0003, "slots 0 and 1 hold cells");
+    run(*m, { { 0, PanelEvent::Start } }, 1);
+    // the step line is high only while the clock gates the decoder: wait for the lamp
+    bool picked = false;
+    for (long long i = 0; i < 48000LL * 2 && !(m->currentStep() == 3 && m->stepLamps(4)); ++i) {
+        const bool pick = !picked && m->currentStep() == 1;
+        picked |= pick;
+        run(*m, pick ? std::vector<PanelEvent> { selectSlot(1) } : std::vector<PanelEvent> {}, 1);
+    }
+    CHECK(m->currentStep() == 3, "reached step 3 with its line high");
+    v = m->view();
+    CHECK(v.running && v.step == 3, "running at step 3");
+    CHECK(v.lamps[4] == 0x0008 && v.lamps[0] == 0, "the lit lamp is the cell under the step line");
+    CHECK(v.stored[4] == 0x0008, "stored unchanged");
+    CHECK(v.playing == 0 && v.pending == 1, "slot 1 pending");
+    CHECK(v.slotsUsed == 0x0003, "slotsUsed counts the playing slot from the step memory");
+    for (int r = 0; r < 6; ++r)
+        CHECK(v.lamps[r] == m->stepLamps(r) && v.stored[r] == m->storedSteps(r), "matches the accessors");
+}
+
+TEST(test_triple_buffer)
+{
+    struct Pair { int a, b; };
+    TripleBuffer<Pair> tb;
+    Pair p { -1, -1 };
+    CHECK(!tb.read(p), "nothing written yet: no news");
+    tb.write({ 1, 1 });
+    CHECK(tb.read(p) && p.a == 1 && p.b == 1, "reads the first write");
+    CHECK(!tb.read(p), "no news the second time");
+    constexpr int N = 100000;
+    std::thread w([&] { for (int i = 1; i <= N; ++i) tb.write({ i, i }); });
+    int last = 1, reads = 0;
+    bool torn = false, back = false;
+    while (last < N) {
+        Pair q;
+        if (tb.read(q)) {
+            ++reads;
+            if (q.a != q.b) torn = true;
+            if (q.a < last) back = true;
+            last = q.a;
+        }
+    }
+    w.join();
+    CHECK(!torn, "no torn struct");
+    CHECK(!back, "never goes backwards");
+    CHECK(reads > 0 && last == N, "ends on the last value");
 }

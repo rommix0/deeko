@@ -227,6 +227,20 @@ uint16_t Machine::slotSteps(int slot, int row) const
     return slot == bank.playing ? memory.lamps(row, 0xFFFF) : bank.slot[(size_t)slot].row[row];
 }
 
+PanelView Machine::view() const
+{
+    PanelView v {};
+    for (int r = 0; r < 6; ++r) { v.lamps[r] = stepLamps(r); v.stored[r] = storedSteps(r); }
+    v.step = currentStep();
+    v.running = running();
+    v.playing = bank.playing;
+    v.pending = pending;
+    for (int s = 0; s < PatternBank::kSlots; ++s)
+        for (int r = 0; r < 6; ++r)
+            if (slotSteps(s, r)) { v.slotsUsed |= uint16_t(1u << s); break; }
+    return v;
+}
+
 std::array<uint8_t, kBankBytes> Machine::saveBank() const
 {
     PatternBank b = bank;

@@ -46,6 +46,11 @@ struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Star
 // A voice's trigger rising through 6 V. offset: the host sample (in the process() call that reported it) whose
 // simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
 // latency: the audio it starts comes out latencySamples() later. The sequencer's only: a Hit isn't reported.
+// The panel as the audio thread sees it (Machine::view()): lamps = lit step lamps (cell set and its step line high),
+// stored = the step memory's cells, bit k = step k+1; step -1 while stopped; pending -1 for none; slotsUsed: bit per
+// slot with any cell.
+struct PanelView { uint16_t lamps[6], stored[6]; int step, playing, pending; uint16_t slotsUsed; bool running; };
+
 struct Fired { int offset; Voice voice; };
 
 // Internal: the clock circuit drives the counter; START/STOP from the panel. External (HOST): the clock circuit isn't
@@ -88,6 +93,7 @@ public:
                  int nCk = 0);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
     uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
+    PanelView view() const;                  // audio thread; no allocation
     uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
     int  currentStep() const { return counter.step(); } // 0-15, or -1 while stopped
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
