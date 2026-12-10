@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 #include "Circuits.h"
 
@@ -23,6 +24,8 @@ bool Machine::prepare(double hostSr, std::string* err)
     counter.resync(clock.ck());
     powerUpRise = !clock.ck(); // the restarted clock's first rise is its power-up edge, not a step
     nFired = 0;
+    std::fill(std::begin(hitLeft), std::end(hitLeft), 0);
+    hitJump = hitTail = 0;
     return true;
 }
 
@@ -91,6 +94,14 @@ void Machine::event(const PanelEvent& e)
         else switchTo(e.slot);
         break;
     }
+    case PanelEvent::Hit: {
+        if (e.voice < 0 || e.voice >= kVoices) break;
+        const auto b = uint16_t(1u << e.voice);
+        if (hitLeft[e.voice] == 0) hitJump |= b;
+        hitLeft[e.voice] = hitSamples();
+        hitTail |= b;
+        break;
+    }
     case PanelEvent::CopySlot: {
         const auto ok = [](int s) { return s >= 0 && s < PatternBank::kSlots; };
         if (!ok(e.slot) || !ok(e.to) || e.slot == e.to) break;
@@ -133,6 +144,12 @@ void Machine::switchTo(int slot)
     loadLive(bank.slot[(size_t)slot]);
 }
 
+int Machine::hitSamples() const
+{
+    const ClockShape s = clockShape(ctl.speed);
+    return std::max(1, (int)std::lround(s.lowFrac * s.periodMs * kSimRate / 1000));
+}
+
 uint16_t Machine::slotSteps(int slot, int row) const
 {
     if (slot < 0 || slot >= PatternBank::kSlots || row < 0 || row >= 6) return 0;
@@ -173,9 +190,24 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
             triggers.step();
             for (uint16_t up = triggers.rose(); up && nFired < kMaxFired; up &= up - 1)
                 fired[(size_t)nFired++] = { i, (Voice)std::countr_zero(up) };
-            for (int v = 0; v < kVoices; ++v)
-                voices[(Voice)v].setTrigger(triggers.lineVolts((Voice)v), triggers.selected((Voice)v),
-                                            triggers.edge((Voice)v) ? Change::Step : Change::Smooth);
+            for (int v = 0; v < kVoices; ++v) {
+                const auto b = uint16_t(1u << v);
+                double line = triggers.lineVolts((Voice)v);
+                bool sel = triggers.selected((Voice)v);
+                const bool jump = triggers.edge((Voice)v) || (hitJump & b);
+                if (hitLeft[v] > 0) {                // a Hit's pulse
+                    line = std::max(line, triggers.highVolts(kPairOf[v]));
+                    sel = true;
+                    hitJump = --hitLeft[v] == 0 ? uint16_t(hitJump | b) : uint16_t(hitJump & ~b);
+                } else {
+                    hitJump &= uint16_t(~b);
+                    if (hitTail & b) {               // after it: a released voice rings on the line's rest level
+                        if (sel || voices[(Voice)v].asleep()) hitTail &= uint16_t(~b);
+                        else { line = triggers.lowVolts(kPairOf[v]); sel = true; }
+                    }
+                }
+                voices[(Voice)v].setTrigger(line, sel, jump ? Change::Step : Change::Smooth);
+            }
             if (!voices.noiseAsleep()) noise.step(); // after setTrigger, which wakes them
             for (int v = 0; v < kVoices; ++v) {
                 VoiceBlock& b = voices[(Voice)v];

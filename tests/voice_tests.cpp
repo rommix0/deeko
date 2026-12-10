@@ -12,6 +12,7 @@
 #include "harness.h"
 #include "Circuits.h"
 #include "Machine.h"
+#include "Midi.h"
 #include "Noise.h"
 #include "Output.h"
 #include "Voices.h"
@@ -1826,30 +1827,33 @@ TEST(test_cpu_null)
 // The ROLLING DRUM alone (row F every step, 164 ms grid, 4 s), optimised vs reference: its free-running timer moves with
 // last bits, so it's held to its structure: hits (upward crossings of half the peak by the 1 ms moving maximum of
 // |x|, 5 ms hold-off) within 1, mean hit period within 1%, peak within 0.5 dB.
+struct RollStats { int hits = 0; double period = 0, peak = 0; };   // period in ms
+RollStats rollStats(const std::vector<float>& x, double sr = 48000)
+{
+    RollStats s;
+    for (float v : x) s.peak = std::max(s.peak, (double)std::fabs(v));
+    const size_t w = (size_t)std::lround(sr / 1000);
+    long long first = -1, last = -1, hold = 0;
+    bool above = false;
+    for (size_t i = w; i < x.size(); ++i) {
+        double env = 0;
+        for (size_t k = i - w; k < i; ++k) env = std::max(env, (double)std::fabs(x[k]));
+        const bool now = env > 0.5 * s.peak;
+        if (now && !above && (long long)i >= hold) {
+            ++s.hits;
+            if (first < 0) first = (long long)i;
+            last = (long long)i;
+            hold = (long long)i + 5 * (long long)w;
+        }
+        above = now;
+    }
+    s.period = s.hits > 1 ? double(last - first) / (s.hits - 1) / (sr / 1000) : 0;
+    return s;
+}
+
 TEST(test_cpu_roll)
 {
-    struct Stats { int hits = 0; double period = 0, peak = 0; };
-    auto stats = [](const std::vector<float>& x) {
-        Stats s;
-        for (float v : x) s.peak = std::max(s.peak, (double)std::fabs(v));
-        const size_t w = 48;
-        long long first = -1, last = -1, hold = 0;
-        bool above = false;
-        for (size_t i = w; i < x.size(); ++i) {
-            double env = 0;
-            for (size_t k = i - w; k < i; ++k) env = std::max(env, (double)std::fabs(x[k]));
-            const bool now = env > 0.5 * s.peak;
-            if (now && !above && (long long)i >= hold) {
-                ++s.hits;
-                if (first < 0) first = (long long)i;
-                last = (long long)i;
-                hold = (long long)i + 240;
-            }
-            above = now;
-        }
-        s.period = s.hits > 1 ? double(last - first) / (s.hits - 1) / 48.0 : 0;
-        return s;
-    };
+    const auto stats = [](const std::vector<float>& x) { return rollStats(x); };
     const char* const rowF[6] = { "................", "................", "................",
                                   "................", "................", "xxxxxxxxxxxxxxxx" };
     Controls c;
@@ -1857,7 +1861,7 @@ TEST(test_cpu_roll)
     for (float& l : c.rowLevel) l = 1;
     c.select[5][1] = true;
     const std::vector<PanelEvent> ev = patternEvents(rowF, 48000, 0.05);
-    const Stats o = stats(renderMachine(c, ev, 4.0, false)), r = stats(renderMachine(c, ev, 4.0, true));
+    const RollStats o = stats(renderMachine(c, ev, 4.0, false)), r = stats(renderMachine(c, ev, 4.0, true));
     std::printf("     roll: hits %d vs %d, mean period %.3f vs %.3f ms, peak %.4f vs %.4f\n", o.hits, r.hits, o.period,
                 r.period, o.peak, r.peak);
     CHECK(r.hits > 10, "the roll hits");
@@ -1998,4 +2002,132 @@ TEST(test_kernels_match_generic)
         }
         CHECK(same, n + ": generated and generic agree bit for bit");
     }
+}
+
+// MIDI in (spec 2026-12-09-app, "MIDI in"): General MIDI notes to the twelve voices; anything else is no voice.
+TEST(test_midi_note_map)
+{
+    const std::pair<int, Voice> map[] = { { 36, BassDrum }, { 38, Snare }, { 40, RollingDrum }, { 42, Charleston },
+                                          { 49, Cymbal1 }, { 51, Cymbal2 }, { 61, Timbale2 }, { 64, Timbal1 },
+                                          { 75, Clave }, { 76, Block2 }, { 81, Triangle }, { 60, Block1 } };
+    for (const auto& [note, v] : map) CHECK(voiceForNote(note) == v, "note " + std::to_string(note));
+    for (int note : { 37, -1, 128 }) CHECK(voiceForNote(note) == -1, "note " + std::to_string(note) + ": no voice");
+}
+
+namespace {
+PanelEvent hit(int offset, int voice)
+{
+    PanelEvent e { offset, PanelEvent::Hit };
+    e.voice = voice;
+    return e;
+}
+std::vector<float> slice(const std::vector<float>& x, long long from, long long n)
+{
+    return { x.begin() + from, x.begin() + std::min((long long)x.size(), from + n) };
+}
+} // namespace
+
+// A Hit is the voice's own trigger pulse: at 96 kHz (one simulation sample per host sample, so the edges align) it
+// nulls against the same voice fired once by the sequencer at the same step length (SPEED on a table row: step 2 of
+// row r, so the pulse is a whole CK low, not one cut short by START). ROLLING DRUM and TRIANGLE run free, so they're
+// held to their structure as test_cpu_roll / test_cpu_triangle judge them.
+TEST(test_midi_hit_matches_sequencer)
+{
+    const double sr = 96000;
+    const int secs = 1;
+    double worst = -1000;
+    for (int v = 0; v < kVoices; ++v) {
+        Controls c;
+        c.speed = 0.90625f;                      // a row of the speed table: 162.53 ms
+        for (float& l : c.rowLevel) l = 1;
+        c.select[kPairOf[v]][kLowerOf[v]] = true;
+        const int press = (int)std::lround(0.01 * sr);
+        const MachineRun a = play(sr, 512, 1.5, c, { { press, PanelEvent::Step, kPairOf[v], 1, true },
+                                                     { press, PanelEvent::Step, kPairOf[v], 1, false },
+                                                     { (int)std::lround(0.1 * sr), PanelEvent::Start } });
+        CHECK(a.fired.size() == 1 && a.fired[0].voice == (Voice)v, std::string(kNetlist[v]) + ": fired once");
+        if (a.fired.empty()) continue;
+        const long long at = a.fired[0].at;
+        const MachineRun b = play(sr, 512, 1.5, c, { hit((int)at, v) });
+        CHECK(b.fired.empty(), "a Hit isn't reported as a sequencer trigger");
+        const std::vector<float> ra = slice(a.out, at, secs * (long long)sr), rb = slice(b.out, at, secs * (long long)sr);
+        if (v == RollingDrum) {
+            const RollStats sa = rollStats(ra, sr), sb = rollStats(rb, sr);
+            std::printf("     rolling drum: hits %d vs %d, peak %.4f vs %.4f\n", sb.hits, sa.hits, sb.peak, sa.peak);
+            CHECK(sa.hits > 1 && sb.hits == sa.hits, "roll: hit count equal");
+            CHECK(std::fabs(20 * std::log10(sb.peak / sa.peak)) <= 0.5, "roll: peak within 0.5 dB");
+        } else if (v == Triangle) {
+            double pa = 0, pb = 0, qa = 0, qb = 0;
+            for (size_t i = 0; i < ra.size(); ++i) {
+                pa = std::max(pa, (double)std::fabs(ra[i])); qa += (double)ra[i] * ra[i];
+                pb = std::max(pb, (double)std::fabs(rb[i])); qb += (double)rb[i] * rb[i];
+            }
+            std::printf("     triangle: peak %.4f vs %.4f, RMS %.5f vs %.5f\n", pb, pa, std::sqrt(qb / ra.size()), std::sqrt(qa / ra.size()));
+            CHECK(pa > 1e-3, "the triangle sounds");
+            CHECK(std::fabs(20 * std::log10(pb / pa)) <= 0.5 && std::fabs(10 * std::log10(qb / qa)) <= 0.5, "triangle: peak and RMS within 0.5 dB");
+        } else {
+            const double d = nullDb(rb, ra);
+            std::printf("     %-12s hit vs sequencer %.1f dB\n", kNetlist[v], d);
+            worst = std::max(worst, d);
+            CHECK(d <= -60, std::string(kNetlist[v]) + ": hit within -60 dB of the sequencer's: " + std::to_string(d));
+        }
+    }
+    std::printf("     worst null %.1f dB\n", worst);
+}
+
+// A Hit sounds whatever the voice's select switch, and as a pressed one does: two hits (0.1 s, 0.6 s; a released voice
+// left charged by the first would be silent on the second), select released vs pressed, every voice, 48 kHz. Each hit's
+// peak and RMS within 0.5 dB. Sample for sample only the second hit of the six ringers: before its first hit a released
+// voice's input rests at 0 V, a pressed one's at the line's low level (the first hit differs by about -47 dB), and the
+// noise and the triangle's oscillator run with each voice's wake history (the noise steps only while a noise voice is
+// awake), so the noise voices and the TRIANGLE are held to their structure.
+TEST(test_midi_hit_ignores_select)
+{
+    auto stats = [](const std::vector<float>& x, double& peak, double& rms) {
+        peak = rms = 0;
+        for (float v : x) { peak = std::max(peak, (double)std::fabs(v)); rms += (double)v * v; }
+        rms = std::sqrt(rms / x.size());
+    };
+    for (int v = 0; v < kVoices; ++v) {
+        Controls off;
+        for (float& l : off.rowLevel) l = 1;
+        Controls on = off;
+        on.select[kPairOf[v]][kLowerOf[v]] = true;
+        const MachineRun a = play(48000, 512, 1.2, on, { hit(4800, v), hit(28800, v) });
+        const MachineRun b = play(48000, 512, 1.2, off, { hit(4800, v), hit(28800, v) });
+        const std::string name = kNetlist[v];
+        double dPeak[2], dRms[2];
+        for (int k = 0; k < 2; ++k) {
+            double pa, ra, pb, rb;
+            stats(slice(a.out, 28800 * k, 28800), pa, ra);
+            stats(slice(b.out, 28800 * k, 28800), pb, rb);
+            CHECK(pb > 0.01 * pa, name + ": hit " + std::to_string(k + 1) + " sounds with the select released");
+            dPeak[k] = 20 * std::log10(pb / pa);
+            dRms[k] = 20 * std::log10(rb / ra);
+            CHECK(std::fabs(dPeak[k]) <= 0.5 && std::fabs(dRms[k]) <= 0.5,
+                  name + ": hit " + std::to_string(k + 1) + " peak and RMS within 0.5 dB of the pressed case");
+        }
+        const bool ringer = v == BassDrum || v == Block1 || v == Timbal1 || v == Block2 || v == Clave || v == Timbale2;
+        const double d1 = nullDb(slice(b.out, 0, 28800), slice(a.out, 0, 28800));
+        const double d2 = nullDb(slice(b.out, 28800, 28800), slice(a.out, 28800, 28800));
+        std::printf("     %-12s released vs pressed: peak %+.3f/%+.3f dB, RMS %+.3f/%+.3f dB, null %.1f/%.1f dB\n",
+                    kNetlist[v], dPeak[0], dPeak[1], dRms[0], dRms[1], d1, d2);
+        if (ringer) CHECK(d2 <= -60, name + ": the second hit released within -60 dB of pressed: " + std::to_string(d2));
+    }
+}
+
+// A MIDI flood: 1000 Hits in one block, alongside a running pattern, cost the sequencer nothing: every set cell still
+// fires, at the same samples.
+TEST(test_midi_flood_keeps_steps)
+{
+    const Controls c = allSelected(kSpeed);
+    const std::vector<PanelEvent> pat = patternEvents(kBusy, 48000, 0.05);
+    std::vector<PanelEvent> flood = pat;
+    for (int i = 0; i < 1000; ++i) flood.push_back(hit(512 * 20 + i % 512, i % kVoices));
+    std::stable_sort(flood.begin(), flood.end(), [](const PanelEvent& a, const PanelEvent& b) { return a.offset < b.offset; });
+    const MachineRun a = play(48000, 512, 2.0, c, pat), b = play(48000, 512, 2.0, c, flood);
+    CHECK(a.fired.size() > 20, "the pattern plays");
+    CHECK(b.fired == a.fired, "every step fires as without the flood: " + std::to_string(b.fired.size()) + " vs "
+                                  + std::to_string(a.fired.size()));
+    CHECK(nullDb(b.out, a.out) > -20, "the flood sounds");
 }

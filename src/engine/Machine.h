@@ -11,6 +11,7 @@
 #include "Output.h"
 #include "Pattern.h"
 #include "Resampler.h"
+#include "SpeedTable.h"
 #include "Sequencer.h"
 #include "Triggers.h"
 #include "Voices.h"
@@ -31,12 +32,17 @@ struct Controls {                 // pot positions 0..1 (rotation, not resistanc
 // SelectSlot (slot): play that pattern slot. While running it waits for the bar's end (the counter wrapping to step
 // 0; the last pick wins, picking the playing slot cancels it); while stopped, or at STOP, it lands at once.
 // CopySlot (slot onto to): onto the playing slot it loads the step memory at once. Slots 0-15; others are ignored.
-struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot } kind;
-                    int row = 0, step = 0; bool down = true; int slot = 0, to = 0; };
+// Hit (voice): a MIDI note. That voice alone gets its pair's trigger line high (the line's DC level) for CK's low time
+// at the step length (SPEED's; setStepMs's under HOST), the higher of it and the sequencer's line, its select switch
+// pressed or not. After the pulse a released voice stays connected to the line's rest level, not to the sequencer's
+// line, until it sleeps, so it rings (and its input capacitor discharges) as a pressed one does. A Hit during its
+// voice's pulse restarts the pulse. Voices 0-11 (Voice); others are ignored.
+struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot, Hit } kind;
+                    int row = 0, step = 0; bool down = true; int slot = 0, to = 0; int voice = 0; };
 
 // A voice's trigger rising through 6 V. offset: the host sample (in the process() call that reported it) whose
 // simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
-// latency: the audio it starts comes out latencySamples() later.
+// latency: the audio it starts comes out latencySamples() later. The sequencer's only: a Hit isn't reported.
 struct Fired { int offset; Voice voice; };
 
 // process() and the setters run on the audio thread, with no allocation, locks or I/O.
@@ -56,6 +62,8 @@ public:
     // not for the audio thread or the app. false (err) if one doesn't load.
     bool prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err = nullptr);
     void setControls(const Controls& c);
+    // The step length in ms a Hit's pulse uses under HOST (the host's sixteenth). Stored only until HOST exists.
+    void setStepMs(double ms) { stepMs = ms; }
     // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
     // [0, n-1]). main: the mono output, its DC removed.
     void process(float* main, int n, const PanelEvent* ev, int nEv);
@@ -103,6 +111,7 @@ private:
     void loadLive(const Grid& g);
     void switchTo(int slot);
     void barEnd(int was);   // was: counter.step() before the change
+    int hitSamples() const; // a Hit's pulse: CK's low time in simulation samples
 
     Clock clock;
     StepCounter counter;
@@ -118,6 +127,10 @@ private:
     Controls ctl;
     double dc = 0;
     bool ref = false;
+    int hitLeft[kVoices] {};   // simulation samples left in each voice's Hit pulse
+    uint16_t hitJump = 0;      // bit v: v's Hit line jumps in the next sample (Change::Step)
+    uint16_t hitTail = 0;      // bit v: v was hit and isn't asleep yet
+    double stepMs = 0;
     std::array<Fired, kMaxFired> fired {};
     int nFired = 0;
 };

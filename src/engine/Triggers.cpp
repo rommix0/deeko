@@ -17,6 +17,13 @@ bool Triggers::prepare(std::string* err)
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "triggers: DC operating point did not converge"; return false; }
     for (int v = 0; v < kVoices; ++v) prev[v] = voiceVolts((Voice)v);
+    // Every row line high, on a copy so c stays as reset: each pair's line-high volts.
+    Circuit probe;
+    if (!probe.load(circuitText("triggers"), kSimRate, {}, err)) return false;
+    for (int r = 0; r < 6; ++r) probe.setSource(src[r], kVoh, Change::Step);
+    probe.reset();
+    if (!probe.dcConverged()) { if (err) *err = "triggers: line-high DC point did not converge"; return false; }
+    for (int r = 0; r < 6; ++r) { lo[r] = c.v(line[r]); hi[r] = probe.v(line[r]); }
     up = 0;
     return true;
 }

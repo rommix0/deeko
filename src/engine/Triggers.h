@@ -30,6 +30,9 @@ public:
     // impulse amplifier has no capacitors). A fact, where comparing the solved line's volts isn't: Newton's last bits
     // churn between edges.
     bool edge(Voice v) const { return edges >> kPairOf[v] & 1; }
+    // The pair's trigger line at rest and with its row line high: DC points read at prepare() (a MIDI hit's levels).
+    double lowVolts(int pair) const { return lo[pair]; }
+    double highVolts(int pair) const { return hi[pair]; }
     const Circuit& circuit() const { return c; }
     Circuit& circuit() { return c; }               // Machine::setReference
 
@@ -38,6 +41,7 @@ private:
     int src[6] {}, line[6] {};
     bool sel[6][2] {};
     double prev[kVoices] {};
+    double lo[6] {}, hi[6] {};
     uint16_t up = 0;
     uint8_t edges = 0;
 };
