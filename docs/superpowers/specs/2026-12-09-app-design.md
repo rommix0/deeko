@@ -297,7 +297,7 @@ enters `Machine` (as long as the tests above hold).
 - HOST counts sixteenths at every time signature; the counter's step is the DAW's sixteenth mod the time signature.
 - HOST drives CK with the clock circuit's low fraction at that step length, and the roll from the matching rotation.
 - OWN voices run a copy of the output stage, not a measured linear tap.
-- A 0.75 scale on every output for headroom.
+- A 0.75 scale on every output for headroom. (Superseded: 0.74; see "Calls made during the build".)
 - The dim state for set cells whose lamp is off.
 - MIDI hits use the voice's own trigger pulse, combined with the sequencer's by taking the higher.
 - Program change picks pattern slots; slots are not a parameter. *Overridden in the VST3 by the Final review's sixteen programs (Calls made during the build).*
