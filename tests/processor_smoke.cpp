@@ -2,6 +2,7 @@
 // notes and program change, HOST with a fake DAW transport, saved state.
 // Prints ALL PASS and exits 0, or lists failures and exits 1.
 #include "../src/PluginProcessor.h"
+#include "../src/PluginEditor.h"
 #include <BinaryData.h>
 #include <algorithm>
 #include <array>
@@ -459,7 +460,9 @@ static void hostTests()
         CHECK(viewOf(p).hostDriving, "the DAW drives");
         head.hasTempo = false;
         for (int b = 0; b < 30; ++b) r.onGrid(512, "carrying on at the last tempo");   // grid() still knows the DAW's
-        CHECK(!viewOf(p).hostDriving, "the view: not driven while the DAW gives no position");
+        const UiView v = viewOf(p);
+        CHECK(!v.hostDriving, "the view: not driven while the DAW gives no position");
+        CHECK(v.source == ClockSource::External && std::abs(v.bpm - 120.0) < 1e-9, "the view: still External, at 120 BPM");
     }
 
     // host_tempo_change: 120 then 90 BPM through the processor: the steps follow the new sixteenth
@@ -601,6 +604,158 @@ static void stateTests()
             CHECK(q.engine().storedSteps(0) == 2 && q.engine().storedSteps(3) == 0, what);
             CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - 0.25f) < 1e-6f, "and loads the parameters");
         }
+    }
+}
+
+static std::unique_ptr<DeekoEditor> editorOf(DeekoProcessor& p)
+{
+    std::unique_ptr<DeekoEditor> ed(dynamic_cast<DeekoEditor*>(p.createEditor()));
+    CHECK(ed != nullptr, "the panel is a DeekoEditor");
+    return ed;
+}
+static void click(DeekoEditor& ed, int row, int step)
+{
+    ed.stepButton(row, step, true);
+    ed.stepButton(row, step, false);
+}
+
+// The panel's handlers, driven directly (the GUI can't be clicked from here).
+static void editorTests()
+{
+    const juce::KeyPress space(juce::KeyPress::spaceKey), ret(juce::KeyPress::returnKey);
+
+    // editor_steps: a step button's down and up reach the machine as Step events, the cell set after the up; pressed
+    // again it stays set; CANCEL clears its row, GENERAL CANCEL every row
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);   // OFF: the grid still edits
+        auto ed = editorOf(p);
+        if (!ed) return;
+        ed->stepButton(2, 5, true);
+        render(p, 1);
+        CHECK(p.engine().storedSteps(2) == 0, "step down: not set yet");
+        ed->stepButton(2, 5, false);
+        render(p, 1);
+        CHECK(p.engine().storedSteps(2) == 1u << 5, "step up: set");
+        click(*ed, 2, 5);
+        render(p, 1);
+        CHECK(p.engine().storedSteps(2) == 1u << 5, "pressed again: still set (no toggle)");
+        click(*ed, 3, 0);
+        ed->cancelButton(2, true);
+        ed->cancelButton(2, false);
+        render(p, 1);
+        CHECK(p.engine().storedSteps(2) == 0 && p.engine().storedSteps(3) == 1, "CANCEL clears its row only");
+        ed->cancelButton(6, true);
+        ed->cancelButton(6, false);
+        render(p, 1);
+        CHECK(p.engine().storedSteps(3) == 0, "GENERAL CANCEL clears every row");
+    }
+
+    // editor_slots: a slot click sends SelectSlot (stopped: lands at once); COPY then a slot sends CopySlot from the
+    // playing slot
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        click(*ed, 0, 0);
+        ed->copyButton();
+        ed->slotButton(4);
+        render(p, 1);
+        CHECK(p.engine().slotSteps(4, 0) == 1 && p.engine().playingSlot() == 0, "COPY, slot 5: slot 1 copied there");
+        ed->slotButton(7);
+        render(p, 1);
+        CHECK(p.engine().playingSlot() == 7 && p.engine().storedSteps(0) == 0, "slot 8 clicked: playing at once");
+        ed->slotButton(4);
+        render(p, 1);
+        CHECK(p.engine().playingSlot() == 4 && p.engine().storedSteps(0) == 1, "slot 5 holds the copy");
+        click(*ed, 1, 1);
+        ed->copyButton();
+        ed->slotButton(9);
+        render(p, 1);
+        CHECK(p.engine().slotSteps(9, 0) == 1 && p.engine().slotSteps(9, 1) == 2, "COPY copies the playing slot (5)");
+        ed->slotButton(2);
+        render(p, 1);
+        CHECK(p.engine().playingSlot() == 2, "after a copy, a slot click selects again");
+    }
+
+    // editor_close_releases: a step button held when the panel closes sends its up (the cell sets)
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        {
+            auto ed = editorOf(p);
+            if (!ed) return;
+            ed->stepButton(1, 9, true);
+            render(p, 1);
+            CHECK(p.engine().storedSteps(1) == 0, "held: not set");
+        }
+        render(p, 1);
+        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
+    }
+
+    // editor_keys: START/STOP buttons; Space = START and Return = STOP while the clock is the panel's (INT), not in OFF
+    // or while the DAW drives (then they go to the host)
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        click(*ed, 0, 0);
+        ed->transportButton(true, true);
+        ed->transportButton(true, false);
+        render(p, 1);
+        CHECK(p.engine().running(), "START button: running");
+        ed->transportButton(false, true);
+        ed->transportButton(false, false);
+        render(p, 1);
+        CHECK(!p.engine().running(), "STOP button: stopped");
+        CHECK(ed->keyPressed(space), "INT: Space is START");
+        render(p, 1);
+        CHECK(p.engine().running(), "and starts");
+        CHECK(ed->keyPressed(ret), "INT: Return is STOP");
+        render(p, 1);
+        CHECK(!p.engine().running(), "and stops");
+        setParam(p, "seqmode", 2);
+        render(p, 1);
+        CHECK(!ed->keyPressed(space) && !ed->keyPressed(ret), "OFF: Space and Return go to the host");
+        FakeHead head;
+        p.setPlayHead(&head);
+        setParam(p, "seqmode", 1);
+        render(p, 2);
+        CHECK(!ed->keyPressed(space) && !ed->keyPressed(ret), "HOST, the DAW driving: Space and Return go to the host");
+        CHECK(p.engine().running(), "(the DAW plays)");
+    }
+
+    // editor_lamps: the current step's set cells lit, other set cells dim, unset cells off (from the step and the stored
+    // cells: steady, where the real lamps pulse with CK); HOST: no step lit between the DAW's start and its first
+    // sixteenth (the step reads 0 there)
+    {
+        DeekoProcessor p;
+        FakeHead head;
+        head.ppq = 0.05;                     // the first sixteenth (ppq 0.25, step 2) 4800 samples on
+        p.setPlayHead(&head);
+        p.prepareToPlay(48000, 512);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        for (int s = 0; s < 16; ++s) if (s != 7) click(*ed, 0, s);
+        Run r { p, &head };
+        r.block(512);
+        ed->refresh();
+        CHECK(ed->cellState(0, 0) == 1 && ed->cellState(0, 1) == 1, "before the first sixteenth: nothing lit");
+        CHECK(ed->cellState(0, 7) == 0, "an unset cell: off");
+        while (r.t < 6144) r.block(512);
+        ed->refresh();
+        CHECK(ed->cellState(0, 1) == 2, "step 2 playing: its cell lit");
+        CHECK(ed->cellState(0, 0) == 1 && ed->cellState(0, 2) == 1, "the others dim");
+        head.playing = false;
+        r.block(512);
+        ed->refresh();
+        CHECK(ed->cellState(0, 1) == 1, "stopped: dim");
     }
 }
 
@@ -805,12 +960,7 @@ int main()
     hostTests();
     stateTests();
 
-    // editor: opens and closes
-    {
-        DeekoProcessor p;
-        std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-        CHECK(ed != nullptr, "editor");
-    }
+    editorTests();
 
     if (failures == 0) std::printf("ALL PASS\n");
     return failures == 0 ? 0 : 1;

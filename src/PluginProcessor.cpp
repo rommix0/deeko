@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -218,8 +219,10 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     finish(0);
     for (int v = 0; v < kVoices; ++v) if (own[v] != nullptr) finish(v + 1);
 
-    const bool driving = machine.clockSource() == ClockSource::External && hostSync.driving();
-    view.write({ machine.view(), driving, 15000.0 / (driving ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs) });
+    const ClockSource src = machine.clockSource();
+    const bool daw = src == ClockSource::External && hostSync.stepMs() > 0.0;   // the DAW's tempo, or its last
+    view.write({ machine.view(), src == ClockSource::External && hostSync.driving(),
+                 15000.0 / (daw ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs), src });
     if (const Bank b = machine.saveBank(); b != published) {
         published = b;
         bankOut.write(b);
@@ -269,7 +272,6 @@ void DeekoProcessor::setStateInformation(const void* data, int size)
     else machine.loadBank(saved.data(), saved.size());   // no audio running
 }
 
-// A placeholder until the panel (Task 10).
-juce::AudioProcessorEditor* DeekoProcessor::createEditor() { return new juce::GenericAudioProcessorEditor(*this); }
+juce::AudioProcessorEditor* DeekoProcessor::createEditor() { return new DeekoEditor(*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new DeekoProcessor(); }

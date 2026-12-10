@@ -93,7 +93,7 @@ if(WIN32 AND DEFBOX_COPY_VST3)
         VERBATIM)
 endif()
 
-set(APP_SOURCES src/PluginProcessor.cpp)
+set(APP_SOURCES src/PluginProcessor.cpp src/PluginEditor.cpp)
 target_sources(Deeko PRIVATE ${APP_SOURCES})
 target_compile_definitions(Deeko PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 target_link_libraries(Deeko

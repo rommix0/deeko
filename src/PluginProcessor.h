@@ -9,8 +9,10 @@
 #include "Handoff.h"
 #include "Machine.h"
 
-// What the editor draws, published by the audio thread after each block.
-struct UiView { deeko::PanelView v; bool hostDriving; double bpm; };
+// What the editor draws, published by the audio thread after each block. source: the machine's clock source (START,
+// STOP and SPEED do nothing under External). bpm: the step rate as BPM, SPEED's or, under External, the DAW's (its last
+// tempo once it stops giving one).
+struct UiView { deeko::PanelView v; bool hostDriving; double bpm; deeko::ClockSource source; };
 
 class DeekoProcessor : public juce::AudioProcessor
 {
