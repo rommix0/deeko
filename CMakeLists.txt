@@ -31,7 +31,7 @@ add_custom_command(OUTPUT ${KERNELS_CPP}
 add_library(deeko_engine STATIC $<TARGET_OBJECTS:deeko_engine_core> ${KERNELS_CPP})
 target_include_directories(deeko_engine PUBLIC src/engine)
 
-add_executable(engine_tests tests/engine_tests.cpp tests/sequencer_tests.cpp tests/voice_tests.cpp tests/pattern_tests.cpp)
+add_executable(engine_tests tests/engine_tests.cpp tests/sequencer_tests.cpp tests/voice_tests.cpp tests/pattern_tests.cpp tests/host_tests.cpp)
 target_link_libraries(engine_tests PRIVATE deeko_engine)
 set_target_properties(engine_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 

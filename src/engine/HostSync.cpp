@@ -1,0 +1,93 @@
+#include "HostSync.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace deeko {
+
+void HostSync::reset()
+{
+    playing_ = cont_ = driving_ = pend_ = haveLast_ = false;
+    expected_ = 0.0;
+}
+
+int HostSync::flushRise(int limit, ClockEdge* out, int k, int maxOut)
+{
+    if (!pend_ || k >= maxOut) return k;
+    const int off = std::max(0, (int)std::ceil(riseAt_ - (double)now_ - 1e-6));
+    if (off >= limit) return k;
+    out[k++] = { off, ClockEdge::Rise, -1 };
+    pend_ = false;
+    return k;
+}
+
+int HostSync::segment(int n, int base, double p0, double pps, bool allowRepeat, int timeSig, double lowFrac,
+                      ClockEdge* out, int k, int maxOut)
+{
+    if (n <= 0) return k;
+    const bool cont = cont_ && std::fabs(p0 - expected_) < 0.125;
+    if (!cont) {
+        nextN_ = (long long)std::ceil(p0 * 4.0 - 1e-6);
+        if (pend_) riseAt_ = std::min(riseAt_, (double)(now_ + base)); // a jump: CK is high before the new fall
+    }
+    const double len = 0.25 / pps; // samples per sixteenth
+    const int sig = std::max(1, timeSig);
+    for (;;) {
+        const double q = (double)nextN_ * 0.25;
+        const int s = std::max(0, (int)std::ceil((q - p0) / pps - 1e-6));
+        if (s >= n) break;
+        const int f = base + s;
+        k = flushRise(f + 1, out, k, maxOut); // a Rise at or before this Fall comes first
+        if (k >= maxOut) return k;            // out of room: the Fall waits for the next block
+        if (!allowRepeat && !cont && haveLast_ && nextN_ == lastN_) { ++nextN_; continue; } // a jump never replays a step
+        const int step = (int)(((nextN_ % sig) + sig) % sig);
+        out[k++] = { f, ClockEdge::Fall, step };
+        lastN_ = nextN_++;
+        haveLast_ = true;
+        const double lf = std::clamp(lowFrac, 0.0, 0.99);
+        riseAt_ = (double)(now_ + base) + (q - p0) / pps + lf * len;
+        pend_ = true;
+    }
+    k = flushRise(base + n, out, k, maxOut);
+    expected_ = p0 + n * pps;
+    cont_ = true;
+    return k;
+}
+
+int HostSync::process(int n, const HostTime& hIn, int timeSig, double lowFrac, ClockEdge* out, int maxOut)
+{
+    int k = 0;
+    HostTime h = hIn;
+    driving_ = h.valid && h.bpm > 0.0;
+    if (driving_) bpm_ = h.bpm;
+    else if (playing_ && bpm_ > 0.0) { // position lost mid-play: carry on at the last tempo
+        h = { true, true, expected_, bpm_, false, 0.0, 0.0 };
+    } else {
+        now_ += n;
+        return 0;
+    }
+    if (!h.playing) {
+        if (playing_ && k < maxOut) out[k++] = { 0, ClockEdge::Stop, -1 };
+        playing_ = cont_ = pend_ = false;
+        now_ += n;
+        return k;
+    }
+    if (!playing_) {
+        if (k < maxOut) out[k++] = { 0, ClockEdge::Start, -1 };
+        playing_ = true;
+        cont_ = false;
+    }
+    const double pps = h.bpm / 60.0 / sr_;
+    if (h.looping && h.loopEnd > h.loopStart && h.ppq < h.loopEnd && h.ppq + n * pps > h.loopEnd) {
+        const int wrapAt = std::clamp((int)std::ceil((h.loopEnd - h.ppq) / pps - 1e-6), 0, n);
+        k = segment(wrapAt, 0, h.ppq, pps, false, timeSig, lowFrac, out, k, maxOut);
+        cont_ = false; // the wrap is a jump
+        k = segment(n - wrapAt, wrapAt, h.loopStart, pps, true, timeSig, lowFrac, out, k, maxOut);
+    } else {
+        k = segment(n, 0, h.ppq, pps, false, timeSig, lowFrac, out, k, maxOut);
+    }
+    now_ += n;
+    return k;
+}
+
+} // namespace deeko
