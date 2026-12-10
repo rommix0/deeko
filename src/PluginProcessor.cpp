@@ -97,7 +97,9 @@ void DeekoProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     prepared = machine.prepare(sampleRate, &err);
     if (!prepared) { DBG("Deeko: the engine didn't prepare: " << err); }
     chunk = samplesPerBlock;
-    setLatencySamples(machine.latencySamples());
+    for (auto& l : limiters) l.prepare(sampleRate);
+    ownWas = {};
+    setLatencySamples(machine.latencySamples() + limiters[0].latency());
     hostRate = sampleRate;
     hostSync.setSampleRate(sampleRate);
     hostSync.reset();   // a re-prepare mid-play: Start again (harmless while running), the next sixteenth places the step
@@ -225,15 +227,23 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         machine.process(mainOut + at, ownAt, len, events.data() + e0, e - e0, edges.data(), nCk);
     }
 
-    // The same mono signal on every channel of a bus, scaled and soft-clipped.
+    // The same mono signal on every channel of a bus, scaled and limited (each bus its own limiter; one taken into use
+    // starts from silence, as the voice's tap does).
     const auto finish = [&](int bus) {
         auto b = getBusBuffer(buffer, false, bus);
         float* x = b.getWritePointer(0);
-        for (int i = 0; i < n; ++i) x[i] = softClip(x[i] * kOutputScale);
+        Limiter& lim = limiters[(size_t)bus];
+        for (int i = 0; i < n; ++i) x[i] = lim.process(x[i] * kOutputScale);
         for (int ch = 1; ch < b.getNumChannels(); ++ch) b.copyFrom(ch, 0, b, 0, 0, n);
     };
     finish(0);
-    for (int v = 0; v < kVoices; ++v) if (own[v] != nullptr) finish(v + 1);
+    for (int v = 0; v < kVoices; ++v) {
+        if (own[v] != nullptr) {
+            if (!ownWas[(size_t)v]) limiters[(size_t)v + 1].reset();
+            finish(v + 1);
+        }
+        ownWas[(size_t)v] = own[v] != nullptr;
+    }
 
     publishView();
     if (const Bank b = machine.saveBank(); b != published) {

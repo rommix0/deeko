@@ -7,6 +7,7 @@
 #include <atomic>
 #include <vector>
 #include "Handoff.h"
+#include "Limiter.h"
 #include "Machine.h"
 
 // What the editor draws, published by the audio thread after each block. source: the machine's clock source (START,
@@ -25,15 +26,9 @@ class DeekoProcessor : public juce::AudioProcessor
 public:
     // Every output (Main and each OWN bus): all twelve struck at once, every level and VOLUME at 1, peak at 1.142
     // unscaled (measured), so Main at 0.845 (-1.46 dBFS).
-    static constexpr float kOutputScale = 1.48f;   // the try-out's "a bit quiet": twice piece 5's 0.74 (+6 dB)
-    // Untouched to 0.7 (-3.1 dBFS), then a tanh knee that never reaches -1 dBFS: all twelve struck at once with every
-    // level and VOLUME at 1 (1.69 after the scale) stays under it.
-    static float softClip(float x)
-    {
-        constexpr float k = 0.7f, c = 0.89f - k;   // the ceiling: 0.89, just under -1 dBFS
-        const float a = std::abs(x);
-        return a <= k ? x : std::copysign(k + c * std::tanh((a - k) / c), x);
-    }
+    // The try-out: "a bit quiet", then "still too quiet": four times piece 5's 0.74 (+12 dB), each output through its
+    // own look-ahead limiter (Limiter.h; the soft clip before it distorted the metals).
+    static constexpr float kOutputScale = 2.96f;
 
     DeekoProcessor();
 
@@ -107,6 +102,8 @@ private:
     // re-derives the position next block.
     static constexpr double kMaxBpm = 2000.0;
     deeko::HostSync hostSync;
+    std::array<Limiter, deeko::kVoices + 1> limiters;   // Main, then each voice's output
+    std::array<bool, deeko::kVoices> ownWas {};           // the voice's output was in use last block
     std::vector<deeko::ClockEdge> edges;                 // sized in prepareToPlay
     int lastMode = -1;
 

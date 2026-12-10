@@ -1245,13 +1245,13 @@ int main()
         CHECK(render(p, 60)[0] > 0.05f, "then a good one plays");
     }
 
-    // latency: the machine's
+    // latency: the machine's plus the limiter's look-ahead
     {
         DeekoProcessor p;
         p.prepareToPlay(48000, 512);
         Machine m;
         m.prepare(48000);
-        CHECK(p.getLatencySamples() == m.latencySamples() && m.latencySamples() > 0, "latency reported");
+        CHECK(p.getLatencySamples() == m.latencySamples() + 72 && m.latencySamples() > 0, "latency reported: the machine's and the limiter's");
     }
 
     // panel_fifo: 256 events, then full
@@ -1333,8 +1333,9 @@ int main()
         CHECK(same, "4096 blocks equal 512 blocks");
     }
 
-    // output_level (try-out, "the overall output is a bit quiet"): twice the old scale (+6 dB); BASS DRUM alone at the
-    // defaults peaks at 0.266 in Main (0.133 before). The soft clip: untouched to 0.7, smooth, odd, under -1 dBFS.
+    // output_level (try-out: "a bit quiet", then "still too quiet" and "overdriven white noise bursts" from the soft
+    // clip): four times piece 5's scale (+12 dB) into a look-ahead limiter, not a clip. BASS DRUM alone at the defaults
+    // peaks at 0.533 in Main (0.133 in piece 5), untouched by the limiter.
     {
         DeekoProcessor p;
         p.prepareToPlay(48000, 512);
@@ -1343,16 +1344,37 @@ int main()
         start(p);
         const float peak = render(p, 60)[0];
         std::printf("BASS DRUM alone at the defaults: Main peak %.4f (%.2f dBFS)\n", peak, 20.0 * std::log10(peak));
-        CHECK(std::abs(peak - 0.2664f) < 0.01f, "BASS DRUM alone: twice the old level");
-        float last = 0.0f;
-        bool ok = true;
-        for (int i = 0; i <= 4000; ++i) {
-            const float x = i * 0.001f, y = DeekoProcessor::softClip(x);
-            ok = ok && (x > 0.7f || y == x) && y >= last && y < 0.8913f && DeekoProcessor::softClip(-x) == -y;
-            last = y;
+        CHECK(std::abs(peak - 0.5328f) < 0.015f, "BASS DRUM alone: four times piece 5's level");
+    }
+
+    // limiter: below its ceiling the input, delayed by its look-ahead; a burst three times too loud stays under -1 dBFS
+    // and is only turned down (the gain moves slowly: no clipped waveform); a second after it, full level again
+    {
+        Limiter lim;
+        lim.prepare(48000);
+        const int L = lim.latency();
+        CHECK(L == 72, "look-ahead 1.5 ms at 48 kHz");
+        std::vector<float> x(48000 * 3), y(x.size());
+        for (size_t i = 0; i < x.size(); ++i) {
+            const double s = std::sin(2 * 3.14159265358979 * 997.0 * (double)i / 48000.0);
+            x[i] = (float)(s * (i >= 48000 && i < 52800 ? 3.0 : 0.5));   // 100 ms at 3.0 one second in
         }
-        CHECK(ok, "soft clip: x to 0.7, rising, odd, under -1 dBFS");
-        CHECK(DeekoProcessor::softClip(0.7001f) - 0.7001f > -1e-5f, "soft clip: no step at the knee");
+        for (size_t i = 0; i < x.size(); ++i) y[i] = lim.process(x[i]);
+        float quietErr = 0, peak = 0, gainStep = 0, lateErr = 0;
+        for (size_t i = (size_t)L; i < x.size(); ++i) {
+            const float in = x[i - (size_t)L];
+            if (i < 48000 - 200) quietErr = std::max(quietErr, std::abs(y[i] - in));
+            peak = std::max(peak, std::abs(y[i]));
+            if (i > 48000 && i < 52800 + 200 && std::abs(in) > 0.3f && std::abs(x[i - L - 1]) > 0.3f)
+                gainStep = std::max(gainStep, std::abs(y[i] / in - y[i - 1] / x[i - L - 1]));
+            if (i > 52800 + 48000) lateErr = std::max(lateErr, std::abs(y[i] - in));
+        }
+        std::printf("limiter: below the ceiling off by %.2g, peak %.4f, largest gain step %.4f, a second later off by %.2g\n",
+                    quietErr, peak, gainStep, lateErr);
+        CHECK(quietErr < 1e-6f, "transparent below the ceiling");
+        CHECK(peak <= 0.891f && peak > 0.85f, "the burst held just under -1 dBFS");
+        CHECK(gainStep < 0.01f, "turned down smoothly, not clipped");
+        CHECK(lateErr < 1e-3f, "full level again after the burst");
     }
 
     // headroom: all twelve struck at once, every level and VOLUME at 1: Main under -1 dBFS
