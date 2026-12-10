@@ -1990,14 +1990,16 @@ TEST(test_kernels_match_generic)
     }
 }
 
-// MIDI in (spec 2026-12-09-app, "MIDI in"): General MIDI notes to the twelve voices; anything else is no voice.
+// MIDI in: the twelve voices on one octave, 36-47 (C3-B3 in FL Studio), each on the nearest General MIDI slot (the
+// user's call at the try-out, 2026-12-10: the GM notes were "too far apart"); anything else is no voice.
 TEST(test_midi_note_map)
 {
-    const std::pair<int, Voice> map[] = { { 36, BassDrum }, { 38, Snare }, { 40, RollingDrum }, { 42, Charleston },
-                                          { 49, Cymbal1 }, { 51, Cymbal2 }, { 61, Timbale2 }, { 64, Timbal1 },
-                                          { 75, Clave }, { 76, Block2 }, { 81, Triangle }, { 60, Block1 } };
+    const std::pair<int, Voice> map[] = { { 36, BassDrum }, { 37, Clave }, { 38, Snare }, { 39, Block2 },
+                                          { 40, RollingDrum }, { 41, Timbal1 }, { 42, Charleston }, { 43, Timbale2 },
+                                          { 44, Triangle }, { 45, Block1 }, { 46, Cymbal2 }, { 47, Cymbal1 } };
     for (const auto& [note, v] : map) CHECK(voiceForNote(note) == v, "note " + std::to_string(note));
-    for (int note : { 37, -1, 128 }) CHECK(voiceForNote(note) == -1, "note " + std::to_string(note) + ": no voice");
+    for (int note : { 35, 48, 49, 51, 60, 75, 81, -1, 128 })
+        CHECK(voiceForNote(note) == -1, "note " + std::to_string(note) + ": no voice");
 }
 
 namespace {

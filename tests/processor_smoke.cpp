@@ -246,7 +246,7 @@ static void midiTests()
             for (int s = 0; s < 16; ++s) setCell(*p, 0, s);
             start(*p);
         }
-        const int notes[kVoices] = { 36, 60, 64, 76, 75, 81, 42, 61, 38, 51, 49, 40 };
+        const int notes[kVoices] = { 36, 45, 41, 39, 37, 44, 42, 43, 38, 46, 47, 40 };   // Voice order
         Run ra { a }, rb { b };
         for (int k = 0; k < 120; ++k) {
             juce::MidiBuffer m;
