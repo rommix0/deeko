@@ -13,6 +13,8 @@ namespace deeko {
 // as 192 kHz (A/B, all six voices; bands to 16 kHz within 0.5 dB) at about 70% of the cost.
 constexpr double kSimRate = 96000.0;
 
+constexpr double kVt = 0.02585;   // thermal voltage at about 27 C (the junction models; Output's tap model)
+
 // Junction current tolerances (amps): a linearised solve whose every junction current is this close to its
 // linearisation needs no second Newton pass. kStrictITol is the solver's own (the reference, the clock and the trigger
 // lines); with shortcuts on a circuit may take a looser one (setFastTolerance; the CPU piece, Task 6). kVoiceITol holds

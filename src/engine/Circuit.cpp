@@ -9,7 +9,6 @@
 namespace deeko {
 
 namespace {
-constexpr double kVt = 0.02585;   // thermal voltage at about 27 C
 constexpr double kGmin = 1e-12;   // conductance from every node and across every junction (keeps DC solvable)
 constexpr int kMaxIter = 60;      // Newton iterations per solve (the snare's noise-switched Q12 needs up to ~40)
 constexpr double kTol = 1e-6;     // volts

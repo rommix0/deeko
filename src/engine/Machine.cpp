@@ -17,7 +17,6 @@ bool Machine::prepare(double hostSr, std::string* err)
         voices[(Voice)v].circuit().setFastTolerance(v == RollingDrum || v == Triangle ? kFreeRunITol : kVoiceITol);
     noise.circuit().setFastTolerance(kVoiceITol);
     output.circuit().setFastTolerance(kVoiceITol);
-    for (Solo& s : solo) s.stage.circuit().setFastTolerance(kVoiceITol);
     if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !voices.prepare(err)) return false;
     noise.setLevel(kNoiseLevel);
     if (!prepareOutput(err)) return false;
@@ -41,28 +40,30 @@ bool Machine::prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::st
     return prepareOutput(err);   // the voice's rest level may have moved: the output's DC point and dc follow it
 }
 
-// The voices' rest outputs, in place for the output's DC point; dc is the output there. The OWN copies the same.
+// The voices' rest outputs, in place for the output's DC point; dc is the output there. The taps restart at rest,
+// with Tr634's gm from the new DC point.
 bool Machine::prepareOutput(std::string* err)
 {
     for (int v = 0; v < kVoices; ++v) {
         rest[v] = voices[(Voice)v].out();
         rest2[v] = voices[(Voice)v].out2();
+        output.setVoice((Voice)v, rest[v]);
+        output.setVoice2((Voice)v, rest2[v]);
     }
-    const auto prep = [&](Output& o, double& d) {
-        for (int v = 0; v < kVoices; ++v) {
-            o.setVoice((Voice)v, rest[v]);
-            o.setVoice2((Voice)v, rest2[v]);
-        }
-        if (!o.prepare(err)) return false;
-        d = o.out();
-        return true;
-    };
-    if (!prep(output, dc)) return false;
-    for (Solo& s : solo) {
-        if (!prep(s.stage, s.dc)) return false;
-        s.quiet = true;
-    }
+    if (!output.prepare(err)) return false;
+    dc = output.out();
+    for (Solo& s : solo) s.u1 = s.e1 = s.u2 = s.e2 = 0;
+    setTaps();
     return true;
+}
+
+// A pot moved: the next sample's taps follow it (the capacitors keep their voltages), so each steps again.
+void Machine::setTaps()
+{
+    if (!output.tapModel(tap)) return;   // not prepared yet: prepareOutput() sets them
+    tapG1 = 0.5 / (kSimRate * tap.tau1);
+    tapG2 = 0.5 / (kSimRate * tap.tau2);
+    for (Solo& s : solo) s.quiet = false;
 }
 
 void Machine::setControls(const Controls& c) { apply(c, false); }
@@ -74,14 +75,15 @@ void Machine::apply(const Controls& c, bool all)
         clock.setSpeed(c.speed);
         setRoll();
     }
+    bool pots = false;
     if (all || c.volume != ctl.volume) {
         output.setVolume(c.volume);
-        for (Solo& s : solo) s.stage.setVolume(c.volume);
+        pots = true;
     }
     for (int v = 0; v < kVoices; ++v) {
         if (all || c.level[v] != ctl.level[v]) {
             output.setLevel((Voice)v, c.level[v]);
-            for (Solo& s : solo) s.stage.setLevel((Voice)v, c.level[v]);
+            pots = true;
         }
         if (all || c.on[v] != ctl.on[v]) triggers.setOn((Voice)v, c.on[v]);
         if (!c.on[v]) {                          // off ends a Hit's pulse (its released input takes no breakpoint)
@@ -95,6 +97,7 @@ void Machine::apply(const Controls& c, bool all)
         barEnd(was);
     }
     if (all || c.hold != ctl.hold) counter.setHold(c.hold);
+    if (pots) setTaps();
     ctl = c;
 }
 
@@ -262,19 +265,23 @@ bool Machine::loadBank(const uint8_t* p, size_t n)
     return true;
 }
 
-// An OWN voice's copy: the voice into it (its rest once back in Main, until the copy is quiet), into its resampler.
+// An OWN voice's tap: the voice's outputs less their rest values (0 once back in Main, until the tap is quiet), at the
+// bus, through C669 (trapezoidal, as the circuit's), Tr634, C640 and the Volume pot, into its resampler.
 void Machine::stepSolo(Voice v)
 {
     Solo& s = solo[v];
     const VoiceBlock& b = voices[v];
     const bool still = !s.on || b.asleep();
     if (!(s.quiet && still)) {
-        s.stage.setVoice(v, s.on ? b.out() : rest[v]);
-        s.stage.setVoice2(v, s.on ? b.out2() : rest2[v]);
-        s.stage.step();
-        s.quiet = still && std::fabs(s.stage.out() - s.dc) <= kQuietVolts;
+        const double s1 = s.on ? tap.a[v] * (b.out() - rest[v]) + tap.a2[v] * (b.out2() - rest2[v]) : 0.0;
+        s.u1 = (s.u1 + tapG1 * (s.e1 + s1)) / (1 + tapG1);
+        s.e1 = s1 - s.u1;
+        const double s2 = tap.k1 * s.e1;
+        s.u2 = (s.u2 + tapG2 * (s.e2 + s2)) / (1 + tapG2);
+        s.e2 = s2 - s.u2;
+        s.quiet = still && std::fabs(s2) <= kQuietVolts && std::fabs(s.e2) <= kQuietVolts;
     }
-    if (s.on) s.rs.push(s.quiet ? 0.0f : (float)(s.stage.out() - s.dc));
+    if (s.on) s.rs.push(s.quiet ? 0.0f : (float)(tap.k2 * s.e2));
 }
 
 void Machine::process(float* main, float* const* own, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck, int nCk)
@@ -285,7 +292,7 @@ void Machine::process(float* main, float* const* own, int n, const PanelEvent* e
         const bool on = own && own[v];
         if (on && !s.on) {
             s.rs.restartAt(rs); // its output starts silent, in step with Main's
-            s.quiet = false;    // and the copy takes the voice where it is
+            s.quiet = false;    // and the tap takes the voice where it is
         }
         s.on = on;
     }

@@ -2140,7 +2140,7 @@ TEST(test_midi_flood_keeps_steps)
     CHECK(nullDb(b.out, a.out) > -20, "the flood sounds");
 }
 
-// ---- OWN outputs (app piece, Task 6): a voice through its own copy of the output stage, out of Main ----
+// ---- OWN outputs (app piece, Task 6): a voice through its own tap (sections, Task 2; before: its own copy of the output stage), out of Main ----
 
 namespace {
 // The machine at 48 kHz in 512-sample blocks: Main, and for each voice in ownMask (bit v) its own output, until host
@@ -2186,19 +2186,6 @@ TEST(test_own_none_is_main)
     const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
     const OwnRun r = renderOwn(c, ev, 2.0, 0);
     CHECK(r.main == renderMachine(c, ev, 2.0, false), "Main bit-identical with every own entry nullptr");
-}
-
-// The busy bar, every select pressed, BASS DRUM OWN: its output nulls within -60 dB against BASS DRUM alone through Main
-// (only its select pressed), the same controls otherwise.
-TEST(test_own_voice_alone)
-{
-    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
-    const OwnRun r = renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum);
-    const std::vector<float> alone = renderMachine(selecting({ BassDrum }), ev, 3.0, false);
-    const double d = nullDb(r.own[BassDrum], alone);
-    std::printf("     BASS DRUM OWN vs alone through Main: %.1f dB\n", d);
-    CHECK(d <= -60, "BASS DRUM OWN within -60 dB of it alone through Main: " + std::to_string(d));
-    CHECK(r.caps == 0, "no cap hits");
 }
 
 // The busy bar, BASS DRUM OWN: Main nulls within -60 dB against Main with BASS DRUM's select released. SNARE the same,
@@ -2275,4 +2262,173 @@ TEST(test_own_no_alloc)
     CHECK(g_news == before, "no allocation in setControls or process");
     CHECK(fired >= 24, std::to_string(fired) + " triggers");
     CHECK(peak > 0.01, "the BASS DRUM sounds on its own output");
+}
+
+// ---- Taps (sections, Task 2): an OWN voice through a linear model of the output stage ----
+
+namespace {
+// The four settings the taps are checked at: faders 1, faders 0.5, VOLUME 0.3, and another voice's fader at 0 (the
+// voice after v).
+const char* const kTapSetting[4] = { "faders 1 vol 1", "faders 0.5", "vol 0.3", "next fader 0" };
+Controls tapControls(int setting, Voice v, Controls c)
+{
+    for (float& l : c.level) l = setting == 1 ? 0.5f : 1.0f;
+    c.volume = setting == 2 ? 0.3f : 1.0f;
+    if (setting == 3) c.level[(v + 1) % kVoices] = 0;
+    return c;
+}
+
+// The closed form's response at hz for a coefficient a (a[v] or a2[v]).
+cd tapResponse(const Output::TapModel& m, double a, double hz)
+{
+    const cd jw(0, 2 * kPi * hz);
+    return a * m.k1 * m.k2 * (jw * m.tau1 / (1.0 + jw * m.tau1)) * (jw * m.tau2 / (1.0 + jw * m.tau2));
+}
+
+// The real stage's response at hz to a 10 mV sine on voice v's output (second: its second output), every other
+// input at 0 V: 0.15 s to settle, then a lock-in over 0.1 s (whole cycles at 60 Hz and 1 kHz). m: the closed form.
+cd probeResponse(const Controls& c, Voice v, bool second, double hz, Output::TapModel& m)
+{
+    Output o;
+    for (int k = 0; k < kVoices; ++k) o.setLevel((Voice)k, c.level[k]);
+    o.setVolume(c.volume);
+    CHECK(o.prepare(), "the output stage prepares");
+    CHECK(o.tapModel(m), "the tap model after prepare");
+    const double amp = 0.01;
+    const int settle = (int)(0.15 * kSimRate), len = (int)(0.1 * kSimRate);
+    cd acc = 0;
+    for (int i = 0; i < settle + len; ++i) {
+        const double ph = 2 * kPi * hz * i / kSimRate;
+        if (second) o.setVoice2(v, amp * std::sin(ph));
+        else o.setVoice(v, amp * std::sin(ph));
+        o.step();
+        if (i >= settle) acc += o.out() * cd(std::sin(ph), std::cos(ph));
+    }
+    return acc * (2.0 / (len * amp));
+}
+
+double peakOf(const std::vector<float>& y)
+{
+    double p = 0;
+    for (float x : y) p = std::max(p, (double)std::fabs(x));
+    return p;
+}
+double rmsOf(const std::vector<float>& y)
+{
+    double s = 0;
+    for (float x : y) s += (double)x * x;
+    return std::sqrt(s / (double)std::max<size_t>(1, y.size()));
+}
+} // namespace
+
+// The closed form against a probe of the real stage: each voice's input (and SNARE's and ROLLING DRUM's second
+// inputs), at 60 Hz and 1 kHz, at the four settings: within 0.2 dB and 2.3% as a complex number (so in phase too).
+TEST(test_tap_gain_matches_probe)
+{
+    double worstDb = 0, worstErr = 0;
+    std::printf("     setting           voice       60 Hz: cf dB  probe dB   1 kHz: cf dB  probe dB   (tau1 ms, tau2 ms)\n");
+    for (int s = 0; s < 4; ++s)
+        for (int k = 0; k < kVoices + 2; ++k) {
+            const bool second = k >= kVoices;
+            const Voice v = second ? (k == kVoices ? Snare : RollingDrum) : (Voice)k;
+            const Controls c = tapControls(s, v, Controls {});
+            double row[4] {};
+            Output::TapModel m {};
+            for (int f = 0; f < 2; ++f) {
+                const double hz = f ? 1000 : 60;
+                const cd p = probeResponse(c, v, second, hz, m);
+                const cd cf = tapResponse(m, second ? m.a2[v] : m.a[v], hz);
+                const double dDb = 20 * std::log10(std::abs(p) / std::abs(cf)), err = std::abs(p - cf) / std::abs(cf);
+                worstDb = std::max(worstDb, std::fabs(dDb));
+                worstErr = std::max(worstErr, err);
+                row[2 * f] = 20 * std::log10(std::abs(cf));
+                row[2 * f + 1] = 20 * std::log10(std::abs(p));
+                CHECK(std::fabs(dDb) <= 0.2 && err <= 0.023,
+                      std::string(kTapSetting[s]) + " " + kNetlist[v] + (second ? "2" : "") + " at " + std::to_string(hz)
+                          + " Hz: " + std::to_string(dDb) + " dB, complex error " + std::to_string(err));
+            }
+            std::printf("     %-16s  %-11s %12.3f %9.3f %14.3f %9.3f   (%.3f, %.1f)\n", kTapSetting[s],
+                        (std::string(kNetlist[v]) + (second ? "2" : "")).c_str(), row[0], row[1], row[2], row[3],
+                        1e3 * m.tau1, 1e3 * m.tau2);
+        }
+    std::printf("     worst: %.2e dB, complex error %.2e\n", worstDb, worstErr);
+}
+
+// Each voice alone (only it on), the busy bar: its OWN output against Main without OWN, peak and RMS within 1 dB, at
+// the four settings.
+TEST(test_tap_level)
+{
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    double worst = 0;
+    std::printf("     setting           voice        peak own/main dB  rms own/main dB\n");
+    for (int s = 0; s < 4; ++s)
+        for (int v = 0; v < kVoices; ++v) {
+            const Controls c = tapControls(s, (Voice)v, selecting({ (Voice)v }));
+            const std::vector<float> own = renderOwn(c, ev, 1.2, 1u << v).own[(size_t)v];
+            const std::vector<float> main = renderMachine(c, ev, 1.2, false);
+            const double dp = 20 * std::log10(peakOf(own) / peakOf(main)), dr = 20 * std::log10(rmsOf(own) / rmsOf(main));
+            worst = std::max({ worst, std::fabs(dp), std::fabs(dr) });
+            std::printf("     %-16s  %-11s %16.3f %16.3f\n", kTapSetting[s], kNetlist[v], dp, dr);
+            CHECK(peakOf(main) > 1e-3, std::string(kNetlist[v]) + " sounds through Main");
+            CHECK(std::fabs(dp) <= 1 && std::fabs(dr) <= 1, std::string(kTapSetting[s]) + " " + kNetlist[v] + ": peak "
+                                                              + std::to_string(dp) + " dB, rms " + std::to_string(dr));
+        }
+    std::printf("     worst: %.3f dB\n", worst);
+}
+
+// The BASS DRUM's tap and its Main render are in phase (Tr634's inversion carried): correlation above 0.95.
+TEST(test_tap_in_phase)
+{
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    const Controls c = selecting({ BassDrum });
+    const std::vector<float> own = renderOwn(c, ev, 1.2, 1u << BassDrum).own[BassDrum];
+    const std::vector<float> main = renderMachine(c, ev, 1.2, false);
+    double xy = 0, xx = 0, yy = 0;
+    for (size_t i = 0; i < own.size(); ++i) { xy += (double)own[i] * main[i]; xx += (double)own[i] * own[i]; yy += (double)main[i] * main[i]; }
+    const double r = xy / std::sqrt(xx * yy);
+    std::printf("     BASS DRUM tap vs Main: correlation %.4f\n", r);
+    CHECK(r > 0.95, "the tap and Main in phase: " + std::to_string(r));
+}
+
+// Twelve OWN, the busy bar on every row, the faders and VOLUME moved every block (each fader on its own triangle,
+// 0.2-1 over 40 blocks, VOLUME 0.3-1 over 30): no allocation in setControls or process, and at each move no sample
+// step beyond the signal's own (the larger step on either side) by over 0.05.
+TEST(test_tap_fader_move_no_alloc)
+{
+    auto m = std::make_unique<Machine>();
+    const auto tri = [](int i, int period) { const double p = (double)(i % period) / period; return p < 0.5 ? 2 * p : 2 - 2 * p; };
+    Controls c = allSelected(kSpeed);
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    std::vector<PanelEvent> local;
+    local.reserve(ev.size());
+    size_t e = 0;
+    const int blocks = 200, bs = 512;
+    std::vector<float> out(bs);
+    std::vector<std::vector<float>> taps(kVoices, std::vector<float>((size_t)(blocks * bs)));
+    const long long before = g_news;
+    for (int i = 0; i < blocks; ++i) {
+        for (int v = 0; v < kVoices; ++v) c.level[v] = (float)(0.2 + 0.8 * tri(i + 3 * v, 40));
+        c.volume = (float)(0.3 + 0.7 * tri(i, 30));
+        m->setControls(c);
+        float* own[kVoices] {};
+        for (int v = 0; v < kVoices; ++v) own[v] = taps[(size_t)v].data() + i * bs;
+        blockEvents(ev, e, i * bs, bs, local);
+        m->process(out.data(), own, bs, local.data(), (int)local.size());
+    }
+    CHECK(g_news == before, "no allocation in setControls or process");
+    double worst = 0, quietest = 1;
+    for (int v = 0; v < kVoices; ++v) {
+        const std::vector<float>& y = taps[(size_t)v];
+        quietest = std::min(quietest, peakOf(y));
+        for (int i = 1; i < blocks; ++i) {
+            const size_t k = (size_t)(i * bs);
+            const double at = std::fabs(y[k] - y[k - 1]), side = std::max(std::fabs(y[k - 1] - y[k - 2]), std::fabs(y[k + 1] - y[k]));
+            worst = std::max(worst, at - side);
+        }
+    }
+    std::printf("     worst step at a move beyond the signal's own: %.5f (every tap peaks at least %.3f)\n", worst, quietest);
+    CHECK(worst <= 0.05, "no step at a move: " + std::to_string(worst));
+    CHECK(quietest > 0.01, "every tap sounds");
 }
