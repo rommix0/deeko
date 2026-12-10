@@ -1066,6 +1066,41 @@ static void editorTests()
         CHECK(out.openedOk() && juce::PNGImageFormat().writeImageToStream(img, out), "panel_states.png written");
     }
 
+    // panel_readme: the README's picture (build/renders/panel.png, 1.5x; copied to docs/images/panel.png by hand): a
+    // groove on the twelve rows, every sound on, playing a few steps in
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        const std::vector<std::vector<int>> groove = {
+            { 0, 6, 8, 10 },                  // BASS DRUM
+            { 7, 15 },                        // BLOCK 1
+            { 14 },                           // TIMBALE 1
+            { 11 },                           // BLOCK 2
+            { 0, 3, 6, 10, 12 },              // CLAVE
+            { 2 },                            // TRIANGLE
+            { 0, 2, 4, 6, 8, 10, 12, 14 },    // HI-HAT
+            { 13, 15 },                       // TIMBALE 2
+            { 4, 12 },                        // SNARE
+            { 8 },                            // CYMBAL 2
+            { 0 },                            // CYMBAL 1
+            { 15 },                           // ROLLING DRUM
+        };
+        for (int r = 0; r < (int)groove.size(); ++r) for (int s : groove[(size_t)r]) click(*ed, r, s);
+        start(p);
+        render(p, 60);
+        ed->refresh();
+        const auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.5f);
+        const auto f = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory()
+                           .getParentDirectory().getParentDirectory().getChildFile("renders").getChildFile("panel.png");
+        f.getParentDirectory().createDirectory();
+        f.deleteFile();
+        juce::FileOutputStream out(f);
+        CHECK(out.openedOk() && juce::PNGImageFormat().writeImageToStream(img, out), "panel.png written");
+    }
+
     // editor_lamps (HOLD): HOLD raises every step line, so each row's lamps are its set cells, row by row
     {
         DeekoProcessor p;
