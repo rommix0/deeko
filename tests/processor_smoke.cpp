@@ -1,8 +1,11 @@
-// Smoke test for the JUCE processor: parameters, buses, panel events, OWN routing, headroom, oversized blocks.
+// Smoke test for the JUCE processor: parameters, buses, panel events, OWN routing, headroom, oversized blocks, MIDI
+// notes and program change, HOST with a fake DAW transport, saved state.
 // Prints ALL PASS and exits 0, or lists failures and exits 1.
 #include "../src/PluginProcessor.h"
 #include <BinaryData.h>
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -58,6 +61,129 @@ static std::vector<float> render(DeekoProcessor& p, int blocks, int block = 512,
             *mirrored = *mirrored && std::memcmp(buf.getReadPointer(0), buf.getReadPointer(1), sizeof(float) * (size_t)block) == 0;
     }
     return peak;
+}
+
+// A DAW's transport: tempo, position, play state and loop points; advance() moves it on after a block.
+struct FakeHead : juce::AudioPlayHead
+{
+    bool hasTempo = true;            // false: a position without tempo or ppq (as the standalone app's)
+    double ppq = 0.0, bpm = 120.0, sr = 48000.0;
+    bool playing = true, looping = false;
+    double loopStart = 0.0, loopEnd = 0.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        if (hasTempo) {
+            info.setBpm(bpm);
+            info.setPpqPosition(ppq);
+        }
+        info.setIsPlaying(playing);
+        info.setIsLooping(looping);
+        if (looping) info.setLoopPoints(LoopPoints { loopStart, loopEnd });
+        return info;
+    }
+    void advance(int n)
+    {
+        if (!playing) return;
+        ppq += n * bpm / 60.0 / sr;
+        if (looping && ppq >= loopEnd) ppq -= loopEnd - loopStart;
+    }
+    // The host samples of the sixteenths in the next n samples (as HostSync places them; no loop wrap).
+    std::vector<int> grid(int n) const
+    {
+        std::vector<int> g;
+        if (!playing) return g;
+        const double pps = bpm / 60.0 / sr;
+        for (long long m = (long long)std::ceil(ppq * 4.0 - 1e-6);; ++m) {
+            const int s = std::max(0, (int)std::ceil((m * 0.25 - ppq) / pps - 1e-6));
+            if (s >= n) break;
+            g.push_back(s);
+        }
+        return g;
+    }
+};
+
+// Blocks through the processor, the DAW (if any) moving on after each. The sequencer's triggers at absolute samples.
+struct Run
+{
+    DeekoProcessor& p;
+    FakeHead* head = nullptr;
+    long long t = 0;
+    std::vector<std::pair<long long, int>> fired;   // (sample, voice)
+    std::vector<float> out;                         // Main, left
+    int last = 0;                                   // triggers in the last block
+    void block(int n, juce::MidiBuffer midi = {})
+    {
+        juce::AudioBuffer<float> buf(p.getTotalNumOutputChannels(), n);
+        buf.clear();
+        p.processBlock(buf, midi);
+        out.insert(out.end(), buf.getReadPointer(0), buf.getReadPointer(0) + n);
+        int count = 0;
+        const Fired* f = p.engine().lastTriggers(count);
+        for (int i = 0; i < count; ++i) fired.push_back({ t + f[i].offset, (int)f[i].voice });
+        last = count;
+        t += n;
+        if (head != nullptr) head->advance(n);
+    }
+    float peak(size_t from = 0) const
+    {
+        float pk = 0;
+        for (size_t i = from; i < out.size(); ++i) pk = juce::jmax(pk, std::abs(out[i]));
+        return pk;
+    }
+};
+
+static UiView viewOf(DeekoProcessor& p)
+{
+    UiView v {};
+    p.readView(v);
+    return v;
+}
+
+static juce::MemoryBlock stateOf(DeekoProcessor& p)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation(mb);
+    return mb;
+}
+static std::unique_ptr<juce::XmlElement> xmlOf(const juce::MemoryBlock& mb)
+{
+    return juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int)mb.getSize());
+}
+static void setState(DeekoProcessor& p, const juce::XmlElement& x)
+{
+    juce::MemoryBlock mb;
+    juce::AudioProcessor::copyXmlToBinary(x, mb);
+    p.setStateInformation(mb.getData(), (int)mb.getSize());
+}
+static bool sameBank(const DeekoProcessor& a, const DeekoProcessor& b)
+{
+    for (int s = 0; s < 16; ++s)
+        for (int r = 0; r < 6; ++r)
+            if (a.engine().slotSteps(s, r) != b.engine().slotSteps(s, r)) return false;
+    return a.engine().playingSlot() == b.engine().playingSlot();
+}
+
+// The first sample of Main above 1e-3 after a note 36 at `at`, in SEQUENCER mode `mode`, stopped.
+static int kickOnset(int mode, int at)
+{
+    DeekoProcessor p;
+    p.prepareToPlay(48000, 512);
+    setParam(p, "seqmode", (float)mode);
+    Run r { p };
+    for (int b = 0; b < 4; ++b) r.block(512);
+    const size_t from = r.out.size();
+    juce::MidiBuffer m;
+    m.addEvent(juce::MidiMessage::noteOn(10, 36, (juce::uint8)100), at);
+    r.block(512, m);
+    for (int b = 0; b < 3; ++b) r.block(512);
+    CHECK(r.peak(0) > 0.05f, "note 36 sounds");
+    float before = 0;
+    for (size_t i = 0; i < from; ++i) before = juce::jmax(before, std::abs(r.out[i]));
+    CHECK(before < 1e-4f, "silent before it");
+    for (size_t i = from; i < r.out.size(); ++i)
+        if (std::abs(r.out[i]) > 1e-3f) return (int)(i - from);
+    return -1;
 }
 
 int main()
@@ -255,6 +381,281 @@ int main()
         setCell(q, 0, 0);
         start(q);
         CHECK(render(q, 60)[0] > 0.05f, "OWN without its bus: in Main");
+    }
+
+    // own_scale: BASS DRUM alone on its OWN bus peaks within 1 dB of BASS DRUM alone in Main
+    {
+        float pk[2] = {};
+        for (int own = 0; own < 2; ++own) {
+            DeekoProcessor p;
+            CHECK(p.setBusesLayout(layout(juce::AudioChannelSet::stereo(), 0)), "BASS DRUM bus enabled");
+            p.prepareToPlay(48000, 512);
+            setParam(p, "seqmode", 0);
+            setParam(p, "out_bassdrum", (float)own);
+            setCell(p, 0, 0);
+            start(p);
+            pk[own] = render(p, 60)[own ? 2 : 0];
+        }
+        const double db = 20.0 * std::log10(pk[1] / pk[0]);
+        std::printf("BASS DRUM alone: Main peak %.4f, OWN peak %.4f (%+.2f dB)\n", pk[0], pk[1], db);
+        CHECK(pk[0] > 0.05f && std::abs(db) <= 1.0, "OWN within 1 dB of Main");
+    }
+
+    // midi_note: note 36 at offset 300 starts BASS DRUM at 300 + latency, in INT (stopped) and in OFF
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        const int lat = p.getLatencySamples();
+        for (int mode : { 0, 2 }) {
+            const int on = kickOnset(mode, 300);
+            std::printf("note 36 at 300, SEQUENCER %d: onset %d (300 + latency %d = %d)\n", mode, on, lat, 300 + lat);
+            CHECK(std::abs(on - (300 + lat)) <= 2, "BASS DRUM's onset at 300 + latency");
+        }
+    }
+
+    // midi_flood (Review Focus 5): 1000 note-ons a block, every note 0-127, on a running pattern: no crash, and the
+    // sequencer's steps fire exactly as without them
+    {
+        DeekoProcessor a, b;
+        for (auto* p : { &a, &b }) {
+            p->prepareToPlay(48000, 512);
+            setParam(*p, "seqmode", 0);
+            for (int s = 0; s < 16; ++s) setCell(*p, 0, s);
+            start(*p);
+        }
+        Run ra { a }, rb { b };
+        for (int k = 0; k < 120; ++k) {
+            juce::MidiBuffer m;
+            for (int i = 0; i < 1000; ++i)
+                m.addEvent(juce::MidiMessage::noteOn(1 + i % 16, i % 128, (juce::uint8)100), i * 512 / 1000);
+            ra.block(512, m);
+            rb.block(512);
+        }
+        CHECK(rb.fired.size() >= 6, "the pattern steps");
+        CHECK(ra.fired == rb.fired, "every step fires through the flood");
+        CHECK(ra.peak() > 0.05f, "the flood sounds");
+    }
+
+    // program_change: 3 while running picks slot 4 at the bar's end; 16 is ignored; while stopped it lands at once
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        setCell(p, 0, 0);
+        start(p);
+        Run r { p };
+        r.block(512);
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::programChange(1, 3), 100);
+        r.block(512, m);
+        UiView v = viewOf(p);
+        CHECK(v.v.running && v.v.playing == 0 && v.v.pending == 3, "program 3: slot 4 pending");
+        bool landed = false;
+        for (int b = 0; b < 300 && !landed; ++b) {
+            r.block(512);
+            v = viewOf(p);
+            landed = v.v.playing == 3;
+            if (landed) CHECK(v.v.step == 0 && v.v.pending == -1, "slot 4 lands at the bar's end");
+        }
+        CHECK(landed, "slot 4 lands");
+        m.clear();
+        m.addEvent(juce::MidiMessage::programChange(10, 16), 0);
+        r.block(512, m);
+        v = viewOf(p);
+        CHECK(v.v.playing == 3 && v.v.pending == -1, "program 16 ignored");
+        push(p, { { 0, PanelEvent::Stop }, { 0, PanelEvent::Stop, 0, 0, false } });
+        r.block(512);
+        m.clear();
+        m.addEvent(juce::MidiMessage::programChange(16, 5), 200);
+        r.block(512, m);
+        v = viewOf(p);
+        CHECK(!v.v.running && v.v.playing == 5 && v.v.pending == -1, "stopped: program 5 lands at once");
+    }
+
+    // host_follows: HOST with a DAW at 120 BPM, uneven blocks: a step on each sixteenth; the view shows the DAW's tempo;
+    // the DAW stopping stops the sequencer
+    {
+        DeekoProcessor p;
+        FakeHead head;
+        p.setPlayHead(&head);
+        p.prepareToPlay(48000, 512);
+        for (int s = 0; s < 16; ++s) setCell(p, 0, s);
+        head.playing = false;
+        Run r { p, &head };
+        r.block(64);
+        head.playing = true;
+        const long long t0 = r.t;
+        const int sizes[] = { 300, 512, 129, 17, 480, 1, 256 };
+        for (int i = 0; r.t - t0 < 96000; ++i) r.block((int)std::min<long long>(sizes[i % 7], 96000 - (r.t - t0)));
+        CHECK(r.fired.size() == 16, "2 s at 120 BPM: 16 steps");
+        for (size_t k = 0; k < r.fired.size(); ++k)
+            CHECK(std::llabs(r.fired[k].first - t0 - 6000 * (long long)k) <= 1, "a step on each sixteenth");
+        UiView v = viewOf(p);
+        CHECK(v.hostDriving && std::abs(v.bpm - 120.0) < 1e-9 && v.v.running, "view: the DAW drives at 120 BPM");
+        head.playing = false;
+        r.block(512);
+        CHECK(!p.engine().running(), "the DAW stops: STOP");
+        const size_t n = r.fired.size();
+        for (int b = 0; b < 100; ++b) r.block(512);
+        CHECK(r.fired.size() == n, "nothing fires while the DAW is stopped");
+    }
+
+    // host_loop: a one-beat loop (four sixteenths) wraps: rows A-D on steps 1-4 play in order, on the grid
+    {
+        DeekoProcessor p;
+        FakeHead head;
+        head.looping = true;
+        head.loopStart = 0.0;
+        head.loopEnd = 1.0;
+        p.setPlayHead(&head);
+        p.prepareToPlay(48000, 512);
+        for (int row = 0; row < 4; ++row) setCell(p, row, row);
+        head.playing = false;
+        Run r { p, &head };
+        r.block(64);
+        head.playing = true;
+        const long long t0 = r.t;
+        const int sizes[] = { 512, 333, 71, 500 };
+        for (int i = 0; r.t - t0 < 144000; ++i) r.block((int)std::min<long long>(sizes[i % 4], 144000 - (r.t - t0)));
+        const int upper[4] = { BassDrum, Timbal1, Clave, Charleston };
+        CHECK(r.fired.size() == 24, "3 s: six loops of four steps");
+        for (size_t k = 0; k < r.fired.size(); ++k) {
+            CHECK(r.fired[k].second == upper[k % 4], "steps 1-4 in order, each loop");
+            CHECK(std::llabs(r.fired[k].first - t0 - 6000 * (long long)k) <= 1, "on the grid across the wrap");
+        }
+    }
+
+    // host_none: HOST without a DAW position (no playhead, or the standalone's, with no tempo) plays as INT
+    {
+        DeekoProcessor a, b;
+        FakeHead head;
+        head.hasTempo = false;
+        b.setPlayHead(&head);
+        for (auto* p : { &a, &b }) {
+            p->prepareToPlay(48000, 512);
+            setCell(*p, 0, 0);
+            start(*p);
+            CHECK(render(*p, 60)[0] > 0.05f, "HOST without a DAW: START plays");
+            const UiView v = viewOf(*p);
+            CHECK(v.v.running && !v.hostDriving, "view: not driven");
+        }
+    }
+
+    // host_reprepare (Review Focus 2): prepareToPlay again mid-play under HOST: the first block after it holds exactly
+    // the DAW's sixteenths in it (no extra step, no double step), and the steps carry on on the grid; at a new rate too
+    {
+        DeekoProcessor p;
+        FakeHead head;
+        p.setPlayHead(&head);
+        p.prepareToPlay(48000, 512);
+        for (int s = 0; s < 16; ++s) setCell(p, 0, s);
+        head.playing = false;
+        Run r { p, &head };
+        r.block(64);
+        head.playing = true;
+        const auto onGrid = [&](int n, const char* what) {
+            const std::vector<int> g = head.grid(n);
+            const size_t from = r.fired.size();
+            r.block(n);
+            bool ok = r.fired.size() - from == g.size();
+            for (size_t i = 0; ok && i < g.size(); ++i) ok = std::llabs(r.fired[from + i].first - (r.t - n + g[i])) <= 1;
+            if (!ok) std::printf("  %s: %zu steps, %zu expected\n", what, r.fired.size() - from, g.size());
+            CHECK(ok, what);
+            return (int)g.size();
+        };
+        for (int b = 0; b < 70; ++b) onGrid(512, "before");   // the next block holds sixteenth 6 (sample 160)
+        p.prepareToPlay(48000, 512);
+        CHECK(onGrid(512, "first block after a re-prepare, a sixteenth in it") == 1, "a sixteenth in that block");
+        p.prepareToPlay(48000, 512);
+        CHECK(onGrid(512, "first block after a re-prepare, none in it") == 0, "no sixteenth in that block");
+        for (int b = 0; b < 20; ++b) onGrid(512, "after");
+        head.sr = 44100.0;
+        p.prepareToPlay(44100, 441);
+        int steps = 0;
+        for (int b = 0; b < 100; ++b) steps += onGrid(441, b == 0 ? "first block at 44.1 kHz" : "at 44.1 kHz");
+        CHECK(steps == 8, "1 s at 44.1 kHz: 8 steps");
+    }
+
+    // state_round_trip: parameters and the bank (every slot, the playing one); a save straight after a load
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        setParam(p, "speed", 0.5f);
+        setParam(p, "volume", 0.3f);
+        setParam(p, "timesig", 2);
+        setParam(p, "sel_block1", 1);
+        setParam(p, "out_snare", 1);
+        setCell(p, 0, 2);
+        setCell(p, 2, 6);
+        push(p, { { 0, PanelEvent::SelectSlot, 0, 0, true, 4 } });
+        setCell(p, 1, 4);
+        render(p, 1);
+        CHECK(p.engine().playingSlot() == 4 && p.engine().slotSteps(0, 2) == 1u << 6, "slots set up");
+        const auto st = stateOf(p);
+        auto x = xmlOf(st);
+        CHECK(x != nullptr && x->getIntAttribute("format") == 1 && x->getStringAttribute("bank").length() == 396,
+              "format 1, the bank as 198 bytes of hex");
+        DeekoProcessor q;
+        q.prepareToPlay(48000, 512);
+        setCell(q, 5, 15);
+        render(q, 1);   // its own bank published, not yet read by a save
+        q.setStateInformation(st.getData(), (int)st.getSize());
+        CHECK(xmlOf(stateOf(q))->getStringAttribute("bank") == x->getStringAttribute("bank"), "saved again before a block: the loaded bank");
+        render(q, 1);
+        bool same = true;
+        for (int i = 0; i < p.getParameters().size(); ++i)
+            same = same && p.getParameters()[i]->getValue() == q.getParameters()[i]->getValue();
+        CHECK(same, "every parameter back");
+        CHECK(sameBank(p, q), "the bank back");
+        CHECK(xmlOf(stateOf(q))->getStringAttribute("bank") == x->getStringAttribute("bank"), "and saved the same");
+    }
+
+    // state_before_prepare: a load before prepareToPlay, then play: the loaded pattern sounds
+    {
+        DeekoProcessor src;
+        src.prepareToPlay(48000, 512);
+        setCell(src, 0, 0);
+        render(src, 1);
+        const auto st = stateOf(src);
+        DeekoProcessor q;
+        q.setStateInformation(st.getData(), (int)st.getSize());
+        CHECK(xmlOf(stateOf(q))->getStringAttribute("bank") == xmlOf(st)->getStringAttribute("bank"), "saved before prepare: the loaded bank");
+        q.prepareToPlay(48000, 512);
+        setParam(q, "seqmode", 0);
+        start(q);
+        CHECK(render(q, 60)[0] > 0.05f, "the loaded pattern sounds");
+        CHECK(q.engine().storedSteps(0) == 1, "cell A1 loaded");
+    }
+
+    // state_bad_bank and state_newer_format: the parameters load, the bank stays
+    {
+        DeekoProcessor src;
+        src.prepareToPlay(48000, 512);
+        setParam(src, "speed", 0.25f);
+        setCell(src, 3, 9);
+        render(src, 1);
+        const auto good = xmlOf(stateOf(src));
+        auto valid = good->getStringAttribute("bank");
+        const juce::String badMagic = "00" + valid.substring(2);
+        for (int k = 0; k < 4; ++k) {
+            DeekoProcessor q;
+            q.prepareToPlay(48000, 512);
+            setCell(q, 0, 1);
+            render(q, 1);
+            juce::XmlElement x(*good);
+            const char* what = "";
+            switch (k) {
+            case 0: x.setAttribute("bank", "00ff"); what = "a short bank keeps the bank"; break;
+            case 1: x.setAttribute("bank", badMagic); what = "a bad bank keeps the bank"; break;
+            case 2: x.setAttribute("bank", "not hex"); what = "a bank that isn't hex keeps the bank"; break;
+            case 3: x.setAttribute("format", 2); what = "format 2 keeps the bank"; break;
+            }
+            setState(q, x);
+            render(q, 1);
+            CHECK(q.engine().storedSteps(0) == 2 && q.engine().storedSteps(3) == 0, what);
+            CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - 0.25f) < 1e-6f, "and loads the parameters");
+        }
     }
 
     // editor: opens and closes

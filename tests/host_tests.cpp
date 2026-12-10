@@ -489,6 +489,24 @@ TEST(test_external_roll_follows_tempo)
     CHECK(a > 10 && std::abs(a - b) <= 1, "hit counts within 1");
 }
 
+// External: a Fall whose step is outside the bar (a caller counting in another time signature) wraps into it, floor-mod.
+// Under x9 the wired reset decodes QD and QA, so step 14 (1110) would play outside the bar.
+TEST(test_external_fall_outside_bar_wraps)
+{
+    Controls c = oneVoice(BassDrum, 0.5f);
+    c.timeSig = 9;
+    Host h(c, ClockSource::External);
+    std::vector<float> out(64);
+    const auto fall = [&](int step) {
+        const ClockEdge ck[] = { { 0, ClockEdge::Start }, { 1, ClockEdge::Fall, step } };
+        h.m->process(out.data(), nullptr, 64, nullptr, 0, ck, 2);
+        return h.m->currentStep();
+    };
+    CHECK(fall(14) == 5, "step 14 under x9 plays step 5, got " + std::to_string(h.m->currentStep()));
+    CHECK(fall(-1) == 8, "step -1 plays step 8, got " + std::to_string(h.m->currentStep()));
+    CHECK(fall(3) == 3, "a step inside the bar is kept");
+}
+
 // Held: the counter stays stopped (START does nothing, the DAW's edges neither), the grid still edits, a Hit sounds.
 TEST(test_held_stops_counter)
 {

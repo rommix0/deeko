@@ -139,7 +139,8 @@ void Machine::stop()
 // The DAW's CK (HostSync). A Fall is a sixteenth: the counter runs (the DAW plays), takes the time signature, is placed
 // on the edge's step and CK falls, so the step line rises. A Rise ends the step's low half (the counter counts, as the
 // clock's rise does). Stop: as STOP, with CK released (HostSync's Stop may cut a Rise). Start: the counter runs; a
-// second Start while running (HostSync reset mid-play) changes nothing.
+// second Start while running (HostSync reset mid-play) changes nothing. A Fall's step outside the bar wraps into it
+// (floor-mod): the wired reset doesn't catch every count past the bar (under x9, step 14).
 void Machine::edge(const ClockEdge& e)
 {
     if (src != ClockSource::External) return;
@@ -151,7 +152,7 @@ void Machine::edge(const ClockEdge& e)
     case ClockEdge::Fall:
         if (!running()) counter.setRunning(true);
         counter.setTimeSig(ctl.timeSig);
-        counter.place(e.step);
+        counter.place((e.step % counter.timeSig() + counter.timeSig()) % counter.timeSig());
         counter.clock(false);
         break;
     }

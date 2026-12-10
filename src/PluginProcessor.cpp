@@ -1,4 +1,7 @@
 #include "PluginProcessor.h"
+#include <cmath>
+#include <cstring>
+#include "Midi.h"
 
 using namespace deeko;
 
@@ -58,6 +61,7 @@ DeekoProcessor::DeekoProcessor()
     pTimeSig = apvts.getRawParameterValue("timesig");
     pHold = apvts.getRawParameterValue("hold");
     pSeqMode = apvts.getRawParameterValue("seqmode");
+    published = saved = machine.saveBank();
 }
 
 bool DeekoProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -92,6 +96,10 @@ void DeekoProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     if (!prepared) { DBG("Deeko: the engine didn't prepare: " << err); }
     chunk = juce::jmax(1, samplesPerBlock);
     setLatencySamples(machine.latencySamples());
+    hostRate = sampleRate;
+    hostSync.setSampleRate(sampleRate);
+    hostSync.reset();   // a re-prepare mid-play: Start again (harmless while running), the next sixteenth places the step
+    edges.assign(2 * (size_t)std::ceil(chunk / (sampleRate * 15.0 / kMaxBpm)) + 3, ClockEdge {});
 }
 
 bool DeekoProcessor::pushPanel(const PanelEvent* e, int n)
@@ -106,22 +114,68 @@ bool DeekoProcessor::pushPanel(const PanelEvent* e, int n)
 void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    midi.clear();
     buffer.clear();
     const int n = buffer.getNumSamples();
-    // Unprepared (or a host's parameter flush): silence; queued panel events wait for audio.
-    if (!prepared || n == 0 || buffer.getNumChannels() < getMainBusNumOutputChannels()) return;
+    // Unprepared (or a host's parameter flush): silence; queued panel events wait for audio, MIDI is dropped.
+    if (!prepared || n == 0 || buffer.getNumChannels() < getMainBusNumOutputChannels()) {
+        midi.clear();
+        return;
+    }
 
-    // The panel's events, all at the block's start.
+    // A bank from setStateInformation, before this block's events.
+    if (Bank b; bankIn.read(b)) machine.loadBank(b.data(), b.size());
+
+    // The panel's events at the block's start, then MIDI in offset order: a note plays its voice, a program change
+    // 0-15 picks that slot (as the panel's picker); at most kMidiMax a block.
     int nEv = 0;
     panelFifo.read(panelFifo.getNumReady()).forEach([&](int at) {
-        panelBlock[(size_t)nEv] = panelQueue[(size_t)at];
-        panelBlock[(size_t)nEv++].offset = 0;
+        events[(size_t)nEv] = panelQueue[(size_t)at];
+        events[(size_t)nEv++].offset = 0;
     });
+    for (int nMidi = 0; const auto m : midi) {
+        if (nMidi == kMidiMax) break;
+        const auto msg = m.getMessage();
+        PanelEvent e { juce::jlimit(0, n - 1, m.samplePosition), PanelEvent::Hit };
+        if (msg.isNoteOn()) e.voice = voiceForNote(msg.getNoteNumber());
+        else if (msg.isProgramChange()) {
+            e.kind = PanelEvent::SelectSlot;
+            e.slot = msg.getProgramChangeNumber();
+        } else continue;
+        if (e.voice < 0 || e.slot >= PatternBank::kSlots) continue;   // an unmapped note, a program past 16
+        events[(size_t)nEv++] = e;
+        ++nMidi;
+    }
+    midi.clear();
 
-    machine.setControls(controls());
-    // HOST follows the DAW from Task 9; until then (and with no host position) it plays as INT.
-    machine.setClockSource((int)pSeqMode->load() == 2 ? ClockSource::Held : ClockSource::Internal);
+    const Controls c = controls();
+    machine.setControls(c);
+
+    // SEQUENCER: INT, HOST (the DAW's transport once it gives a tempo and position, INT until then) or OFF.
+    const int mode = juce::jlimit(0, 2, (int)pSeqMode->load());
+    if (mode != lastMode) {
+        hostSync.reset();
+        lastMode = mode;
+    }
+    HostTime host { false, false, 0.0, 0.0, false, 0.0, 0.0 };
+    if (auto* head = mode == 1 ? getPlayHead() : nullptr)
+        if (const auto pos = head->getPosition()) {
+            const auto bpm = pos->getBpm();
+            const auto ppq = pos->getPpqPosition();
+            host = { bpm.hasValue() && ppq.hasValue(), pos->getIsPlaying(), ppq.orFallback(0.0), bpm.orFallback(0.0),
+                     false, 0.0, 0.0 };
+            if (const auto loop = pos->getLoopPoints(); loop.hasValue() && pos->getIsLooping()) {
+                host.looping = true;
+                host.loopStart = loop->ppqStart;
+                host.loopEnd = loop->ppqEnd;
+            }
+        }
+    const bool valid = host.valid && std::isfinite(host.ppq) && std::isfinite(host.bpm) && host.bpm > 0.0;
+    // Once the DAW drives, HOST stays External: a block without a position carries on at the last tempo (HostSync).
+    const bool external = mode == 1 && (valid || machine.clockSource() == ClockSource::External);
+    machine.setClockSource(mode == 2 ? ClockSource::Held : external ? ClockSource::External : ClockSource::Internal);
+    // CK's low fraction at the DAW's sixteenth (the previous tempo while it gives none).
+    const double ms = valid ? 15000.0 / host.bpm : hostSync.stepMs();
+    const double lowFrac = ms > 0.0 ? clockShape(rotationFor(ms)).lowFrac : 0.5;
 
     // Main plus each voice switched to OWN whose output the DAW has enabled; the others stay in Main.
     float* const mainOut = getBusBuffer(buffer, false, 0).getWritePointer(0);
@@ -131,11 +185,26 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
             && bus->getNumberOfChannels() == 2 && getChannelIndexInProcessBlockBuffer(false, v + 1, 1) < buffer.getNumChannels())
             own[v] = getBusBuffer(buffer, false, v + 1).getWritePointer(0);
 
-    // A block longer than prepareToPlay announced is played in prepared-size pieces.
-    for (int at = 0; at < n; at += chunk) {
+    // A block longer than prepareToPlay announced is played in prepared-size pieces, each with its events and edges.
+    const double pps = valid ? host.bpm / 60.0 / hostRate : 0.0;   // quarter notes a sample
+    for (int at = 0, e = 0; at < n; at += chunk) {
+        const int len = juce::jmin(chunk, n - at);
+        int nCk = 0;
+        if (external) {
+            HostTime h = host;
+            if (valid && at > 0) {   // the DAW's position at this piece, wrapped as the DAW loops
+                h.ppq += at * pps;
+                if (h.looping && h.loopEnd > h.loopStart && host.ppq < h.loopEnd && h.ppq >= h.loopEnd)
+                    h.ppq = h.loopStart + std::fmod(h.ppq - h.loopEnd, h.loopEnd - h.loopStart);
+            }
+            nCk = hostSync.process(len, h, c.timeSig, lowFrac, edges.data(), (int)edges.size());
+            machine.setStepMs(hostSync.stepMs());   // the roll's ganged half moves only when it changes
+        }
+        const int e0 = e;
+        for (; e < nEv && events[(size_t)e].offset < at + len; ++e) events[(size_t)e].offset -= at;
         float* ownAt[kVoices];
         for (int v = 0; v < kVoices; ++v) ownAt[v] = own[v] ? own[v] + at : nullptr;
-        machine.process(mainOut + at, ownAt, juce::jmin(chunk, n - at), panelBlock.data(), at == 0 ? nEv : 0);
+        machine.process(mainOut + at, ownAt, len, events.data() + e0, e - e0, edges.data(), nCk);
     }
 
     // The same mono signal on every channel of a bus, scaled for headroom.
@@ -147,19 +216,51 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     finish(0);
     for (int v = 0; v < kVoices; ++v) if (own[v] != nullptr) finish(v + 1);
 
-    view.write({ machine.view(), false, 15000.0 / clockShape(pSpeed->load()).periodMs });
+    const bool driving = machine.clockSource() == ClockSource::External && hostSync.stepMs() > 0.0;
+    view.write({ machine.view(), driving, 15000.0 / (driving ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs) });
+    if (const Bank b = machine.saveBank(); b != published) {
+        published = b;
+        bankOut.write(b);
+    }
 }
 
-// Task 9 adds the pattern bank to the saved state.
+// The APVTS state, plus the bank (saveBank's block as hex) and the format.
 void DeekoProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, dest);
+    bankOut.read(saved);   // newer from the audio thread, if any
+    auto state = apvts.copyState();
+    state.setProperty("bank", juce::String::toHexString(saved.data(), (int)saved.size(), 0), nullptr);
+    state.setProperty("format", kFormat, nullptr);
+    if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }
 
+// The parameters always; the bank unless it is bad or the format is newer than this build's (then the bank is kept).
 void DeekoProcessor::setStateInformation(const void* data, int size)
 {
     auto xml = getXmlFromBinary(data, size);
-    if (xml != nullptr && xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+    if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
+    auto state = juce::ValueTree::fromXml(*xml);
+    const int format = state.getProperty("format", kFormat);
+    const juce::String hex = state.getProperty("bank").toString();
+    state.removeProperty("bank", nullptr);
+    state.removeProperty("format", nullptr);
+    apvts.replaceState(state);
+    if (format > kFormat) {
+        DBG("Deeko: a newer state (format " << format << "): the parameters loaded, the patterns kept");
+        return;
+    }
+    if (hex.isEmpty()) return;   // no bank saved
+    juce::MemoryBlock mb;
+    mb.loadFromHexString(hex);
+    PatternBank check;
+    if (mb.getSize() != kBankBytes || !deeko::loadBank(check, static_cast<const uint8_t*>(mb.getData()), mb.getSize())) {
+        DBG("Deeko: the saved patterns are damaged: the current ones kept");
+        return;
+    }
+    bankOut.read(saved);   // drop a snapshot from before this load, so a save before the next block has the loaded bank
+    std::memcpy(saved.data(), mb.getData(), kBankBytes);
+    if (prepared) bankIn.write(saved);   // applied at the next block's start
+    else machine.loadBank(saved.data(), saved.size());   // no audio running
 }
 
 // A placeholder until the panel (Task 10).

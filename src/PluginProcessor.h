@@ -1,9 +1,11 @@
-// The plugin and standalone app: parameters -> Controls each block, the panel's events through a FIFO, Main plus
-// twelve voice outputs, the view published for the editor.
+// The plugin and standalone app: parameters -> Controls each block, the panel's events through a FIFO, MIDI notes and
+// program changes, the DAW's transport under HOST, Main plus twelve voice outputs, the view published for the editor,
+// the saved state (parameters and the pattern bank).
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <array>
 #include <atomic>
+#include <vector>
 #include "Handoff.h"
 #include "Machine.h"
 
@@ -13,7 +15,8 @@ struct UiView { deeko::PanelView v; bool hostDriving; double bpm; };
 class DeekoProcessor : public juce::AudioProcessor
 {
 public:
-    // Every output (Main and each OWN bus): the 1.195 peak of all twelve struck at once lands at 0.884, under -1 dBFS.
+    // Every output (Main and each OWN bus): all twelve struck at once, every level and VOLUME at 1, peak at 1.142
+    // unscaled (measured), so Main at 0.845 (-1.46 dBFS).
     static constexpr float kOutputScale = 0.74f;
 
     DeekoProcessor();
@@ -43,6 +46,8 @@ public:
     // Panel interface (message thread). pushPanel: false if the FIFO can't take them all (nothing queued).
     bool pushPanel(const deeko::PanelEvent* e, int n);
     bool readView(UiView& v) { return view.read(v); }   // true if newer than the last read
+    // Tests only, on the thread that calls processBlock (lastTriggers: the last prepared-size piece of the block).
+    const deeko::Machine& engine() const { return machine; }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -52,14 +57,32 @@ private:
     deeko::Controls controls() const;
 
     deeko::Machine machine;
-    bool prepared = false;
+    std::atomic<bool> prepared { false };
     int chunk = 512;                                     // the prepared block size: longer blocks are split
+    double hostRate = 48000.0;
 
     // Panel events: one writer (message thread), one reader (audio thread).
     static constexpr int kPanelQueue = 256;
     juce::AbstractFifo panelFifo { kPanelQueue + 1 };   // an AbstractFifo holds one less than its size
     std::array<deeko::PanelEvent, kPanelQueue + 1> panelQueue {};
-    std::array<deeko::PanelEvent, kPanelQueue> panelBlock {};
+    // A block's events: the panel's at offset 0, then up to kMidiMax MIDI notes and program changes (extras dropped).
+    static constexpr int kMidiMax = 256;
+    std::array<deeko::PanelEvent, kPanelQueue + kMidiMax> events {};
+
+    // HOST: the DAW's sixteenths as CK edges. Room for the prepared block at kMaxBpm; past it HostSync drops edges and
+    // re-derives the position next block.
+    static constexpr double kMaxBpm = 2000.0;
+    deeko::HostSync hostSync;
+    std::vector<deeko::ClockEdge> edges;                 // sized in prepareToPlay
+    int lastMode = -1;
+
+    // The bank across threads: the audio thread publishes it after a block that changed it; getStateInformation reads
+    // the newest. setStateInformation hands a loaded bank to the audio thread for the next block's start.
+    static constexpr int kFormat = 1;
+    using Bank = std::array<uint8_t, deeko::kBankBytes>;
+    deeko::TripleBuffer<Bank> bankOut, bankIn;
+    Bank published {};                                   // audio thread: the last bank written to bankOut
+    Bank saved {};                                       // message thread: the newest bank it knows
 
     deeko::TripleBuffer<UiView> view;
 

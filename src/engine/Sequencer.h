@@ -21,6 +21,7 @@ public:
     void resync(bool ck);           // the CK level after a clock restart: while running it counts nothing
     void place(int step);           // HOST: loads the count (0-15) with no edge; the wired reset still acts on it
     int step() const { return running ? ci101.q : -1; } // 0-15, -1 when stopped
+    int timeSig() const { return sig; }
     uint16_t stepLines() const;     // bit k = step line A(k+1) high; 0xFFFF under HOLD, even when stopped
 
 private:
