@@ -178,6 +178,8 @@ offset) used in HOST, and a clock-held state for OFF. Test-first in `engine_test
     nothing to measure. Builder's call; the cost is measured and reported (below).
 - **Headroom:** all twelve struck at once with every level and VOLUME at 1 peaks at 1.195. Every output is scaled by
   0.75 so that case peaks near -1 dBFS (builder confirms the figure). Main's sound is otherwise unchanged.
+  *Superseded by "Calls made during the build" (Task 8): the scale is 0.74; that case measured 1.142 unscaled, Main
+  0.845 (-1.46 dBFS).*
 - `setLatencySamples(machine.latencySamples())` after `prepare` so the DAW aligns the audio.
 
 **Engine change:** `Machine::process` takes the per-voice OWN flags and up to twelve output pointers. Test-first: with
@@ -207,7 +209,9 @@ noise voice in Main (designer's call; the engine isn't changed for it).
   combined with the sequencer's line (the higher of the two). Test: a MIDI hit nulls within -60 dB of the same voice
   fired alone by the sequencer at the same step length.
 - **Program change** 0-15 (shown 1-16) on any channel picks that pattern slot, exactly as the panel's picker
-  (`SelectSlot`: at the bar's end while running, at once while stopped).
+  (`SelectSlot`: at the bar's end while running, at once while stopped). In the VST3, which has no program-change
+  event, the host's program change reaches the same path through sixteen programs (see the Final rulings in "Calls
+  made during the build").
 - Up to 256 MIDI events per block; extras dropped. `kMaxFired` (1024) stays, so a MIDI flood can't push out a step.
 
 **Engine change:** a `PanelEvent` (or sibling event) kind for a voice hit, in the same offset-ordered queue.
@@ -236,7 +240,8 @@ noise voice in Main (designer's call; the engine isn't changed for it).
 
 - Re-preparing while running advances the counter one step (the clock's power-up edge): skip that first edge. Test.
 - `process()` before `prepare()`: the processor outputs silence until prepared. Test in `processor_smoke`.
-- The full-scale clip at 1.195: the 0.75 output scale above.
+- The full-scale clip at 1.195: the 0.75 output scale above. *Superseded by the Calls (Task 8): 0.74; measured 1.142
+  unscaled, Main 0.845 (-1.46 dBFS).*
 - `REMOVE_ITEM ... ${CMAKE_SOURCE_DIR}/src/engine/KernelsNone.cpp` and the other `CMAKE_SOURCE_DIR` uses in the engine's
   CMake: `CMAKE_CURRENT_SOURCE_DIR`, so the engine builds inside the plugin's project.
 - `Machine::capHits()` reads plain counters: the panel doesn't show it; it stays a test and tool read.
@@ -295,7 +300,7 @@ enters `Machine` (as long as the tests above hold).
 - A 0.75 scale on every output for headroom.
 - The dim state for set cells whose lamp is off.
 - MIDI hits use the voice's own trigger pulse, combined with the sequencer's by taking the higher.
-- Program change picks pattern slots; slots are not a parameter.
+- Program change picks pattern slots; slots are not a parameter. *Overridden in the VST3 by the Final review's sixteen programs (Calls made during the build).*
 - Two-click COPY on the pattern picker.
 - Defaults: SPEED at the sale video's grid, levels at 1, VOLUME 0.7, upper selects on, HOST.
 
@@ -311,6 +316,7 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 - The test "a hit ignores the select" compares by peak and RMS within 0.5 dB, plus a -60 dB null on the ringers' second hit, not a whole-render null. Why: a released input rests at 0 V before its first hit, and noise and TRIANGLE phase follow wake history; exactness would move the golden. If wrong: a first-hit difference under 0.05 dB peak goes unguarded.
 - **The -60 dB MIDI-hit null holds for a pressed voice only.** A released voice's first hit is about -47 dB against the selected case (peak within 0.04 dB). The spec's -60 dB figure was written for the pressed case.
 - The hit's pulse under External uses the clock shape for the DAW's step length, guarded before the host sets it. If wrong: HOST hits use SPEED's pulse length.
+- The hit-against-sequencer null measured at an off-row SPEED (0.9046, between the speed table's rows): -149.3 dB at worst. So the table's interpolation gives the hit the sequencer's own pulse length there too.
 
 **Task 4 (host sync)**
 - No RED run: the code was written before the tests and accepted, with the reviewer asked to judge whether each test would catch a wrong version. If wrong: a test that can't fail guards nothing. The review found three of four named wrong versions passed, and the tests were rewritten.
@@ -319,11 +325,19 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 
 **Task 5 (external clock in the engine)**
 - Under External the panel's START and STOP do nothing; a fall while stopped starts the counter; a time-signature change lands at the next fall; prepare() under External releases CK. If wrong: a panel START in HOST is ignored where a user might expect it to start.
+- A fall whose step lies outside the bar wraps into it by floor-mod (under x9, step 14 plays step 5; step -1 plays step 8): the wired reset doesn't catch every count past the bar. The processor passes the same time signature to HostSync and Machine. If wrong: a stray step at a bar's end after a time-signature change.
+- The counter's step read 0 between a Start edge and the first fall, so a panel reading it would light step 1 before it played; Task 10 worked around it in the editor. Resolved by the Final ruling on the latched step: the view's step stays -1 until the first step's line rises, and the workaround is gone.
 - The roll-follows-tempo test aligns the DAW's start to INT's first step. The roll's count moves by about 2 with its timer's phase, and a wrong ganged half gives 25 against 191. If wrong: a 1-2 hit drift in the roll goes unguarded.
+
+**Tasks 5 to 6 (tests)**
+- The test helpers `RollStats`, `rollStats` and `nullDb`, written twice by hand in `host_tests.cpp` and `voice_tests.cpp`, moved to `tests/test_util.h`.
 
 **Task 6 (OWN outputs)**
 - The quiet skip parks a copy within 2^-24 V of its DC point. Why: C640 settles with a time constant near 0.5 s, so exact silence never comes. Nulls were measured with it on (-106 to -153 dB). If wrong: a step under -140 dBFS when a copy parks.
 - Main plus the OWN outputs is not exactly the full mix: each OWN voice gets its own output stage and Tr634 is nonlinear. By design, as the spec says. If wrong: nothing audible; summing OWN buses in a DAW is slightly cleaner than Main.
+
+**Task 7 (pattern handoff and the view)**
+- The plan's torn-struct test for the triple buffer used a `Pair{int,int}`, which a 64-bit move copies whole, so it couldn't see a tear. It was widened to a 32-int payload (the buffer carries the 198-byte bank); the new test fails 3 runs of 3 against a naive single slot.
 
 **Task 8 (processor)**
 - kOutputScale stays at 0.74 though the all-twelve peak measured 1.142 unscaled (Main 0.845, -1.46 dBFS), not piece 2's 1.195. Why: level is the user's ear call at the try-out. If wrong: Main is 0.4 dB quieter than it could be.
@@ -341,9 +355,14 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 - No genuine RED for cpu_report: it measures and passed first run. Accepted for a measurement guard.
 - **Four OWN's slowest 512-sample block (10.8-11.0 ms) exceeds the 10.67 ms budget while its average stays under the 0.9 guard (0.82-0.83).** The spec guards only the busy average for four OWN, not the worst block. A DAW may glitch on that block at 512; larger buffers help.
 
+**Final review**
+- **Sixteen programs.** VST3 has no program-change event: a host sends program change to a parameter flagged kIsProgramChange, which JUCE's VST3 wrapper makes only when `getNumPrograms()` > 1. So the processor exposes sixteen programs, "Pattern 1" to "Pattern 16". `setCurrentProgram(i)` (any thread; 0-15, others ignored) stores a request that the next block turns into a `SelectSlot` at offset 0, the panel's and MIDI's path (at the bar's end while running). `getCurrentProgram()` is the playing slot as last published with the view. The raw MIDI program change stays for the standalone. This overrides the designer's call "slots are not a parameter" (not the user's), because the Done list needs program change in FL Studio. If wrong: a host-visible program list the user may not want; removable before the first VST3 ships.
+- **The panel's step is latched with the sound.** The counter counts on CK's rise, but step k's line and trigger come at the next fall, so a view reading the counter ran about (1 - low fraction) of a step ahead, about 80% at the default SPEED (Task 7's ruling assumed the counter was the playing step). `PanelView::step` is now the counter's step taken whenever the gated CK is low (the step's line up): checked every simulation sample, so it moves exactly as the line rises, for INT's clock, a HOST fall, or a START while CK is low. It is -1 while stopped and from a START until the first step's line rises. `currentStep()` stays the counter (tests and the golden use it).
+- A panel reopened with no audio running shows the last view read (the processor keeps it), and `prepareToPlay` publishes one. A step key's down or up that the full panel queue refuses leaves the key as it was, so its down and up stay paired. `prepareToPlay` with a sample rate or block size <= 0 leaves the processor unprepared (silent).
+
 ## Results
 
-Measured on the final code, 2026-12-09. CPU: 48 kHz, 512-sample blocks, all twelve voices struck every step, through the processor.
+Measured on the code before the final review's fixes, 2026-12-09 (Task 12). CPU: 48 kHz, 512-sample blocks, all twelve voices struck every step, through the processor. Each figure is from one `processor_smoke` run; inside a run, busy is the best of three passes and the slowest block is each block's minimum over the three, then the maximum over blocks. Figures spread between runs by up to about 0.07 busy and 1 ms: Linux Main only measured 0.657 / 9.29 ms in Task 11 and 0.585 / 8.33 ms in Task 12. The final fixes' runs are in the last line below.
 
 | Case | Windows busy | Windows slowest 512 | Linux busy | Linux slowest 512 |
 |---|---|---|---|---|
@@ -355,7 +374,8 @@ The budget for a 512 block is 10.67 ms. Busy is a multiple of real time on one c
 
 - Main only meets the guard (worst block under budget). Four OWN passes its busy guard but its slowest block is over budget (see above). Twelve OWN is reported only (user's call: "a few at a time").
 - Engine figures from Task 6 (OWN outputs added): Main-only unchanged, busy 0.579-0.586 against 0.583-0.587 before; idle 0.095 against 0.093-0.094. Four OWN busy 0.802, twelve OWN 1.245, idle twelve OWN 0.098.
-- Tests: `engine_tests` 167 tests, ALL PASS on Windows (Release) and Linux (129 after piece 4). `processor_smoke` ALL PASS on both (it prints no count). Linux ran under xvfb.
+- Tests: `engine_tests` 168 tests after the final fixes (167 at Task 12), ALL PASS on Windows (Release) and Linux. `processor_smoke` ALL PASS on both (it prints no count). Linux ran under xvfb.
 - The golden hashes did not move (`test_machine_golden` ok on both).
-- All twelve struck at once: unscaled peak 1.142; Main with the 0.74 scale 0.845 (-1.46 dBFS). BASS DRUM alone: OWN peak equals Main peak (+0.00 dB). A MIDI note 36 at sample 300 starts at onset 361 (latency 60 samples).
+- All twelve struck at once: unscaled peak 1.142; Main with the 0.74 scale 0.845 (-1.46 dBFS). BASS DRUM alone: OWN peak equals Main peak (0.1332 both, +0.00 dB). A MIDI note 36 at sample 300 starts at onset 361 (latency 60 samples), in INT and in OFF. Each confirmed from `processor_smoke`'s printout on Windows and Linux in the final fixes' runs.
+- The final fixes' runs (one each): Windows Main only 0.591 / 8.42 ms, four OWN 0.824 / 10.98 ms, twelve OWN 1.268 / 15.67 ms; Linux Main only 0.556 / 7.83 ms, four OWN 0.803 / 10.53 ms, twelve OWN 1.268 / 15.65 ms. Within the spread above; the fixes add no per-sample work beyond one branch.
 - Not verified: the GUI by ear and eye in a DAW, FL Studio, the sound of HOST sync and MIDI hits, the panel's look. **Done is the user's try-out** (see "Verification and done"); it has not happened yet.
