@@ -129,6 +129,8 @@ judged by the user from screenshots:
 | `seqmode` | Sequencer | INT, HOST, OFF | HOST |
 | `out_<voice>` (12) | <Name> Output | MAIN, OWN | MAIN |
 
+*Superseded by the sections change (2026-12-09-sections-design.md): `level_a`..`level_f` became `level_<voice>` (12, "<Name> Level", default 1); `sel_<voice>` is "<Name> On", on for all twelve; `out_<voice>` defaults to OWN.*
+
 `<voice>` IDs: `bassdrum`, `block1`, `timbale1`, `block2`, `clave`, `triangle`, `hihat`, `timbale2`, `snare`,
 `cymbal2`, `cymbal1`, `rollingdrum`. The panel's buttons (steps, CANCELs, START/STOP, slots) are not parameters.
 
@@ -176,6 +178,7 @@ offset) used in HOST, and a clock-held state for OFF. Test-first in `engine_test
   call to skip a copy's steps while its voice and output are both at rest.
   - This replaces the "measure the preamp's colour first" step offered in conversation: the copy is exact, so there is
     nothing to measure. Builder's call; the cost is measured and reported (below).
+- *Superseded by the sections change (2026-12-09-sections-design.md): OWN carries the voice's own fader and VOLUME. The output-stage copies are gone: an OWN voice goes through a closed-form linear tap of the stage (its small-signal gain and C669's and C640's corners), then its own resampler. The tap leaves out Tr634's nonlinearity.*
 - **Headroom:** all twelve struck at once with every level and VOLUME at 1 peaks at 1.195. Every output is scaled by
   0.75 so that case peaks near -1 dBFS (builder confirms the figure). Main's sound is otherwise unchanged.
   *Superseded by "Calls made during the build" (Task 8): the scale is 0.74; that case measured 1.142 unscaled, Main
@@ -218,7 +221,7 @@ noise voice in Main (designer's call; the engine isn't changed for it).
 
 ## State
 
-- `getStateInformation`: the APVTS state plus `bank` (the 198-byte `saveBank()` block as hex) and `format` = 1.
+- `getStateInformation`: the APVTS state plus `bank` (the 198-byte `saveBank()` block as hex) and `format` = 1. *Superseded by the sections change (2026-12-09-sections-design.md): the bank is version 2 (twelve rows a slot, 390 bytes) and `format` = 2; a format-1 state, or one with no format, is refused whole (nothing was saved in format 1: the user's "not yet").*
 - `setStateInformation`: parameters via `apvts.replaceState`; the bank via `loadBank`. A bad block keeps the current
   bank (and logs). A newer `format` loads the parameters and leaves the bank untouched.
 - **Threads:** `saveBank`/`loadBank` aren't safe beside `process()` (piece 3). The audio thread publishes a bank
@@ -231,7 +234,7 @@ noise voice in Main (designer's call; the engine isn't changed for it).
 
 - After each block the audio thread publishes what the panel draws: the six rows' lamps and stored steps, the current
   step, the playing and pending slots, the sixteen slots' "has any step" flags, whether the host drives, the host
-  tempo. A triple buffer (or atomics; builder's call). The editor reads it on a 30 Hz timer.
+  tempo. A triple buffer (or atomics; builder's call). The editor reads it on a 30 Hz timer. *Superseded by the sections change (2026-12-09-sections-design.md): twelve rows' lamps and stored steps.*
 - Panel buttons go to the audio thread through a lock-free FIFO (`juce::AbstractFifo`, 256 events), drained at offset
   0 of the next block.
 - Nothing else crosses threads except parameter atomics.
@@ -282,6 +285,7 @@ noise voice in Main (designer's call; the engine isn't changed for it).
   - **User's call (2026-12-09): "A few at a time."** Guarded in `processor_smoke`: four voices OWN (one from each of
     four rows) with the busy pattern stays under real time (busy <= 0.9 of a core, about 0.82 expected). Its slowest
     512-sample block (about 10.5 ms expected against 10.67) is reported, not guarded. All twelve OWN is reported only.
+  - *Superseded by the sections change (2026-12-09-sections-design.md): the copies are gone; each OWN voice costs about 0.024 of a core (its resampler; the tap is a few flops). Twelve OWN measures 0.86-0.90 busy and is guarded at 1.0; the four-OWN run and its guard are gone. Twelve OWN's slowest 512 block, 11.5-11.9 ms, is over budget and reported only (user, 2026-12-10: "Leave it for now").*
   - The builder skips an OWN copy and its resampler while the voice is at rest and the resampler's history is silent
     (exact: they would output the rest value), so OWN voices that aren't sounding cost almost nothing.
 - **The dim "set but unlit" state** departs from the real unit's lamps; the user may want it as drawn.
@@ -296,13 +300,13 @@ enters `Machine` (as long as the tests above hold).
 
 - HOST counts sixteenths at every time signature; the counter's step is the DAW's sixteenth mod the time signature.
 - HOST drives CK with the clock circuit's low fraction at that step length, and the roll from the matching rotation.
-- OWN voices run a copy of the output stage, not a measured linear tap.
+- OWN voices run a copy of the output stage, not a measured linear tap. *Superseded by the sections change (2026-12-09-sections-design.md): a linear tap (the user's "cheaper taps").*
 - A 0.75 scale on every output for headroom. (Superseded: 0.74; see "Calls made during the build".)
 - The dim state for set cells whose lamp is off.
 - MIDI hits use the voice's own trigger pulse, combined with the sequencer's by taking the higher.
 - Program change picks pattern slots; slots are not a parameter. *Overridden in the VST3 by the Final review's sixteen programs (Calls made during the build).*
 - Two-click COPY on the pattern picker.
-- Defaults: SPEED at the sale video's grid, levels at 1, VOLUME 0.7, upper selects on, HOST.
+- Defaults: SPEED at the sale video's grid, levels at 1, VOLUME 0.7, upper selects on, HOST. *Superseded by the sections change (2026-12-09-sections-design.md): every voice on, every output OWN.*
 
 ## Calls made during the build
 
@@ -312,9 +316,9 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 - HostSync's low fraction comes from the clock circuit's shape at the DAW's current tempo, worked out by the caller before the block. Why: the tempo is known before the block, so no lag. If wrong: the rise lands at a slightly wrong point for one block after a tempo change. Inaudible, since the trigger starts at the fall.
 
 **Task 3 (MIDI hits)**
-- A released voice stays connected at the line's rest level after a hit's pulse, until it sleeps. Why: the spec says a hit sounds whatever the select is, and the literal reading leaves the input cap charged, so every hit after the first was silent (-79 to -115 dB). If wrong: one extra 50 ms wake per hit on a released voice, and a free-running voice rests at the line's low level.
-- The test "a hit ignores the select" compares by peak and RMS within 0.5 dB, plus a -60 dB null on the ringers' second hit, not a whole-render null. Why: a released input rests at 0 V before its first hit, and noise and TRIANGLE phase follow wake history; exactness would move the golden. If wrong: a first-hit difference under 0.05 dB peak goes unguarded.
-- **The -60 dB MIDI-hit null holds for a pressed voice only.** A released voice's first hit is about -47 dB against the selected case (peak within 0.04 dB). The spec's -60 dB figure was written for the pressed case.
+- A released voice stays connected at the line's rest level after a hit's pulse, until it sleeps. Why: the spec says a hit sounds whatever the select is, and the literal reading leaves the input cap charged, so every hit after the first was silent (-79 to -115 dB). If wrong: one extra 50 ms wake per hit on a released voice, and a free-running voice rests at the line's low level. *Superseded by the sections change (2026-12-09-sections-design.md): an off voice ignores MIDI (the user's "Off mutes MIDI too"), so this tail is gone.*
+- The test "a hit ignores the select" compares by peak and RMS within 0.5 dB, plus a -60 dB null on the ringers' second hit, not a whole-render null. Why: a released input rests at 0 V before its first hit, and noise and TRIANGLE phase follow wake history; exactness would move the golden. If wrong: a first-hit difference under 0.05 dB peak goes unguarded. *Superseded by the sections change (2026-12-09-sections-design.md): it became `test_off_mutes_hit`.*
+- **The -60 dB MIDI-hit null holds for a pressed voice only.** A released voice's first hit is about -47 dB against the selected case (peak within 0.04 dB). The spec's -60 dB figure was written for the pressed case. *Superseded by the sections change (2026-12-09-sections-design.md): an off voice's hit is silent, so there is no released case.*
 - The hit's pulse under External uses the clock shape for the DAW's step length, guarded before the host sets it. If wrong: HOST hits use SPEED's pulse length.
 - The hit-against-sequencer null measured at an off-row SPEED (0.9046, between the speed table's rows): -149.3 dB at worst. So the table's interpolation gives the hit the sequencer's own pulse length there too.
 
@@ -333,8 +337,8 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 - The test helpers `RollStats`, `rollStats` and `nullDb`, written twice by hand in `host_tests.cpp` and `voice_tests.cpp`, moved to `tests/test_util.h`.
 
 **Task 6 (OWN outputs)**
-- The quiet skip parks a copy within 2^-24 V of its DC point. Why: C640 settles with a time constant near 0.5 s, so exact silence never comes. Nulls were measured with it on (-106 to -153 dB). If wrong: a step under -140 dBFS when a copy parks.
-- Main plus the OWN outputs is not exactly the full mix: each OWN voice gets its own output stage and Tr634 is nonlinear. By design, as the spec says. If wrong: nothing audible; summing OWN buses in a DAW is slightly cleaner than Main.
+- The quiet skip parks a copy within 2^-24 V of its DC point. Why: C640 settles with a time constant near 0.5 s, so exact silence never comes. Nulls were measured with it on (-106 to -153 dB). If wrong: a step under -140 dBFS when a copy parks. *Superseded by the sections change (2026-12-09-sections-design.md): the copies are gone; a tap is quiet when its voice is still and its last two stages are within kQuietVolts.*
+- Main plus the OWN outputs is not exactly the full mix: each OWN voice gets its own output stage and Tr634 is nonlinear. By design, as the spec says. If wrong: nothing audible; summing OWN buses in a DAW is slightly cleaner than Main. *Superseded by the sections change (2026-12-09-sections-design.md): an OWN voice goes through a linear tap, so the OWN outputs are slightly cleaner than Main, still by design.*
 
 **Task 7 (pattern handoff and the view)**
 - The plan's torn-struct test for the triple buffer used a `Pair{int,int}`, which a 64-bit move copies whole, so it couldn't see a tear. It was widened to a 32-int payload (the buffer carries the 198-byte bank); the new test fails 3 runs of 3 against a naive single slot.
@@ -353,7 +357,7 @@ Rulings taken while building, by task. Each says why, and what it costs if wrong
 **Task 11 (CPU guards and icon)**
 - check_icon.py's 16 px lit-share threshold went from 10% to 2% (orange keys on a 3x3 grid). The frame-difference test is the real check. If wrong: a washed-out 16 px frame passes.
 - No genuine RED for cpu_report: it measures and passed first run. Accepted for a measurement guard.
-- **Four OWN's slowest 512-sample block (10.8-11.0 ms) exceeds the 10.67 ms budget while its average stays under the 0.9 guard (0.82-0.83).** The spec guards only the busy average for four OWN, not the worst block. A DAW may glitch on that block at 512; larger buffers help.
+- **Four OWN's slowest 512-sample block (10.8-11.0 ms) exceeds the 10.67 ms budget while its average stays under the 0.9 guard (0.82-0.83).** The spec guards only the busy average for four OWN, not the worst block. A DAW may glitch on that block at 512; larger buffers help. *Superseded by the sections change (2026-12-09-sections-design.md): the four-OWN run and its guard are gone; twelve OWN is guarded at busy <= 1.0, its slowest block reported only.*
 
 **Final review**
 - **Sixteen programs.** VST3 has no program-change event: a host sends program change to a parameter flagged kIsProgramChange, which JUCE's VST3 wrapper makes only when `getNumPrograms()` > 1. So the processor exposes sixteen programs, "Pattern 1" to "Pattern 16". `setCurrentProgram(i)` (any thread; 0-15, others ignored) stores a request that the next block turns into a `SelectSlot` at offset 0, the panel's and MIDI's path (at the bar's end while running). `getCurrentProgram()` is the playing slot as last published with the view. The raw MIDI program change stays for the standalone. This overrides the designer's call "slots are not a parameter" (not the user's), because the Done list needs program change in FL Studio. If wrong: a host-visible program list the user may not want; removable before the first VST3 ships.
@@ -379,3 +383,5 @@ The budget for a 512 block is 10.67 ms. Busy is a multiple of real time on one c
 - All twelve struck at once: unscaled peak 1.142; Main with the 0.74 scale 0.845 (-1.46 dBFS). BASS DRUM alone: OWN peak equals Main peak (0.1332 both, +0.00 dB). A MIDI note 36 at sample 300 starts at onset 361 (latency 60 samples), in INT and in OFF. Each confirmed from `processor_smoke`'s printout on Windows and Linux in the final fixes' runs.
 - The final fixes' runs (one each): Windows Main only 0.591 / 8.42 ms, four OWN 0.824 / 10.98 ms, twelve OWN 1.268 / 15.67 ms; Linux Main only 0.556 / 7.83 ms, four OWN 0.803 / 10.53 ms, twelve OWN 1.268 / 15.65 ms. Within the spread above; the fixes add no per-sample work beyond one branch.
 - Not verified: the GUI by ear and eye in a DAW, FL Studio, the sound of HOST sync and MIDI hits, the panel's look. **Done is the user's try-out** (see "Verification and done"); it has not happened yet.
+
+*Superseded by the sections change (2026-12-09-sections-design.md): with the taps, Main only measures 0.59-0.60 busy / 8.6-8.7 ms on Windows and 0.56-0.61 / 8.3-9.0 ms on Linux, and twelve OWN 0.88-0.89 / 11.7-11.9 ms and 0.86-0.90 / 11.5-11.8 ms; four OWN is no longer run. The golden hashes were re-pinned (MSVC 0x2f46f67aeade9644, GCC 0x15466706e4db83db) and engine_tests has 179 tests. Figures in that spec's "Results".*

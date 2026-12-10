@@ -1,6 +1,8 @@
 # Deeko: a section per sound (design)
 
-Status: approved by the user, 2026-12-09 ("Approve, build it"). Changes piece 5 (`2026-12-09-app-design.md`) on branch `app`, before anything ships.
+Status: approved by the user, 2026-12-09 ("Approve, build it"). **Built** on branch `app` (8b22f1d..5b68db9, then the
+final review's fixes), **awaiting the user's try-out.** Changes piece 5 (`2026-12-09-app-design.md`) on branch
+`app`, before anything ships.
 
 ## Why
 
@@ -184,3 +186,161 @@ Engine tests come first, test-first.
 - **The tap is linear.** If wrong: a separate output sounds slightly cleaner than the same voice in Main on loud hits.
 - **The CPU guard is the busy average; the worst block is reported, not guarded.** If it's over the budget, you choose
   the fix.
+
+## The user's calls
+
+- **"Twelve rows only"** (2026-12-09): no six-row mode behind a switch.
+- **Cheaper taps** (2026-12-09): an OWN voice through a linear model of the output stage, over keeping a copy of the
+  stage per voice.
+- **"Off mutes MIDI too"** (2026-12-09): an off voice ignores MIDI notes, so piece 5's released-voice tail went.
+- **"not yet"** (2026-12-09), asked whether anything was saved during the try-out: nothing was, so a version-1 bank and a
+  format-1 state are refused, not converted.
+- **"they sound the same"** (2026-12-10), on `reference/ComputeRhythm/renders/sections/ab_pattern.wav` (the sale bar,
+  before then after Task 1, three times, peak-matched).
+- **"Leave it for now"** (2026-12-10), on twelve OWN's busiest 512 block (11.7 ms against 10.67). Revisit after the
+  try-out.
+
+## Calls made during the build
+
+Rulings taken while building, by task (the ledger: `.superpowers/sdd/2026-12-09-sections/progress.md`; the task
+reports beside it have the rest). Each says why, and what it costs if wrong.
+
+**Method**
+- Built subagent-driven, as the user chose for piece 5 ("go with the subagent approach"). If wrong: more review seats
+  than wanted.
+
+**Task 1 (engine to twelve rows)**
+- `Circuit::kMaxPeriod` went from 8 to 32, and the skip's gate records x on the 32 steps before each check (`kCool`
+  32 -> 64). Why: with a pot per voice the output stage rests in a last-bits cycle whose period depends on the faders
+  (12 at faders 0, 1 to 48 over 300 settings, 11% above 16); idle had risen to 0.12 of a core against the 0.1 guard.
+  The skip replays an exact cycle, so the golden and the after-renders are bit-identical. Recording every step instead
+  cost busy +0.02. If wrong: a longer ring per circuit (65 snapshots) and a settling circuit caught up to 64 steps
+  later (the slowest 64-block +0.1 ms); periods above 32 are still not skipped.
+- The processor's state format stayed 1 in Task 1; Task 3 bumped it to 2. Why: Task 1 was the engine's; the format is
+  the processor's. If wrong: piece 5 saves open with empty patterns, accepted (user: "not yet", nothing saved).
+- A voice switched off during a MIDI Hit's pulse ends that pulse: `apply()` clears its count and breakpoint (87ea0dd).
+  The voice isn't silenced: it rings on with its input open, as a released switch leaves it. Why: "off means off", and
+  a voice switched back on mid-pulse otherwise got a shortened strike. If wrong: nothing audible.
+- The `render` pattern file is twelve rows in voice order plus optional `off <voice>` lines; the six-row files no
+  longer load. If wrong: old pattern files need rewriting (the 12-row ones are `new_*.txt` in
+  `reference/ComputeRhythm/renders/sections/patterns/`).
+- The before-renders keep the other pairs' upper selects on with their rows empty (the old `render` had no "none"), so
+  a voice-alone render still has only that voice sounding.
+- `StepMemory` caches each row's flip-flop bits (`q[row]`). Exact and small; a small idle gain.
+- `test_off_silences_row` compares within 1e-9, not bit for bit: the cells move START's sample, and the output's
+  3.5e-12 V resting cycle lands at another phase. Nothing fires, which is checked exactly.
+
+**Task 2 (taps)**
+- The tap model lives in `Output` (`Output::TapModel`, `tapModel()`), read from the stage's own resistances, so it
+  can't drift from the netlist or the pots. The fixed parts are read once in `prepare`; no name lookups on the audio
+  thread.
+- Tr634's gm is Ic/Vt at the DC point (Ic through R678), not the solver's internals: off by Is/Ic, about 1e-11. If
+  wrong: the probe would show it; it agrees to 3e-5 dB.
+- `kVt` moved into `Circuit.h`, so the tap uses the solver's thermal voltage.
+- A pot move keeps the taps' capacitor voltages (as the circuit does) and changes the coefficients; `setTaps()` marks
+  every tap not quiet so a held state steps again. If wrong: a sleeping voice slightly off rest could jump on waking.
+- A tap is quiet when its voice is still and |s2| and |e2| are within kQuietVolts, not the output alone, so C640 can't
+  hold a charge that a later VOLUME rise would uncover.
+- Main's DC thump at a fader move (C669, about 0.011, circuit-real) stays in Main and is absent from the taps; the
+  fader-move test subtracts Main's no-hit render. If wrong: a fader move in Main thumps faintly where a separate output
+  doesn't.
+- `test_tap_fader_move_no_alloc` measures at the move's block plus the resampler's latency, against Main's own step
+  there. Faders move as automation does (up to 0.04 a block); a jump steps a tap physically, as it steps Main.
+- The CPU figures come from `processor_smoke`'s existing run, not a new engine test. `test_tap_level` renders 1.2 s a
+  case to keep the suite's time down.
+
+**Task 3 (processor)**
+- The twelve-OWN busy guard is 1.0: Task 2's highest figure, 0.90, plus 0.1. If wrong: a loaded machine trips it (see
+  M5 below).
+- A state with no `format` is refused like format 1, and a format-1 state is refused whole, its parameters included.
+  Why: every state this processor wrote carries a format, and nothing was saved in format 1 (user: "not yet"). If
+  wrong: a piece-5 project opens at the defaults.
+- `programTwelveTest` and `ownDefaultTest` are their own functions: another processor in `midiTests`' frame
+  overflowed the stack.
+
+**Task 4 (panel)**
+- The window is 1100 x 636 (was 600), still fixed: twelve rows at a 30 px pitch, keys 24 px tall; the OWN OUTPUTS strip
+  went.
+- The instrument button is both the sound's name and its on/off (lit red = on), as on the original. A row reads
+  instrument, LEVEL, OUTPUT, steps, CANCEL.
+- MAIN/OWN is a two-segment switch, its lit segment orange so it doesn't read as another red on/off.
+- The row letters A-F are gone: rows are no longer the original's lettered pairs.
+- The screenshot shows the defaults only (all on, all OWN): posted clicks don't press JUCE's `TextButton`.
+- `kLowerOf` was deleted; `kPairOf` stays, for `Output.cpp`'s pot names.
+
+**Final review**
+- **I1: the OWN default stays** (the user's "keep all sounds separate"). It relies on the host leaving the voice buses
+  inactive: if FL Studio activates every VST3 output bus on load, a fresh Deeko's Main is silent until the outputs are
+  routed. The FL try-out checks a fresh instance's Main first. The fallback is `out_` defaulting to MAIN (one
+  character, not part of the plugin's identity). If wrong: silent Main on first load in FL until the outputs are
+  routed or switched to MAIN.
+- **M5: the CPU guards have thin headroom.** They tripped once (Task 4) on a machine still busy from a build (busy
+  0.78 / 1.10, slowest 12.4 ms) and passed when run again on their own. A failing CPU guard is rerun on a quiet machine
+  before it counts.
+- The final fixes: `Machine.h`'s Hit comment now says an off voice's pulse ends and the voice rings on (M1); stale
+  six-row comments fixed (M2); `kVoiceId` is one table in `PluginProcessor.h`, and `editor_rows_attached` checks every
+  row's step key, on/off, fader and MAIN/OWN against `processor_smoke`'s own ID table (M3; swapping two IDs in the
+  shared table fails it six times); `test_tap_level_rates` checks the taps at 44.1, 96 and 192 kHz (M4).
+
+## Results
+
+**Sound kept** (Task 1, `render` at 44.1 kHz, faders at full, each pair's row copied into both voices; before-renders
+from 8b22f1d):
+
+| render | null | triggers |
+|---|---|---|
+| Main, busy bar | -95.1 dB | same (85) |
+| Main, busy bar, all twelve on | -93.4 dB | same (170) |
+| the sale bar | -95.4 dB | same (80) |
+| the golden pattern | -102.3 dB | same (12) |
+| each voice alone | -91.9 (CYMBAL 1) to -121.3 dB (TRIANGLE) | same |
+
+ROLLING DRUM and TRIANGLE also match structurally: hits 230 vs 230 and 18 vs 18, the same period, peak within 0.0001 dB.
+The CPU nulls (speed-ups against the reference) hold: busy without the roll and triangle -70.4 dB, golden -78.1 dB, each
+voice alone worst -67.0 dB, roll 187 vs 187 hits. All twelve struck at once: Main peak 0.8451 (-1.46 dBFS), unchanged.
+
+**Golden hashes** (`test_machine_golden`), re-pinned in Task 1 (the golden pattern rewritten per voice; 12 triggers and
+a 0.180 peak, both unchanged), not moved since:
+
+| | old | new |
+|---|---|---|
+| MSVC | 0x23a9f4faaa13b875 | 0x2f46f67aeade9644 |
+| GCC | 0xccd563cfab6eda70 | 0x15466706e4db83db |
+
+**Tests:** `engine_tests` went 168 (piece 5) -> 173 (Task 1) -> 175 (its fixes) -> 178 (Task 2) -> 179 (the final
+fixes), ALL PASS on Windows (Release) and Linux. `processor_smoke` ALL PASS on both (Linux under xvfb); it prints no
+count.
+
+**Taps:**
+- Closed form against a probe of the real stage (12 voices plus SNARE's and ROLLING DRUM's second inputs, 60 Hz and
+  1 kHz, faders 1 and 0.5, VOLUME 0.3, the next fader at 0): worst 3.0e-5 dB, complex error 1.4e-5 (limits 0.2 dB and
+  1e-3).
+- Each voice's tap against Main with that voice alone, 48 kHz, the four settings: peak and RMS worst 0.057 dB (CYMBAL
+  2); nulls -43.7 (CYMBAL 2) to -74.8 dB (TRIANGLE), limit -30. In phase: correlation 1.0000.
+- Other host rates (`test_tap_level_rates`, faders 1, VOLUME 1): 44.1 kHz BASS DRUM and CYMBAL 1, 96 kHz SNARE and
+  TRIANGLE, 192 kHz BLOCK 2 and HI-HAT: peak and RMS worst 0.034 dB (HI-HAT), nulls -48.1 (HI-HAT) to -69.3 dB
+  (TRIANGLE), the same on both platforms (limits 1 dB and -30 dB).
+- Fader and VOLUME moves (automation-speed): the tap's step beyond Main's own at most 4e-4 of Main's peak; nulls
+  against Main minus its no-hit render -43.9 dB worst.
+
+**CPU** through the processor (`processor_smoke`, 48 kHz, 512-sample blocks, all twelve struck every step, best of
+three; a block's budget is 10.67 ms; runs spread by up to about 0.07 busy and 1 ms):
+
+| | Win Main only | Win twelve OWN | Linux Main only | Linux twelve OWN |
+|---|---|---|---|---|
+| piece 5 (output-stage copies) | 0.601 / 8.54 ms | 1.258 / 15.45 ms | 0.585 / 8.33 ms | 1.327 / 16.11 ms |
+| Task 1 fixes (copies, twelve rows) | 0.632 / 8.93 | 1.376 / 17.09 | - | 1.342 / 16.34 |
+| Task 2 (taps) | 0.592 / 8.64 | 0.878 / 11.76 | 0.607 / 9.03 | 0.902 / 11.69 |
+| Task 3 | 0.593 / 8.66 | 0.880 / 11.74 | 0.564 / 8.30 | 0.861 / 11.47 |
+| Task 4 | 0.592 / 8.66 | 0.886 / 11.88 | 0.581 / 8.43 | 0.895 / 11.77 |
+| final fixes | 0.595 / 8.65 | 0.880 / 11.78 | 0.576 / 8.45 | 0.880 / 11.66 |
+
+- Guards: Main only's slowest block under 10.67 ms; twelve OWN busy <= 1.0. Twelve OWN's slowest block, 11.5-11.9 ms,
+  is over budget and reported only (user: "Leave it for now"); a host at 512-sample buffers may crackle on the busiest
+  blocks with all twelve OWN.
+- Each OWN voice now costs about 0.024 (its resampler); the tap is a few flops.
+- The engine's `test_voices_cpu_report` (Main only): Windows busy 0.605, idle 0.095, slowest 512 8.07 ms; Linux 0.594,
+  0.086, 7.81 ms (Task 2).
+
+**Not verified:** the panel's look (the faders are barely visible, the twelve red buttons, the row order), FL Studio's
+bus handling (I1), the sound in a DAW. Done is the user's try-out.
