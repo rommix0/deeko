@@ -8,69 +8,63 @@
 * and setVoice2 for the SNARE's and ROLLING DRUM's second outputs).
 VCC vcc 0 12              ; +12 V
 * Row pair 1: BASS DRUM / BLOCK 1 into DW902.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VBD vbd 0 0               ; BASS DRUM output (voice slot)
-R611 vbd w1 33k           ; R611 33K
-RDW902_1a bus w1 25k      ; DW902 50K (departure): bus end to the wiper (setPot's top)
-RDW902_1b w1 0 25k        ; DW902 50K: wiper to ground
+R611 vbd w1 33k           ; R611 33K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW902_1a bus w1 25k      ; DW902 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW902_1b w1 0 25k        ; DW902 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VBK1 vbk1 0 0             ; BLOCK 1 output (voice slot)
-R690 vbk1 w2 82k          ; R690 82K
-RDW902_2a bus w2 25k      ; DW902 50K (departure): bus end to the wiper (setPot's top)
-RDW902_2b w2 0 25k        ; DW902 50K: wiper to ground
+R690 vbk1 w2 82k          ; R690 82K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW902_2a bus w2 25k      ; DW902 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW902_2b w2 0 25k        ; DW902 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Row pair 2: TIMBAL 1 / BLOCK 2 into DW903.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VTB1 vtb1 0 0             ; TIMBAL 1 output (voice slot)
-R622 vtb1 w3 62k          ; R622 62K
-RDW903_3a bus w3 25k      ; DW903 50K (departure): bus end to the wiper (setPot's top)
-RDW903_3b w3 0 25k        ; DW903 50K: wiper to ground
+R622 vtb1 w3 62k          ; R622 62K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW903_3a bus w3 25k      ; DW903 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW903_3b w3 0 25k        ; DW903 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VBK2 vbk2 0 0             ; BLOCK 2 output (voice slot)
-R699 vbk2 w4 47k          ; R699 47K
-RDW903_4a bus w4 25k      ; DW903 50K (departure): bus end to the wiper (setPot's top)
-RDW903_4b w4 0 25k        ; DW903 50K: wiper to ground
+R699 vbk2 w4 47k          ; R699 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW903_4a bus w4 25k      ; DW903 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW903_4b w4 0 25k        ; DW903 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Row pair 3: CLAVE / TRIANGLE into DW904.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCLV vclv 0 0             ; CLAVE output (voice slot)
-R633 vclv w5 150k         ; R633 150K
-RDW904_5a bus w5 25k      ; DW904 50K (departure): bus end to the wiper (setPot's top)
-RDW904_5b w5 0 25k        ; DW904 50K: wiper to ground
+R633 vclv w5 150k         ; R633 150K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW904_5a bus w5 25k      ; DW904 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW904_5b w5 0 25k        ; DW904 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VTRI vtri 0 0             ; TRIANGLE output (voice slot)
-R708 vtri w6 47k          ; R708 47K
-RDW904_6a bus w6 25k      ; DW904 50K (departure): bus end to the wiper (setPot's top)
-RDW904_6b w6 0 25k        ; DW904 50K: wiper to ground
+R708 vtri w6 47k          ; R708 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW904_6a bus w6 25k      ; DW904 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW904_6b w6 0 25k        ; DW904 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Row pair 4: CHARLESTON / TIMBALE 2 into DW905.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCH vch 0 0               ; CHARLESTON output (voice slot)
-R640 vch w7 47k           ; R640 47K
-RDW905_7a bus w7 25k      ; DW905 50K (departure): bus end to the wiper (setPot's top)
-RDW905_7b w7 0 25k        ; DW905 50K: wiper to ground
+R640 vch w7 47k           ; R640 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW905_7a bus w7 25k      ; DW905 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW905_7b w7 0 25k        ; DW905 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VTB2 vtb2 0 0             ; TIMBALE 2 output (voice slot)
-R726 vtb2 w8 47k          ; R726 47K
-RDW905_8a bus w8 25k      ; DW905 50K (departure): bus end to the wiper (setPot's top)
-RDW905_8b w8 0 25k        ; DW905 50K: wiper to ground
+R726 vtb2 w8 47k          ; R726 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW905_8a bus w8 25k      ; DW905 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW905_8b w8 0 25k        ; DW905 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Row pair 5: SNARE / CYMBAL 2 into DW906.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VSN vsn 0 0               ; SNARE output (voice slot)
-R650 vsn w9 47k           ; R650 47K
+R650 vsn w9 47k           ; R650 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
 VSN2 vsn2 0 0             ; SNARE second output (voice slot)
-R651 vsn2 w9 100k         ; R651 100K
-RDW906_9a bus w9 25k      ; DW906 50K (departure): bus end to the wiper (setPot's top)
-RDW906_9b w9 0 25k        ; DW906 50K: wiper to ground
+R651 vsn2 w9 100k         ; R651 100K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW906_9a bus w9 25k      ; DW906 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW906_9b w9 0 25k        ; DW906 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VCY2 vcy2 0 0             ; CYMBAL 2 output (voice slot)
-R736 vcy2 w10 47k         ; R736 47K
-RDW906_10a bus w10 25k    ; DW906 50K (departure): bus end to the wiper (setPot's top)
-RDW906_10b w10 0 25k      ; DW906 50K: wiper to ground
+R736 vcy2 w10 47k         ; R736 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW906_10a bus w10 25k    ; DW906 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW906_10b w10 0 25k      ; DW906 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Row pair 6: CYMBAL 1 / ROLLING DRUM into DW907.
-* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCY1 vcy1 0 0             ; CYMBAL 1 output (voice slot)
-R661 vcy1 w11 68k         ; R661 68K
-RDW907_11a bus w11 25k    ; DW907 50K (departure): bus end to the wiper (setPot's top)
-RDW907_11b w11 0 25k      ; DW907 50K: wiper to ground
+R661 vcy1 w11 68k         ; R661 68K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW907_11a bus w11 25k    ; DW907 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW907_11b w11 0 25k      ; DW907 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 VRD vrd 0 0               ; ROLLING DRUM output (voice slot)
-R742 vrd w12 47k          ; R742 47K
+R742 vrd w12 47k          ; R742 47K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
 VRD2 vrd2 0 0             ; ROLLING DRUM second output (voice slot)
-R743 vrd2 w12 100k        ; R743 100K
-RDW907_12a bus w12 25k    ; DW907 50K (departure): bus end to the wiper (setPot's top)
-RDW907_12b w12 0 25k      ; DW907 50K: wiper to ground
+R743 vrd2 w12 100k        ; R743 100K; departure (2026-12-09, user's call): onto its voice's own wiper; drawn: its pair's one wiper
+RDW907_12a bus w12 25k    ; DW907 50K: bus end to the wiper (setPot's top); departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair, both voices on its wiper
+RDW907_12b w12 0 25k      ; DW907 50K: wiper to ground; departure (2026-12-09, user's call): a 50 K pot per voice; drawn: one 25 K pot per pair
 * Preamplifier.
 R675 bus 0 4.7k           ; R675 4K7
 C669 bus b634 220n        ; C669 220nF
