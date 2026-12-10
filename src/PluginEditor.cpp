@@ -254,7 +254,8 @@ DeekoEditor::DeekoEditor(DeekoProcessor& p)
         levels[r].setSliderStyle(juce::Slider::LinearHorizontal);
         levels[r].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
         add(levels[r]);
-        levelAtt[r] = std::make_unique<SA>(p.apvts, juce::String("level_") + char('a' + r), levels[r]);
+        // ponytail: until the twelve-row panel (sections Task 4), panel row r's fader is its pair's first voice's level.
+        levelAtt[r] = std::make_unique<SA>(p.apvts, juce::String("level_") + kVoiceId[2 * r], levels[r]);
     }
     for (int v = 0; v < kVoices; ++v) {
         selects[v].setButtonText(kVoiceName[v]);

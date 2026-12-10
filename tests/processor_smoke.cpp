@@ -26,7 +26,8 @@ static const char* const kBusNames[kVoices] = { "BASS DRUM", "BLOCK 1", "TIMBALE
 static void setParam(DeekoProcessor& p, const juce::String& id, float value)
 {
     auto* param = p.apvts.getParameter(id);
-    param->setValueNotifyingHost(param->convertTo0to1(value));
+    CHECK(param != nullptr, id.toRawUTF8());
+    if (param != nullptr) param->setValueNotifyingHost(param->convertTo0to1(value));
 }
 
 static void push(DeekoProcessor& p, std::initializer_list<PanelEvent> ev)
@@ -375,6 +376,82 @@ static void midiTests()
     }
 }
 
+// The OWN default with no voice buses (its own frame).
+static void ownDefaultTest()
+{
+    // own_default_bus_disabled_in_main: the OWN default with no voice buses enabled (the standalone's): every voice in
+    // Main, bit for bit as with every output set to MAIN
+    {
+        std::vector<float> out[2];
+        for (int k = 0; k < 2; ++k) {
+            DeekoProcessor p;
+            p.prepareToPlay(48000, 512);
+            setParam(p, "seqmode", 0);
+            if (k == 1) for (int v = 0; v < kVoices; ++v) setParam(p, juce::String("out_") + kIds[v], 0.0f);
+            for (int r = 0; r < kVoices; ++r) setCell(p, r, r % 4);
+            start(p);
+            Run run { p };
+            for (int b = 0; b < 100; ++b) run.block(512);
+            CHECK(run.peak() > 0.05f, "Main sounds");
+            out[k] = run.out;
+        }
+        CHECK(out[0] == out[1], "OWN without buses: Main as with every output MAIN");
+    }
+}
+
+// Program change on twelve rows (its own frame, as midiTests' note says: the processors would overflow the stack).
+static void programTwelveTest()
+{
+    // program_change_twelve: slot 4 holds HI-HAT (row 6) and ROLLING DRUM (row 11), slot 1 BASS DRUM (row 0): a MIDI
+    // program change 3 while running plays slot 4's rows from the bar's end, and setCurrentProgram(0) brings slot 1
+    // back the same way
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        push(p, { { 0, PanelEvent::SelectSlot, 0, 0, true, 3 } });
+        setCell(p, 6, 8);
+        setCell(p, 11, 0);
+        render(p, 1);
+        push(p, { { 0, PanelEvent::SelectSlot, 0, 0, true, 0 } });
+        setCell(p, 0, 0);
+        render(p, 1);
+        CHECK(p.engine().playingSlot() == 0 && p.engine().slotSteps(3, 6) == 1u << 8 && p.engine().slotSteps(3, 11) == 1
+              && p.engine().slotSteps(0, 0) == 1, "slots 1 and 4 set up on rows 0, 6 and 11");
+        start(p);
+        Run r { p };
+        const auto voices = [&](size_t from, size_t to) {
+            uint32_t mask = 0;
+            for (size_t i = from; i < to; ++i) mask |= 1u << r.fired[i].second;
+            return mask;
+        };
+        const auto landAt = [&](int slot) {   // blocks until the slot plays; the index of the landing block's first trigger
+            for (int b = 0; b < 300; ++b) {
+                const size_t from = r.fired.size();
+                r.block(512);
+                if (viewOf(p).v.playing == slot) return from;
+            }
+            return (size_t)-1;
+        };
+        for (int b = 0; b < 30; ++b) r.block(512);
+        juce::MidiBuffer m;
+        m.addEvent(juce::MidiMessage::programChange(1, 3), 100);
+        r.block(512, m);
+        const size_t at4 = landAt(3);
+        CHECK(at4 != (size_t)-1 && p.engine().currentStep() == 0, "program 3: slot 4 lands at the bar's end");
+        if (at4 != (size_t)-1) {
+            CHECK(voices(0, at4) == 1u << BassDrum, "before: BASS DRUM only");
+            for (int b = 0; b < 300; ++b) r.block(512);   // about two bars
+            CHECK(voices(at4, r.fired.size()) == (1u << Charleston | 1u << RollingDrum), "after: HI-HAT and ROLLING DRUM only");
+            p.setCurrentProgram(0);
+            const size_t at1 = landAt(0);
+            CHECK(at1 != (size_t)-1 && p.getCurrentProgram() == 0, "setCurrentProgram(0): slot 1 lands");
+            for (int b = 0; at1 != (size_t)-1 && b < 300; ++b) r.block(512);
+            CHECK(at1 != (size_t)-1 && voices(at1, r.fired.size()) == 1u << BassDrum, "and plays BASS DRUM only");
+        }
+    }
+}
+
 // HOST: the DAW's transport through a fake playhead.
 static void hostTests()
 {
@@ -578,8 +655,9 @@ static void stateTests()
         setParam(p, "speed", 0.5f);
         setParam(p, "volume", 0.3f);
         setParam(p, "timesig", 2);
-        setParam(p, "sel_block1", 1);
-        setParam(p, "out_snare", 1);
+        setParam(p, "sel_block1", 0);
+        setParam(p, "out_snare", 0);
+        setParam(p, "level_cymbal1", 0.4f);
         setCell(p, 0, 2);
         setCell(p, 2, 6);
         push(p, { { 0, PanelEvent::SelectSlot, 0, 0, true, 4 } });
@@ -588,8 +666,8 @@ static void stateTests()
         CHECK(p.engine().playingSlot() == 4 && p.engine().slotSteps(0, 2) == 1u << 6, "slots set up");
         const auto st = stateOf(p);
         auto x = xmlOf(st);
-        CHECK(x != nullptr && x->getIntAttribute("format") == 1 && x->getStringAttribute("bank").length() == 780,
-              "format 1, the bank as 390 bytes of hex");
+        CHECK(x != nullptr && x->getIntAttribute("format") == 2 && x->getStringAttribute("bank").length() == 780,
+              "format 2, the bank as 390 bytes of hex");
         DeekoProcessor q;
         q.prepareToPlay(48000, 512);
         setCell(q, 5, 15);
@@ -643,12 +721,48 @@ static void stateTests()
             case 0: x.setAttribute("bank", "00ff"); what = "a short bank keeps the bank"; break;
             case 1: x.setAttribute("bank", badMagic); what = "a bad bank keeps the bank"; break;
             case 2: x.setAttribute("bank", "not hex"); what = "a bank that isn't hex keeps the bank"; break;
-            case 3: x.setAttribute("format", 2); what = "format 2 keeps the bank"; break;
+            case 3: x.setAttribute("format", 3); what = "a newer format keeps the bank"; break;
             }
             setState(q, x);
             render(q, 1);
             CHECK(q.engine().storedSteps(0) == 2 && q.engine().storedSteps(3) == 0, what);
             CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - 0.25f) < 1e-6f, "and loads the parameters");
+        }
+    }
+
+    // state_v1_refused: a format-1 state (piece 5's six rows, a 198-byte bank), or one with no format, is refused
+    // whole: the parameters stay at their defaults, the bank as it was, nothing crashes
+    {
+        DeekoProcessor src;
+        src.prepareToPlay(48000, 512);
+        setParam(src, "speed", 0.25f);
+        setParam(src, "sel_snare", 0);
+        setCell(src, 3, 9);
+        render(src, 1);
+        const auto good = xmlOf(stateOf(src));
+        // version 1: "DKPM", 1, the playing slot, then 16 slots x 6 rows of 16 bits (every cell set)
+        juce::String v1 = "444b504d0100";
+        for (int i = 0; i < 16 * 6; ++i) v1 += "ffff";
+        for (int k = 0; k < 3; ++k) {
+            DeekoProcessor q;
+            q.prepareToPlay(48000, 512);
+            setCell(q, 0, 1);
+            render(q, 1);
+            juce::XmlElement x(*good);
+            const char* what = "";
+            switch (k) {
+            case 0: x.setAttribute("format", 1); x.setAttribute("bank", v1); what = "format 1, a v1 bank: refused"; break;
+            case 1: x.setAttribute("format", 1); what = "format 1, a v2 bank: refused"; break;
+            case 2: x.removeAttribute("format"); what = "no format: refused"; break;
+            }
+            setState(q, x);
+            render(q, 1);
+            CHECK(q.engine().storedSteps(0) == 2 && q.engine().storedSteps(3) == 0, what);
+            for (int s = 0; s < 16; ++s)
+                for (int r = 0; r < kVoices; ++r)
+                    if (q.engine().slotSteps(s, r) != (s == 0 && r == 0 ? 2u : 0u)) CHECK(false, "no slot half-loaded");
+            CHECK(std::abs(q.apvts.getRawParameterValue("speed")->load() - 0.9046f) < 1e-6f
+                  && q.apvts.getRawParameterValue("sel_snare")->load() == 1.0f, "the parameters stay at their defaults");
         }
     }
 }
@@ -859,21 +973,20 @@ static void editorTests()
 }
 
 #ifdef NDEBUG
-// CPU figures through the processor (spec 2026-12-09-app, CPU risks): the engine's busy pattern (all twelve selected and
+// CPU figures through the processor (spec 2026-12-09-app, CPU risks): the engine's busy pattern (all twelve on and
 // struck every step, 164.21 ms grid, 48 kHz, 512-sample blocks), busy = wall time / audio time, best of three runs
 // (as test_voices_cpu_report); the slowest block is each block's minimum over the runs, then the maximum over blocks.
-// Guarded: four OWN (BASS DRUM, TIMBALE 1, CLAVE, HI-HAT) busy <= 0.9, Main-only slowest block < 10.67 ms. Printed only:
-// twelve OWN. Release only.
+// Guarded (sections spec): twelve OWN busy <= kTwelveOwnBusy; Main only: the slowest block < 10.67 ms. Twelve OWN's
+// slowest block is printed, not guarded (the user's call: "Leave it for now"). Release only.
+// Task 2 measured twelve OWN busy 0.86-0.90; the limit is that plus 0.1, capped at 1.0 of a core.
+constexpr double kTwelveOwnBusy = 1.0;
 struct CpuRun { double busy, worstMs; };
-static CpuRun cpuRun(int own)   // own = number of OWN voices: 0, 4 or 12
+static CpuRun cpuRun(bool own)   // own: all twelve OWN on enabled buses; else Main only
 {
-    static const int fourOwn[4] = { 0, 2, 4, 6 };   // bassdrum, timbale1, clave, hihat
     juce::AudioProcessor::BusesLayout l;
     l.outputBuses.add(juce::AudioChannelSet::stereo());
-    for (int v = 0; v < kVoices; ++v) {
-        const bool on = own == 12 || (own == 4 && std::find(fourOwn, fourOwn + 4, v) != fourOwn + 4);
-        l.outputBuses.add(on ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::disabled());
-    }
+    for (int v = 0; v < kVoices; ++v)
+        l.outputBuses.add(own ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::disabled());
     const int block = 512, warm = 94, timed = 281;   // 1 s, then 3 s
     std::vector<double> best((size_t)timed, 1e300);
     double busy = 1e300;
@@ -882,10 +995,6 @@ static CpuRun cpuRun(int own)   // own = number of OWN voices: 0, 4 or 12
         CHECK(p.setBusesLayout(l), "CPU layout");
         p.prepareToPlay(48000, block);
         setParam(p, "seqmode", 0);
-        for (int v = 0; v < kVoices; ++v) {
-            setParam(p, juce::String("sel_") + kIds[v], 1.0f);
-            if (l.outputBuses[v + 1] != juce::AudioChannelSet::disabled()) setParam(p, juce::String("out_") + kIds[v], 1.0f);
-        }
         for (int r = 0; r < kVoices; ++r) {   // a row at a time: 192 cells overflow the panel FIFO (256)
             for (int s = 0; s < 16; ++s) setCell(p, r, s);
             render(p, 1);
@@ -910,11 +1019,11 @@ static CpuRun cpuRun(int own)   // own = number of OWN voices: 0, 4 or 12
 
 static void cpuReport()
 {
-    const CpuRun main = cpuRun(0), four = cpuRun(4), twelve = cpuRun(12);
+    const CpuRun main = cpuRun(false), twelve = cpuRun(true);
     std::printf("CPU at 48 kHz through the processor (busy x real time; slowest 512 block of 10.67 ms):\n"
-                "  Main only  busy %.3f  slowest %.2f ms\n  four OWN   busy %.3f  slowest %.2f ms\n  twelve OWN busy %.3f  slowest %.2f ms\n",
-                main.busy, main.worstMs, four.busy, four.worstMs, twelve.busy, twelve.worstMs);
-    CHECK(four.busy <= 0.9, "four OWN: busy within 0.9 of a core");
+                "  Main only  busy %.3f  slowest %.2f ms\n  twelve OWN busy %.3f  slowest %.2f ms\n",
+                main.busy, main.worstMs, twelve.busy, twelve.worstMs);
+    CHECK(twelve.busy <= kTwelveOwnBusy, "twelve OWN: busy within 1.0 of a core");
     CHECK(main.worstMs < 10.67, "Main only: the slowest 512-sample block fits its 10.67 ms");
 }
 #endif
@@ -935,7 +1044,7 @@ int main()
         }
     }
 
-    // params: every ID and default of the spec's table
+    // params_sections: every ID and default (sections spec): a level, an on/off and an output per voice
     {
         DeekoProcessor p;
         CHECK(p.getName() == "Deeko", "name");
@@ -947,25 +1056,33 @@ int main()
         };
         CHECK(std::abs(value("speed") - 0.9046f) < 1e-6f, "speed defaults to the sale video's grid");
         CHECK(std::abs(value("volume") - 0.7f) < 1e-6f, "volume 0.7");
-        for (char r = 'a'; r <= 'f'; ++r) CHECK(value(juce::String("level_") + r) == 1.0f, "levels 1");
         for (int v = 0; v < kVoices; ++v) {
-            CHECK(value(juce::String("sel_") + kIds[v]) == (v % 2 == 0 ? 1.0f : 0.0f), "upper selects on, lower off");
-            CHECK(value(juce::String("out_") + kIds[v]) == 0.0f, "outputs MAIN");
+            CHECK(value(juce::String("level_") + kIds[v]) == 1.0f, "levels 1");
+            CHECK(value(juce::String("sel_") + kIds[v]) == 1.0f, "every voice on");
+            CHECK(value(juce::String("out_") + kIds[v]) == 1.0f, "outputs OWN");
         }
+        CHECK(p.apvts.getParameter("level_a") == nullptr, "no six-row levels");
         CHECK(value("timesig") == 0.0f, "x16");
         CHECK(value("hold") == 0.0f, "hold off");
         CHECK(value("seqmode") == 1.0f, "HOST");
-        CHECK(p.apvts.getParameter("sel_hihat")->getName(64) == "Hi-Hat", "Hi-Hat select's name");
-        CHECK(p.apvts.getParameter("out_hihat")->getName(64) == "Hi-Hat Output", "Hi-Hat output's name");
-        CHECK(p.apvts.getParameter("level_a")->getName(64) == "Row A Level", "row level's name");
+        const auto name = [&](const char* id) {
+            auto* q = p.apvts.getParameter(id);
+            return q != nullptr ? q->getName(64) : juce::String();
+        };
+        CHECK(name("sel_hihat") == "Hi-Hat On", "Hi-Hat on/off's name");
+        CHECK(name("out_hihat") == "Hi-Hat Output", "Hi-Hat output's name");
+        CHECK(name("level_hihat") == "Hi-Hat Level", "Hi-Hat level's name");
+        CHECK(name("level_rollingdrum") == "Rolling Drum Level", "Rolling Drum level's name");
         auto* ts = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("timesig"));
         CHECK(ts && ts->choices == juce::StringArray({ "x16", "x15", "x12", "x10", "x9", "x6", "x5" }), "time signatures");
         auto* sm = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("seqmode"));
         CHECK(sm && sm->choices == juce::StringArray({ "INT", "HOST", "OFF" }), "sequencer modes");
         auto* oc = dynamic_cast<juce::AudioParameterChoice*>(p.apvts.getParameter("out_snare"));
         CHECK(oc && oc->choices == juce::StringArray({ "MAIN", "OWN" }), "output choices");
-        CHECK(p.getParameters().size() == 2 + 6 + 12 + 3 + 12, "35 parameters");
+        CHECK(p.getParameters().size() == 2 + 12 + 12 + 3 + 12, "41 parameters");
     }
+
+    ownDefaultTest();
 
     // buses: Main plus twelve stereo voice outputs, disabled by default
     {
@@ -1133,6 +1250,7 @@ int main()
     }
 
     midiTests();
+    programTwelveTest();
     hostTests();
     stateTests();
 

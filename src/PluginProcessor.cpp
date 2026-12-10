@@ -26,19 +26,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout DeekoProcessor::createLayout
     const juce::NormalisableRange<float> pot(0.0f, 1.0f);   // continuous: the short constructor snaps to 0.01
     l.add(std::make_unique<F>(ID { "speed", 1 }, "Speed", pot, 0.9046f)); // 164.21 ms a step: the sale video's grid
     l.add(std::make_unique<F>(ID { "volume", 1 }, "Volume", pot, 0.7f));
-    for (int r = 0; r < 6; ++r) {
-        const juce::String row = juce::String::charToString(juce::juce_wchar('a' + r));
-        l.add(std::make_unique<F>(ID { "level_" + row, 1 }, "Row " + row.toUpperCase() + " Level", pot, 1.0f));
-    }
-    for (int v = 0; v < kVoices; ++v)   // the upper of each pair on, the lower off
-        l.add(std::make_unique<B>(ID { juce::String("sel_") + kVoiceId[v], 1 }, kVoiceName[v], !kLowerOf[v]));
+    for (int v = 0; v < kVoices; ++v)
+        l.add(std::make_unique<F>(ID { juce::String("level_") + kVoiceId[v], 1 }, juce::String(kVoiceName[v]) + " Level",
+                                  pot, 1.0f));
+    for (int v = 0; v < kVoices; ++v)   // every voice on: a row with no steps is silent anyway
+        l.add(std::make_unique<B>(ID { juce::String("sel_") + kVoiceId[v], 1 }, juce::String(kVoiceName[v]) + " On", true));
     l.add(std::make_unique<C>(ID { "timesig", 1 }, "Time Signature",
                               juce::StringArray { "x16", "x15", "x12", "x10", "x9", "x6", "x5" }, 0));
     l.add(std::make_unique<B>(ID { "hold", 1 }, "Hold", false));
     l.add(std::make_unique<C>(ID { "seqmode", 1 }, "Sequencer", juce::StringArray { "INT", "HOST", "OFF" }, 1));
     for (int v = 0; v < kVoices; ++v)
         l.add(std::make_unique<C>(ID { juce::String("out_") + kVoiceId[v], 1 }, juce::String(kVoiceName[v]) + " Output",
-                                  juce::StringArray { "MAIN", "OWN" }, 0));
+                                  juce::StringArray { "MAIN", "OWN" }, 1));   // OWN: in Main until the DAW enables its bus
     return l;
 }
 
@@ -55,8 +54,8 @@ DeekoProcessor::DeekoProcessor()
 {
     pSpeed = apvts.getRawParameterValue("speed");
     pVolume = apvts.getRawParameterValue("volume");
-    for (int r = 0; r < 6; ++r) pLevel[r] = apvts.getRawParameterValue(juce::String("level_") + char('a' + r));
     for (int v = 0; v < kVoices; ++v) {
+        pLevel[v] = apvts.getRawParameterValue(juce::String("level_") + kVoiceId[v]);
         pSel[v] = apvts.getRawParameterValue(juce::String("sel_") + kVoiceId[v]);
         pOut[v] = apvts.getRawParameterValue(juce::String("out_") + kVoiceId[v]);
     }
@@ -83,9 +82,10 @@ Controls DeekoProcessor::controls() const
     Controls c;
     c.speed = pSpeed->load();
     c.volume = pVolume->load();
-    // ponytail: until the twelve-row parameters (sections Task 3), a pair's level drives both its voices' faders.
-    for (int v = 0; v < kVoices; ++v) c.level[v] = pLevel[kPairOf[v]]->load();
-    for (int v = 0; v < kVoices; ++v) c.on[v] = pSel[v]->load() > 0.5f;
+    for (int v = 0; v < kVoices; ++v) {
+        c.level[v] = pLevel[v]->load();
+        c.on[v] = pSel[v]->load() > 0.5f;
+    }
     c.timeSig = kTimeSig[juce::jlimit(0, 6, (int)pTimeSig->load())];
     c.hold = pHold->load() > 0.5f;
     return c;
@@ -254,13 +254,18 @@ void DeekoProcessor::getStateInformation(juce::MemoryBlock& dest)
     if (auto xml = state.createXml()) copyXmlToBinary(*xml, dest);
 }
 
-// The parameters always; the bank unless it is bad or the format is newer than this build's (then the bank is kept).
+// Format 2 (twelve sections): the parameters, and the bank unless it is bad. A newer format: the parameters only (the
+// bank is kept). An older one, or none (piece 5's six rows): refused whole, nothing changes.
 void DeekoProcessor::setStateInformation(const void* data, int size)
 {
     auto xml = getXmlFromBinary(data, size);
     if (xml == nullptr || !xml->hasTagName(apvts.state.getType())) return;
     auto state = juce::ValueTree::fromXml(*xml);
-    const int format = state.getProperty("format", kFormat);
+    const int format = state.getProperty("format", 0);
+    if (format < kFormat) {
+        DBG("Deeko: an older state (format " << format << "): not loaded");
+        return;
+    }
     const juce::String hex = state.getProperty("bank").toString();
     state.removeProperty("bank", nullptr);
     state.removeProperty("format", nullptr);

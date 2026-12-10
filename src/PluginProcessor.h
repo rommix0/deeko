@@ -98,7 +98,7 @@ private:
 
     // The bank across threads: the audio thread publishes it after a block that changed it; getStateInformation reads
     // the newest. setStateInformation hands a loaded bank to the audio thread for the next block's start.
-    static constexpr int kFormat = 1;
+    static constexpr int kFormat = 2;   // 2: twelve sections (a level, on and output per voice), bank v2
     using Bank = std::array<uint8_t, deeko::kBankBytes>;
     deeko::TripleBuffer<Bank> bankOut, bankIn;
     Bank published {};                                   // audio thread: the last bank written to bankOut
@@ -111,7 +111,7 @@ private:
     UiView lastView {};                                  // readView's: the last view read
 
     std::atomic<float>* pSpeed = nullptr; std::atomic<float>* pVolume = nullptr;
-    std::atomic<float>* pLevel[6] = {};
+    std::atomic<float>* pLevel[deeko::kVoices] = {};
     std::atomic<float>* pSel[deeko::kVoices] = {};
     std::atomic<float>* pOut[deeko::kVoices] = {};
     std::atomic<float>* pTimeSig = nullptr; std::atomic<float>* pHold = nullptr; std::atomic<float>* pSeqMode = nullptr;
