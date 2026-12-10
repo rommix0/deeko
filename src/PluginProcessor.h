@@ -82,7 +82,10 @@ private:
     using Bank = std::array<uint8_t, deeko::kBankBytes>;
     deeko::TripleBuffer<Bank> bankOut, bankIn;
     Bank published {};                                   // audio thread: the last bank written to bankOut
-    Bank saved {};                                       // message thread: the newest bank it knows
+    Bank saved {};                                       // state calls: the newest bank they know
+    // The state calls may come from more than one thread (some hosts save from a worker): they share bankOut's reader
+    // side, bankIn's writer side and `saved` under this lock. The audio thread never takes it.
+    juce::CriticalSection stateLock;
 
     deeko::TripleBuffer<UiView> view;
 

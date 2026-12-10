@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include "Midi.h"
 
 using namespace deeko;
@@ -159,9 +160,9 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     HostTime host { false, false, 0.0, 0.0, false, 0.0, 0.0 };
     if (auto* head = mode == 1 ? getPlayHead() : nullptr)
         if (const auto pos = head->getPosition()) {
-            const auto bpm = pos->getBpm();
-            const auto ppq = pos->getPpqPosition();
-            host = { bpm.hasValue() && ppq.hasValue(), pos->getIsPlaying(), ppq.orFallback(0.0), bpm.orFallback(0.0),
+            // valid: the DAW gave a position (a stopped one is believed without a tempo); a missing tempo or ppq is NaN
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            host = { true, pos->getIsPlaying(), pos->getPpqPosition().orFallback(nan), pos->getBpm().orFallback(nan),
                      false, 0.0, 0.0 };
             if (const auto loop = pos->getLoopPoints(); loop.hasValue() && pos->getIsLooping()) {
                 host.looping = true;
@@ -169,6 +170,7 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
                 host.loopEnd = loop->ppqEnd;
             }
         }
+    // The DAW drives: a position with a usable tempo and ppq.
     const bool valid = host.valid && std::isfinite(host.ppq) && std::isfinite(host.bpm) && host.bpm > 0.0;
     // Once the DAW drives, HOST stays External: a block without a position carries on at the last tempo (HostSync).
     const bool external = mode == 1 && (valid || machine.clockSource() == ClockSource::External);
@@ -216,7 +218,7 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     finish(0);
     for (int v = 0; v < kVoices; ++v) if (own[v] != nullptr) finish(v + 1);
 
-    const bool driving = machine.clockSource() == ClockSource::External && hostSync.stepMs() > 0.0;
+    const bool driving = machine.clockSource() == ClockSource::External && hostSync.driving();
     view.write({ machine.view(), driving, 15000.0 / (driving ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs) });
     if (const Bank b = machine.saveBank(); b != published) {
         published = b;
@@ -227,6 +229,7 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
 // The APVTS state, plus the bank (saveBank's block as hex) and the format.
 void DeekoProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
+    const juce::ScopedLock lock(stateLock);
     bankOut.read(saved);   // newer from the audio thread, if any
     auto state = apvts.copyState();
     state.setProperty("bank", juce::String::toHexString(saved.data(), (int)saved.size(), 0), nullptr);
@@ -257,7 +260,10 @@ void DeekoProcessor::setStateInformation(const void* data, int size)
         DBG("Deeko: the saved patterns are damaged: the current ones kept");
         return;
     }
-    bankOut.read(saved);   // drop a snapshot from before this load, so a save before the next block has the loaded bank
+    const juce::ScopedLock lock(stateLock);
+    // Keep this read: it drops a snapshot the audio thread published before this load, which a save before the next
+    // block would otherwise take as newer than the loaded bank.
+    bankOut.read(saved);
     std::memcpy(saved.data(), mb.getData(), kBankBytes);
     if (prepared) bankIn.write(saved);   // applied at the next block's start
     else machine.loadBank(saved.data(), saved.size());   // no audio running
