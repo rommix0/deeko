@@ -40,7 +40,9 @@ private:
     double levelRot[kVoices] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, volRot = 1;
     int outNode = -1;
     int mix[kVoices] {}, mix2[2] {};           // the mixing resistors (R611 ...), R651 and R743
-    double gm = 0, bf = 0;                     // Tr634 at its DC point
+    // tapModel's fixed parts, read at prepare(): 1/R675, the base's resistance (R677 || R674 || Tr634's input), Tr634's
+    // transconductance with R676's degeneration (from its DC point), R678, C669, C640 and R801 + R802.
+    double g675 = 0, rb = 0, gmEff = 0, r678 = 0, c669 = 0, c640 = 0, rhp = 0;
 };
 
 } // namespace deeko

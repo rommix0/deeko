@@ -31,9 +31,17 @@ bool Output::prepare(std::string* err)
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "output: DC operating point did not converge"; return false; }
     // Tr634's collector current at the DC point (C640 open: all of R678's) sets its gm; the Ebers-Moll model's
-    // dIc/dVbe is is e^(vbe/Vt) / Vt = (ic + is) / Vt, and is (1e-14) is negligible beside ic.
-    gm = (c.v(c.node("vcc")) - c.v(c.node("c634"))) / c.value("R678") / kVt;
-    bf = c.value("Q634");
+    // dIc/dVbe is Is e^(vbe/Vt) / Vt = (Ic + Is) / Vt, and Is (1e-14) is negligible beside Ic. tapModel's comment has
+    // the rest.
+    r678 = c.value("R678");
+    const double gm = (c.v(c.node("vcc")) - c.v(c.node("c634"))) / r678 / kVt, bf = c.value("Q634");
+    const double r676 = c.value("R676"), zin = bf / gm + (bf + 1) * r676;
+    g675 = 1 / c.value("R675");
+    rb = 1 / (1 / c.value("R677") + 1 / c.value("R674") + 1 / zin);
+    gmEff = gm / (1 + gm * (1 + 1 / bf) * r676);
+    c669 = c.value("C669");
+    c640 = c.value("C640");
+    rhp = c.value("R801") + c.value("R802");
     return true;
 }
 
@@ -74,7 +82,7 @@ void Output::step() { c.step(); }
 bool Output::tapModel(TapModel& m) const
 {
     if (outNode < 0) return false;
-    double ybus = 1 / c.value("R675"), inj[kVoices], inj2[kVoices];
+    double ybus = g675, inj[kVoices], inj2[kVoices];
     for (int v = 0; v < kVoices; ++v) {
         const int k2 = v == Snare ? 0 : v == RollingDrum ? 1 : -1;
         const double gmix = 1 / c.resistance(mix[v]), gmix2 = k2 < 0 ? 0 : 1 / c.resistance(mix2[k2]);
@@ -85,16 +93,12 @@ bool Output::tapModel(TapModel& m) const
         inj2[v] = gmix2 * gt / g;
     }
     for (int v = 0; v < kVoices; ++v) { m.a[v] = inj[v] / ybus; m.a2[v] = inj2[v] / ybus; }
-    const double r676 = c.value("R676"), r678 = c.value("R678");
-    const double zin = bf / gm + (bf + 1) * r676;
-    const double rb = 1 / (1 / c.value("R677") + 1 / c.value("R674") + 1 / zin);
-    const double gmEff = gm / (1 + gm * (1 + 1 / bf) * r676);
     const double r1 = 1 / ybus + rb;                       // C669's series loop
-    m.tau1 = r1 * c.value("C669");
+    m.tau1 = r1 * c669;
     m.k1 = -gmEff * r678 * rb / r1;
-    const double rp = 1 / (1 / c.resistance(volume.bottom) + 1 / (c.value("R801") + c.value("R802")));
+    const double rp = 1 / (1 / c.resistance(volume.bottom) + 1 / rhp);
     const double r2 = r678 + c.resistance(volume.top) + rp; // C640's series loop
-    m.tau2 = r2 * c.value("C640");
+    m.tau2 = r2 * c640;
     m.k2 = rp / r2;
     return true;
 }

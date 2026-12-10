@@ -2322,7 +2322,8 @@ double rmsOf(const std::vector<float>& y)
 } // namespace
 
 // The closed form against a probe of the real stage: each voice's input (and SNARE's and ROLLING DRUM's second
-// inputs), at 60 Hz and 1 kHz, at the four settings: within 0.2 dB and 2.3% as a complex number (so in phase too).
+// inputs), at 60 Hz and 1 kHz, at the four settings: within 0.2 dB, and within 1e-3 as a complex number (so in phase,
+// and C640's corner shows at 60 Hz: tau2 off by 2x moves it 7e-3).
 TEST(test_tap_gain_matches_probe)
 {
     double worstDb = 0, worstErr = 0;
@@ -2343,7 +2344,7 @@ TEST(test_tap_gain_matches_probe)
                 worstErr = std::max(worstErr, err);
                 row[2 * f] = 20 * std::log10(std::abs(cf));
                 row[2 * f + 1] = 20 * std::log10(std::abs(p));
-                CHECK(std::fabs(dDb) <= 0.2 && err <= 0.023,
+                CHECK(std::fabs(dDb) <= 0.2 && err <= 1e-3,
                       std::string(kTapSetting[s]) + " " + kNetlist[v] + (second ? "2" : "") + " at " + std::to_string(hz)
                           + " Hz: " + std::to_string(dDb) + " dB, complex error " + std::to_string(err));
             }
@@ -2354,26 +2355,32 @@ TEST(test_tap_gain_matches_probe)
     std::printf("     worst: %.2e dB, complex error %.2e\n", worstDb, worstErr);
 }
 
-// Each voice alone (only it on), the busy bar: its OWN output against Main without OWN, peak and RMS within 1 dB, at
-// the four settings.
+// Each voice alone (only it on), the busy bar: its OWN output against Main without OWN, peak and RMS within 1 dB and
+// the waveform nulling within -30 dB (what's left is Tr634's nonlinearity), at the four settings; no cap hits.
 TEST(test_tap_level)
 {
     const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
-    double worst = 0;
-    std::printf("     setting           voice        peak own/main dB  rms own/main dB\n");
+    double worst = 0, worstNull = -300;
+    std::printf("     setting           voice        peak own/main dB  rms own/main dB  null dB\n");
     for (int s = 0; s < 4; ++s)
         for (int v = 0; v < kVoices; ++v) {
             const Controls c = tapControls(s, (Voice)v, selecting({ (Voice)v }));
-            const std::vector<float> own = renderOwn(c, ev, 1.2, 1u << v).own[(size_t)v];
+            const OwnRun r = renderOwn(c, ev, 1.2, 1u << v);
+            const std::vector<float>& own = r.own[(size_t)v];
             const std::vector<float> main = renderMachine(c, ev, 1.2, false);
             const double dp = 20 * std::log10(peakOf(own) / peakOf(main)), dr = 20 * std::log10(rmsOf(own) / rmsOf(main));
+            const double nd = nullDb(own, main);
             worst = std::max({ worst, std::fabs(dp), std::fabs(dr) });
-            std::printf("     %-16s  %-11s %16.3f %16.3f\n", kTapSetting[s], kNetlist[v], dp, dr);
+            worstNull = std::max(worstNull, nd);
+            std::printf("     %-16s  %-11s %16.3f %16.3f %8.1f\n", kTapSetting[s], kNetlist[v], dp, dr, nd);
+            CHECK(r.caps == 0, std::string(kNetlist[v]) + ": no cap hits");
+            CHECK(nd <= -30, std::string(kTapSetting[s]) + " " + kNetlist[v] + ": the tap nulls against Main: "
+                                 + std::to_string(nd) + " dB");
             CHECK(peakOf(main) > 1e-3, std::string(kNetlist[v]) + " sounds through Main");
             CHECK(std::fabs(dp) <= 1 && std::fabs(dr) <= 1, std::string(kTapSetting[s]) + " " + kNetlist[v] + ": peak "
                                                               + std::to_string(dp) + " dB, rms " + std::to_string(dr));
         }
-    std::printf("     worst: %.3f dB\n", worst);
+    std::printf("     worst: %.3f dB, null %.1f dB\n", worst, worstNull);
 }
 
 // The BASS DRUM's tap and its Main render are in phase (Tr634's inversion carried): correlation above 0.95.
@@ -2390,45 +2397,100 @@ TEST(test_tap_in_phase)
     CHECK(r > 0.95, "the tap and Main in phase: " + std::to_string(r));
 }
 
-// Twelve OWN, the busy bar on every row, the faders and VOLUME moved every block (each fader on its own triangle,
-// 0.2-1 over 40 blocks, VOLUME 0.3-1 over 30): no allocation in setControls or process, and at each move no sample
-// step beyond the signal's own (the larger step on either side) by over 0.05.
+namespace {
+// The fader-move automation: block i sets each fader on its own triangle, 0.2-1 over 40 blocks (voice v 3v blocks
+// along it), and VOLUME on one 0.3-1 over 30.
+double tri(int i, int period)
+{
+    const double p = (double)(i % period) / period;
+    return p < 0.5 ? 2 * p : 2 - 2 * p;
+}
+Controls moved(Controls c, int i)
+{
+    for (int v = 0; v < kVoices; ++v) c.level[v] = (float)(0.2 + 0.8 * tri(i + 3 * v, 40));
+    c.volume = (float)(0.3 + 0.7 * tri(i, 30));
+    return c;
+}
+} // namespace
+
+// Twelve OWN, the busy bar on every row, the faders and VOLUME moved every block: no allocation in setControls or
+// process. Then each voice alone, the same automation, its tap against Main: at each move (where it comes out, the
+// block's start plus the resampler's latency, and 4 samples either side) the tap's sample step is no larger than
+// Main's own by over 0.5% of Main's peak, and the tap nulls against Main within -30 dB through the moves. Main here is
+// Main less the same automation with no hits (the bus's DC thump at each move, below).
 TEST(test_tap_fader_move_no_alloc)
 {
-    auto m = std::make_unique<Machine>();
-    const auto tri = [](int i, int period) { const double p = (double)(i % period) / period; return p < 0.5 ? 2 * p : 2 - 2 * p; };
-    Controls c = allSelected(kSpeed);
-    m->setControls(c);
-    CHECK(m->prepare(48000), "prepare");
     const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    const int bs = 512;
     std::vector<PanelEvent> local;
     local.reserve(ev.size());
-    size_t e = 0;
-    const int blocks = 200, bs = 512;
     std::vector<float> out(bs);
-    std::vector<std::vector<float>> taps(kVoices, std::vector<float>((size_t)(blocks * bs)));
-    const long long before = g_news;
-    for (int i = 0; i < blocks; ++i) {
-        for (int v = 0; v < kVoices; ++v) c.level[v] = (float)(0.2 + 0.8 * tri(i + 3 * v, 40));
-        c.volume = (float)(0.3 + 0.7 * tri(i, 30));
-        m->setControls(c);
-        float* own[kVoices] {};
-        for (int v = 0; v < kVoices; ++v) own[v] = taps[(size_t)v].data() + i * bs;
-        blockEvents(ev, e, i * bs, bs, local);
-        m->process(out.data(), own, bs, local.data(), (int)local.size());
-    }
-    CHECK(g_news == before, "no allocation in setControls or process");
-    double worst = 0, quietest = 1;
-    for (int v = 0; v < kVoices; ++v) {
-        const std::vector<float>& y = taps[(size_t)v];
-        quietest = std::min(quietest, peakOf(y));
-        for (int i = 1; i < blocks; ++i) {
-            const size_t k = (size_t)(i * bs);
-            const double at = std::fabs(y[k] - y[k - 1]), side = std::max(std::fabs(y[k - 1] - y[k - 2]), std::fabs(y[k + 1] - y[k]));
-            worst = std::max(worst, at - side);
+    {
+        auto m = std::make_unique<Machine>();
+        m->setControls(allSelected(kSpeed));
+        CHECK(m->prepare(48000), "prepare");
+        std::vector<std::vector<float>> bufs(kVoices, std::vector<float>(bs));
+        size_t e = 0;
+        const long long before = g_news;
+        for (int i = 0; i < 200; ++i) {
+            m->setControls(moved(allSelected(kSpeed), i));
+            float* own[kVoices] {};
+            for (int v = 0; v < kVoices; ++v) own[v] = bufs[(size_t)v].data();
+            blockEvents(ev, e, i * bs, bs, local);
+            m->process(out.data(), own, bs, local.data(), (int)local.size());
         }
+        CHECK(g_news == before, "no allocation in setControls or process");
     }
-    std::printf("     worst step at a move beyond the signal's own: %.5f (every tap peaks at least %.3f)\n", worst, quietest);
-    CHECK(worst <= 0.05, "no step at a move: " + std::to_string(worst));
-    CHECK(quietest > 0.01, "every tap sounds");
+    const int blocks = 120;
+    // Voice v alone through Main (own false) or OWN, with the automation; silent: no cells, START alone.
+    const std::vector<PanelEvent> none = { { (int)std::lround(0.05 * 48000), PanelEvent::Start } };
+    const auto render = [&](Voice v, bool ownIt, int& latency, bool silent = false) {
+        const std::vector<PanelEvent>& evs = silent ? none : ev;
+        auto m = std::make_unique<Machine>();
+        m->setControls(moved(selecting({ v }), 0));
+        CHECK(m->prepare(48000), "prepare");
+        latency = m->latencySamples();
+        std::vector<float> mainOut((size_t)(blocks * bs)), tapOut((size_t)(blocks * bs));
+        size_t e = 0;
+        for (int i = 0; i < blocks; ++i) {
+            m->setControls(moved(selecting({ v }), i));
+            float* own[kVoices] {};
+            if (ownIt) own[v] = tapOut.data() + i * bs;
+            blockEvents(evs, e, i * bs, bs, local);
+            m->process(mainOut.data() + i * bs, own, bs, local.data(), (int)local.size());
+        }
+        CHECK(m->capHits() == 0, std::string(kNetlist[v]) + ": no cap hits");
+        return ownIt ? tapOut : mainOut;
+    };
+    double worstExcess = 0, worstNull = -300, smallestPeak = 1;
+    std::printf("     voice        main peak  worst tap step - main step (re main peak)  null dB\n");
+    for (int v = 0; v < kVoices; ++v) {
+        int lat = 0;
+        const std::vector<float> tap = render((Voice)v, true, lat), withDc = render((Voice)v, false, lat),
+                                 dcOnly = render((Voice)v, false, lat, true);
+        // Main's moves also step the bus's DC (the voices' rest voltages through the moving pots) into C669: a
+        // thump the tap, built on the voices' deviations from rest, leaves out. Main less its render with no hits
+        // (the same automation) is the voice's own part, to the stage's nonlinearity.
+        std::vector<float> main(withDc.size());
+        for (size_t k = 0; k < main.size(); ++k) main[k] = withDc[k] - dcOnly[k];
+        std::printf("     %-11s  DC thump alone peaks at %.4f\n", kNetlist[v], peakOf(dcOnly));
+        const double peak = peakOf(main);
+        smallestPeak = std::min(smallestPeak, peak);
+        double excess = -1;
+        for (int i = 1; i < blocks; ++i)
+            for (int k = i * bs + lat - 4; k <= i * bs + lat + 4 && k < blocks * bs; ++k) {
+                const double t = std::fabs(tap[(size_t)k] - tap[(size_t)k - 1]), mn = std::fabs(main[(size_t)k] - main[(size_t)k - 1]);
+                excess = std::max(excess, (t - mn) / peak);
+            }
+        const double nd = nullDb(tap, main);
+        worstExcess = std::max(worstExcess, excess);
+        worstNull = std::max(worstNull, nd);
+        std::printf("     %-11s  %9.4f  %+12.5f  %8.1f\n", kNetlist[v], peak, excess, nd);
+        CHECK(excess <= 0.005, std::string(kNetlist[v]) + ": the tap steps at a move beyond Main's own by "
+                                  + std::to_string(excess) + " of Main's peak");
+        CHECK(nd <= -30, std::string(kNetlist[v]) + ": the tap nulls against Main through the moves: " + std::to_string(nd));
+    }
+    std::printf("     worst: step excess %+.5f of Main's peak, null %.1f dB (smallest Main peak %.4f)\n", worstExcess,
+                worstNull, smallestPeak);
+    CHECK(smallestPeak > 0.01, "every voice sounds");
 }

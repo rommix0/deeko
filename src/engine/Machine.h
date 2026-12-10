@@ -175,6 +175,7 @@ private:
     std::array<Solo, kVoices> solo;
     Output::TapModel tap {};
     double tapG1 = 0, tapG2 = 0;   // h / (2 tau): the trapezoidal rule, as the circuit's capacitors
+    double tapD1 = 1, tapD2 = 1;   // 1 / (1 + g)
     double rest[kVoices] {}, rest2[kVoices] {}; // each voice's outputs at its DC point (an OWN voice in Main's stage)
     Controls ctl;
     double dc = 0;

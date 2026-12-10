@@ -63,6 +63,8 @@ void Machine::setTaps()
     if (!output.tapModel(tap)) return;   // not prepared yet: prepareOutput() sets them
     tapG1 = 0.5 / (kSimRate * tap.tau1);
     tapG2 = 0.5 / (kSimRate * tap.tau2);
+    tapD1 = 1 / (1 + tapG1);
+    tapD2 = 1 / (1 + tapG2);
     for (Solo& s : solo) s.quiet = false;
 }
 
@@ -274,10 +276,10 @@ void Machine::stepSolo(Voice v)
     const bool still = !s.on || b.asleep();
     if (!(s.quiet && still)) {
         const double s1 = s.on ? tap.a[v] * (b.out() - rest[v]) + tap.a2[v] * (b.out2() - rest2[v]) : 0.0;
-        s.u1 = (s.u1 + tapG1 * (s.e1 + s1)) / (1 + tapG1);
+        s.u1 = (s.u1 + tapG1 * (s.e1 + s1)) * tapD1;
         s.e1 = s1 - s.u1;
         const double s2 = tap.k1 * s.e1;
-        s.u2 = (s.u2 + tapG2 * (s.e2 + s2)) / (1 + tapG2);
+        s.u2 = (s.u2 + tapG2 * (s.e2 + s2)) * tapD2;
         s.e2 = s2 - s.u2;
         s.quiet = still && std::fabs(s2) <= kQuietVolts && std::fabs(s.e2) <= kQuietVolts;
     }
