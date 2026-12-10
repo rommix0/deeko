@@ -926,23 +926,24 @@ TEST(test_triggers_dc_op)
     std::string err;
     CHECK(t.prepare(&err), err);
     CHECK(t.circuit().dcConverged(), "DC operating point");
-    for (int p = 0; p < 6; ++p) t.setSelect(p, true, true);
+    for (int v = 0; v < kVoices; ++v) t.setOn((Voice)v, true);
     double worst = 0;
     for (int v = 0; v < kVoices; ++v) worst = std::max(worst, std::fabs(t.voiceVolts((Voice)v)));
-    std::printf("     triggers: row lines low, every switch pressed: highest voice input %.3f V\n", worst);
+    std::printf("     triggers: row lines low, every voice on: highest voice input %.3f V\n", worst);
     CHECK(worst < 0.3, "every trigger near 0 V with the row lines low");
 }
 
 namespace {
-// 20 ms low, 20 ms high on E(pair+1), 20 ms low: each voice's rose() count, and the pulse at `probe`.
+// 20 ms low, 20 ms high on the given row lines (bit v: voice v's), 20 ms low: each voice's rose() count, and the pulse
+// at `probe` and on its E line.
 struct TriggerPulse { int rises[kVoices] {}; int total = 0; double widthMs = 0, peak = 0, eHigh = 0; };
-TriggerPulse rowPulse(Triggers& t, int pair, Voice probe)
+TriggerPulse rowPulse(Triggers& t, uint16_t rows, Voice probe)
 {
     TriggerPulse p;
-    const int n20 = (int)(0.02 * kSimRate), e = t.circuit().node("e" + std::to_string(pair + 1));
+    const int n20 = (int)(0.02 * kSimRate), e = t.circuit().node("e" + std::to_string(probe + 1));
     int above = 0;
     for (int i = 0; i < 3 * n20; ++i) {
-        t.setRowLines(i >= n20 && i < 2 * n20 ? (uint8_t)(1u << pair) : 0);
+        t.setRowLines(i >= n20 && i < 2 * n20 ? rows : 0);
         t.step();
         for (int v = 0; v < kVoices; ++v) { p.rises[v] += t.rose() >> v & 1; p.total += t.rose() >> v & 1; }
         above += t.voiceVolts(probe) > 6.0;
@@ -954,26 +955,28 @@ TriggerPulse rowPulse(Triggers& t, int pair, Voice probe)
 }
 }
 
-// Pair 2 (0-based) is CLAVE / TRIANGLE on E3.
+// CLAVE and TRIANGLE (the original's pair 3, E3), each on its own copy of the stage.
 TEST(test_triggers_one_edge_per_selected_voice)
 {
     Triggers t;
     CHECK(t.prepare(), "prepare");
     const long long before = g_news;
-    t.setSelect(2, true, false);
-    TriggerPulse p = rowPulse(t, 2, Clave);
-    CHECK(g_news == before, "no allocation in setSelect, setRowLines or step");
-    std::printf("     triggers: 20 ms high on E3 (%.3f V) -> CLAVE input above 6 V for %.3f ms, peak %.3f V\n",
+    t.setOn(Clave, true);
+    TriggerPulse p = rowPulse(t, 1u << Clave | 1u << Triangle, Clave);
+    CHECK(g_news == before, "no allocation in setOn, setRowLines or step");
+    std::printf("     triggers: 20 ms high on CLAVE's E line (%.3f V) -> its input above 6 V for %.3f ms, peak %.3f V\n",
                 p.eHigh, p.widthMs, p.peak);
     CHECK(p.rises[Clave] == 1, std::to_string(p.rises[Clave]) + " CLAVE edges");
-    CHECK(p.total == 1, std::to_string(p.total) + " edges in all");
-    CHECK_NEAR(p.widthMs, 20.0, 0.05, "the trigger follows E3");
-    CHECK(p.peak > 11.0, "the trigger line reaches +12 V through R516");
-    t.setSelect(2, true, true);
-    p = rowPulse(t, 2, Triangle);
-    std::printf("     triggers: both pressed -> TRIANGLE input above 6 V for %.3f ms, peak %.3f V\n", p.widthMs, p.peak);
+    CHECK(p.total == 1, std::to_string(p.total) + " edges in all: TRIANGLE is off");
+    CHECK_NEAR(p.widthMs, 20.0, 0.05, "the trigger follows its E line");
+    CHECK(p.peak > 11.0, "the trigger line reaches +12 V through its R516");
+    t.setOn(Triangle, true);
+    p = rowPulse(t, 1u << Clave | 1u << Triangle, Triangle);
+    std::printf("     triggers: both on -> TRIANGLE input above 6 V for %.3f ms, peak %.3f V\n", p.widthMs, p.peak);
     CHECK(p.rises[Clave] == 1 && p.rises[Triangle] == 1, "one edge each");
     CHECK(p.total == 2, std::to_string(p.total) + " edges in all");
+    p = rowPulse(t, 1u << Triangle, Triangle);
+    CHECK(p.rises[Triangle] == 1 && p.total == 1, "TRIANGLE's row alone fires TRIANGLE alone");
 }
 
 namespace {
@@ -1089,7 +1092,7 @@ namespace {
 double outputAmp(double level, double volume)
 {
     Output o;
-    o.setRowLevel(0, level);
+    o.setLevel(BassDrum, level);
     o.setVolume(volume);
     CHECK(o.prepare(), "prepare");
     const int settle = (int)(0.05 * kSimRate), m = (int)(0.05 * kSimRate);
@@ -1111,7 +1114,7 @@ TEST(test_output_dc_and_gain)
     CHECK(o.prepare(&err), err);
     CHECK(o.circuit().dcConverged(), "DC operating point");
     const long long before = g_news;
-    o.setRowLevel(3, 0.5);
+    o.setLevel(Charleston, 0.5);
     o.setVolume(0.7);
     o.setVoice(Snare, 0.0);
     double prev = 0, change = 0;
@@ -1128,11 +1131,11 @@ TEST(test_output_dc_and_gain)
     bool falling = true;
     for (double lv : { 1.0, 0.75, 0.5, 0.25, 0.0 }) {
         const double a = outputAmp(lv, 1.0);
-        std::printf("     output: row level %.2f -> %.4g V\n", lv, a);
+        std::printf("     output: level %.2f -> %.4g V\n", lv, a);
         falling = falling && a < last;
         last = a;
     }
-    CHECK(falling, "falls as the row level goes 1 -> 0");
+    CHECK(falling, "falls as the level goes 1 -> 0");
     const double full = outputAmp(1.0, 1.0);
     CHECK(full > 0.01, "a 0.1 V input reaches the output");
     last = 1e9;
@@ -1170,13 +1173,14 @@ struct Render { std::vector<FiredAt> fired; std::vector<float> out; };
 
 PanelEvent stepPress(long long at, int row, int step, bool down) { return { (int)at, PanelEvent::Step, row, step, down }; }
 
-// The test pattern at host rate sr: x16, row A steps 1, 5, 9, 13 and row E steps 3, 11 pressed at 10 ms, START at
-// 0.3 s (whole host samples at 44.1-192 kHz), BASS DRUM (pair 1 upper) and SNARE (pair 5 upper) selected.
+// The test pattern at host rate sr: x16, BASS DRUM's row steps 1, 5, 9, 13 and SNARE's steps 3, 11 pressed at 10 ms,
+// START at 0.3 s (whole host samples at 44.1-192 kHz), BASS DRUM and SNARE on.
 std::vector<PanelEvent> patternEvents(double sr)
 {
     std::vector<PanelEvent> ev;
     const long long press = std::llround(0.01 * sr);
-    for (auto [row, step] : { std::pair { 0, 0 }, { 0, 4 }, { 0, 8 }, { 0, 12 }, { 4, 2 }, { 4, 10 } }) {
+    for (auto [row, step] : { std::pair { (int)BassDrum, 0 }, { BassDrum, 4 }, { BassDrum, 8 }, { BassDrum, 12 },
+                              { Snare, 2 }, { Snare, 10 } }) {
         ev.push_back(stepPress(press, row, step, true));
         ev.push_back(stepPress(press, row, step, false));
     }
@@ -1188,8 +1192,8 @@ Controls patternControls(float speed)
 {
     Controls c;
     c.speed = speed;
-    c.select[0][0] = c.select[4][0] = true;
-    for (float& l : c.rowLevel) l = 1;
+    c.on[BassDrum] = c.on[Snare] = true;
+    for (float& l : c.level) l = 1;
     return c;
 }
 
@@ -1301,7 +1305,7 @@ TEST(test_machine_no_alloc_in_process)
     CHECK(m->prepare(48000), "prepare");
     std::vector<float> out(256);
     std::array<PanelEvent, 9> ev { stepPress(0, 0, 0, true), stepPress(10, 0, 0, false), PanelEvent { 20, PanelEvent::Start },
-                                   stepPress(100, 4, 2, true), stepPress(120, 4, 2, false), PanelEvent { 200, PanelEvent::RowCancel, 1 },
+                                   stepPress(100, Snare, 2, true), stepPress(120, Snare, 2, false), PanelEvent { 200, PanelEvent::RowCancel, 1 },
                                    PanelEvent { .offset = 210, .kind = PanelEvent::SelectSlot, .slot = 1 },
                                    PanelEvent { .offset = 220, .kind = PanelEvent::CopySlot, .slot = 0, .to = 2 },
                                    PanelEvent { .offset = 230, .kind = PanelEvent::SelectSlot, .slot = 0 } };
@@ -1326,18 +1330,19 @@ TEST(test_machine_event_offsets_clamped)
     std::vector<float> out(n);
     m->process(out.data(), nullptr, n, nullptr, 0);
     const PanelEvent early[] = { stepPress(-5, 0, 3, true), stepPress(-5, 0, 3, false),
-                                 stepPress(0, 6, 0, false), stepPress(0, 0, 16, false), stepPress(0, -1, 0, false),
-                                 { 0, PanelEvent::RowCancel, 9 }, { 0, PanelEvent::RowCancel, -1 } };
+                                 stepPress(0, 12, 0, false), stepPress(0, 0, 16, false), stepPress(0, -1, 0, false),
+                                 { 0, PanelEvent::RowCancel, 12 }, { 0, PanelEvent::RowCancel, -1 } };
     m->process(out.data(), nullptr, n, early, (int)std::size(early));
     int count = 0;
     const Fired* f = m->lastTriggers(count);
     CHECK(count == 1 && f[0].offset == 0 && f[0].voice == BassDrum, "offset -5 applied at 0");
-    const PanelEvent late[] = { stepPress(n + 10, 4, 7, true), stepPress(n + 10, 4, 7, false) };
+    const PanelEvent late[] = { stepPress(n + 10, Snare, 7, true), stepPress(n + 10, Snare, 7, false) };
     m->process(out.data(), nullptr, n, late, 2);
     f = m->lastTriggers(count);
     CHECK(count == 1 && f[0].offset == n - 1 && f[0].voice == Snare, "offset n+10 applied at n-1");
-    CHECK(m->storedSteps(0) == 1u << 3 && m->storedSteps(4) == 1u << 7, "both cells set");
-    for (int r : { 1, 2, 3, 5 }) CHECK(m->storedSteps(r) == 0, "out-of-range events ignored, row " + std::to_string(r));
+    CHECK(m->storedSteps(BassDrum) == 1u << 3 && m->storedSteps(Snare) == 1u << 7, "both cells set");
+    for (int r = 0; r < kVoices; ++r)
+        if (r != BassDrum && r != Snare) CHECK(m->storedSteps(r) == 0, "out-of-range events ignored, row " + std::to_string(r));
     CHECK(m->stepLamps(0) == 1u << 3, "HOLD lights the set lamps");
 }
 
@@ -1347,15 +1352,15 @@ TEST(test_machine_reprepare_keeps_state)
     Controls c;
     c.speed = 1.0f;
     c.timeSig = 12;
-    c.select[1][1] = c.select[5][0] = true; // BLOCK 2 (row B), CYMBAL 1 (row F)
+    c.on[Block2] = c.on[Cymbal1] = true;
     m->setControls(c);
     CHECK(m->prepare(96000), "prepare");
     std::vector<float> out(9600);
-    const PanelEvent ev[] = { stepPress(0, 1, 2, true), stepPress(0, 1, 2, false), stepPress(0, 1, 7, true),
-                              stepPress(0, 1, 7, false), stepPress(0, 5, 9, true), stepPress(0, 5, 9, false) };
+    const PanelEvent ev[] = { stepPress(0, Block2, 2, true), stepPress(0, Block2, 2, false), stepPress(0, Block2, 7, true),
+                              stepPress(0, Block2, 7, false), stepPress(0, Cymbal1, 9, true), stepPress(0, Cymbal1, 9, false) };
     m->process(out.data(), nullptr, (int)out.size(), ev, (int)std::size(ev));
     CHECK(m->prepare(96000), "prepare again");
-    CHECK(m->storedSteps(1) == ((1u << 2) | (1u << 7)) && m->storedSteps(5) == 1u << 9, "cells kept");
+    CHECK(m->storedSteps(Block2) == ((1u << 2) | (1u << 7)) && m->storedSteps(Cymbal1) == 1u << 9, "cells kept");
     CHECK(!m->running(), "still stopped");
     const PanelEvent start { 0, PanelEvent::Start };
     int highest = -1;
@@ -1373,7 +1378,7 @@ TEST(test_machine_reprepare_keeps_state)
     }
     CHECK(m->running(), "running");
     CHECK(highest == 11, "x12 kept: highest step " + std::to_string(highest));
-    CHECK(block2 && cymbal1 && !others, "selects kept: BLOCK 2 and CYMBAL 1 only");
+    CHECK(block2 && cymbal1 && !others, "on/off kept: BLOCK 2 and CYMBAL 1 only");
 }
 
 // The machine's exact output and triggers, pinned: the test pattern for 4 s at 48 kHz in 512-sample blocks, as an
@@ -1449,10 +1454,17 @@ TEST(test_machine_reprepare_keeps_state)
 // junction current tolerance, the ROLLING DRUM and TRIANGLE at 1e-6; the clock and trigger lines stay at 1e-9):
 // test_cpu_null -78.1 dB (golden pattern), -70.4 dB (busy without the free-running two) re the reference. Output
 // peak 0.180 unchanged. Was 0x10ac830e176c8554 / 0xda080f01ff501f95.
+// Re-pinned 2026-12-09 (sections, Task 1: a row, a trigger stage and a level pot per voice; the pattern rewritten per
+// voice, BASS DRUM's and SNARE's own rows): triggers.cir's twelve stages move the trigger lines' last bits, and
+// output.cir's twelve 50 K pots (at full travel, as here) the output's. The sound is kept: against before-renders of
+// the old code (render, 44.1 kHz, each pair's row copied into both voices, on = the old select, faders at full) the
+// nulls are Main -95.1 dB (busy bar, upper voices), -93.4 dB (all twelve), sale bar -95.4 dB, this pattern -102.3 dB,
+// each voice alone -91.9 dB or better (ROLLING DRUM and TRIANGLE included: hits, period and peak unchanged), every
+// trigger at the same sample. Output peak 0.180 unchanged. Was 0x23a9f4faaa13b875 / 0xccd563cfab6eda70.
 #if defined(_MSC_VER) && defined(_M_X64)
-constexpr uint64_t kGoldenMachine = 0x23a9f4faaa13b875ull;
+constexpr uint64_t kGoldenMachine = 0x2f46f67aeade9644ull;
 #elif defined(__GNUC__) && defined(__x86_64__) && defined(__linux__)
-constexpr uint64_t kGoldenMachine = 0xccd563cfab6eda70ull;
+constexpr uint64_t kGoldenMachine = 0x15466706e4db83dbull;
 #else
 constexpr uint64_t kGoldenMachine = 0;           // other platforms: printed, not compared
 #endif
@@ -1514,7 +1526,7 @@ TEST(test_circuit_fixed_point_skip)
     std::printf("     triggers held: %lld of 2000 steps skipped\n", a.skippedSteps());
     CHECK(a.skippedSteps() > 1500 && b.skippedSteps() == 0, "the settled trigger lines skip most steps");
     // Held high, their last bits cycle every 8 steps: skipped too, replaying the cycle.
-    for (int r = 1; r <= 6; ++r) for (Circuit* c : { &a, &b }) c->setSource(c->source("VQ" + std::to_string(r)), 3.4, Change::Step);
+    for (int r = 1; r <= kVoices; ++r) for (Circuit* c : { &a, &b }) c->setSource(c->source("VQ" + std::to_string(r)), 3.4, Change::Step);
     const long long s0 = a.skippedSteps();
     CHECK(stepTwins(a, b, 2000, kStaticTol), "held high: matches shortcuts off");
     std::printf("     triggers held high: %lld of 2000 steps skipped\n", a.skippedSteps() - s0);
@@ -1526,7 +1538,7 @@ TEST(test_circuit_fixed_point_wakes)
     Circuit a, b;
     CHECK(loadTwins(a, b, circuitText("triggers")), "load");
     CHECK(stepTwins(a, b, 2000, kStaticTol), "settle");
-    const int q1 = a.source("VQ1"), line = a.node("t1"), r = a.resistor("R501");
+    const int q1 = a.source("VQ1"), line = a.node("t1"), r = a.resistor("R501_1");
     const double rest = a.v(line);
     for (Circuit* c : { &a, &b }) c->setSource(q1, 3.4, Change::Step);
     CHECK(stepTwins(a, b, 500, kStaticTol) && a.v(line) != rest, "a row line edge wakes it");
@@ -1555,7 +1567,7 @@ TEST(test_static_circuit_settles)
     Circuit a;
     CHECK(a.load(circuitText("triggers")), "load");
     a.reset();
-    auto rows = [&a](double v) { for (int r = 1; r <= 6; ++r) a.setSource(a.source("VQ" + std::to_string(r)), v, Change::Step); };
+    auto rows = [&a](double v) { for (int r = 1; r <= kVoices; ++r) a.setSource(a.source("VQ" + std::to_string(r)), v, Change::Step); };
     for (int i = 0; i < 3; ++i) {
         rows(3.4);
         for (int k = 0; k < 3000; ++k) a.step();

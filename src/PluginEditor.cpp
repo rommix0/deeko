@@ -297,12 +297,15 @@ void DeekoEditor::stepButton(int row, int step, bool down)
 {
     const auto bit = uint16_t(1u << step);
     if (down == ((held[row] & bit) != 0)) return;   // a second down, or an up without its down
-    if (send({ { 0, PanelEvent::Step, row, step, down } })) held[row] ^= bit;   // refused: the key stays as it was
+    // ponytail: until the twelve-row panel (sections Task 4), a panel row r is both its pair's rows, 2r and 2r + 1.
+    if (send({ { 0, PanelEvent::Step, 2 * row, step, down }, { 0, PanelEvent::Step, 2 * row + 1, step, down } }))
+        held[row] ^= bit;   // refused: the key stays as it was
 }
 
 void DeekoEditor::cancelButton(int row, bool down)
 {
-    send({ { 0, row == 6 ? PanelEvent::GeneralCancel : PanelEvent::RowCancel, row, 0, down } });
+    if (row == 6) send({ { 0, PanelEvent::GeneralCancel, row, 0, down } });
+    else send({ { 0, PanelEvent::RowCancel, 2 * row, 0, down }, { 0, PanelEvent::RowCancel, 2 * row + 1, 0, down } });
 }
 
 void DeekoEditor::transportButton(bool isStart, bool down)
@@ -352,7 +355,7 @@ void DeekoEditor::refresh()
     // 30 Hz panel would show as flicker) or while its lamp is lit (HOLD); a set cell otherwise dim.
     for (int r = 0; r < 6; ++r)
         for (int s = 0; s < 16; ++s) {
-            const bool set = v.stored[r] >> s & 1, lamp = v.lamps[r] >> s & 1;
+            const bool set = v.stored[2 * r] >> s & 1, lamp = v.lamps[2 * r] >> s & 1;   // the pair's first row
             steps[r * 16 + s]->setState(lamp || (set && s == cur) ? 2 : set ? 1 : 0);
         }
     if (cur != shownStep) {

@@ -1,91 +1,190 @@
-* Impulse amplifier block 500 (page 2, bottom left): six identical stages, E1-E6 left to right.
+* Impulse amplifier block 500 (page 2, bottom left): six identical stages, E1-E6 left to right, drawn one per row
+* pair. Here one per voice, twelve, each a copy of its pair's stage with the parts as drawn, its cell's output path
+* included. A copy's parts are named <part>_<n> for voice n (1-12, Triggers.h's order), its nodes q<n> (the cell's Q
+* AND its step line), e<n> (its E line) and t<n> (its trigger line).
 * Each stage is two grounded-emitter inverters in cascade (the emitter rail is the ground line): E high turns
 * the first on and the second off, so the trigger line rises to +12 V through the 1K load. No hysteresis drawn.
 * E's level is set by the step cell's output path (page 4, row A step 15: R407, D407 and the lamp driver
 * R409/R909/Tr401). One cell drives a row at a time while running. Transistors BC173C/BC183C: the solver's default
 * NPN; diodes D525A: the default D.
 VCC vcc 0 12              ; +12 V
-* Row A -> E1 -> Tr501/Tr502 -> select pair 1 (SW910 / SW916).
-VQ1 q1 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_1 q1 n1 4.7k         ; R407 4K7, the cell's output resistor
-R409_1 n1 l1 3.3k         ; R409 3K3 into the step lamp driver
-R909_1 l1 0 8.2k          ; R909 8,2K base pull-down
-Q401_1 vcc l1 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_1 n1 e1 D            ; D407, the row's diode-OR onto E1
-R501 e1 0 22k             ; R501 22K, E1 to ground
-R502 e1 b501 10k          ; R502 10K into Tr501's base
-Q501 c501 b501 0 NPN      ; Tr501
-R503 vcc c501 10k         ; R503 10K, Tr501's load
-R504 c501 b502 10k        ; R504 10K into Tr502's base
-Q502 t1 b502 0 NPN        ; Tr502: its collector is the trigger line
-R505 vcc t1 1k            ; R505 1K, Tr502's load
-* Row B -> E2 -> Tr503/Tr504 -> select pair 2 (SW911 / SW917).
-VQ2 q2 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_2 q2 n2 4.7k         ; R407 4K7, the cell's output resistor
-R409_2 n2 l2 3.3k         ; R409 3K3 into the step lamp driver
-R909_2 l2 0 8.2k          ; R909 8,2K base pull-down
-Q401_2 vcc l2 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_2 n2 e2 D            ; D407, the row's diode-OR onto E2
-R507 e2 0 22k             ; R507 22K, E2 to ground
-R508 e2 b503 10k          ; R508 10K into Tr503's base
-Q503 c503 b503 0 NPN      ; Tr503
-R509 vcc c503 10k         ; R509 10K, Tr503's load
-R510 c503 b504 10k        ; R510 10K into Tr504's base
-Q504 t2 b504 0 NPN        ; Tr504: its collector is the trigger line
-R511 vcc t2 1k            ; R511 1K, Tr504's load
-* Row C -> E3 -> Tr505/Tr506 -> select pair 3 (SW912 / SW918).
-VQ3 q3 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_3 q3 n3 4.7k         ; R407 4K7, the cell's output resistor
-R409_3 n3 l3 3.3k         ; R409 3K3 into the step lamp driver
-R909_3 l3 0 8.2k          ; R909 8,2K base pull-down
-Q401_3 vcc l3 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_3 n3 e3 D            ; D407, the row's diode-OR onto E3
-R512 e3 0 22k             ; R512 22K, E3 to ground
-R513 e3 b505 10k          ; R513 10K into Tr505's base
-Q505 c505 b505 0 NPN      ; Tr505
-R514 vcc c505 10k         ; R514 10K, Tr505's load
-R515 c505 b506 10k        ; R515 10K into Tr506's base
-Q506 t3 b506 0 NPN        ; Tr506: its collector is the trigger line
-R516 vcc t3 1k            ; R516 1K, Tr506's load
-* Row D -> E4 -> Tr507/Tr508 -> select pair 4 (SW913 / SW919).
-VQ4 q4 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_4 q4 n4 4.7k         ; R407 4K7, the cell's output resistor
-R409_4 n4 l4 3.3k         ; R409 3K3 into the step lamp driver
-R909_4 l4 0 8.2k          ; R909 8,2K base pull-down
-Q401_4 vcc l4 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_4 n4 e4 D            ; D407, the row's diode-OR onto E4
-R517 e4 0 22k             ; R517 22K, E4 to ground
-R518 e4 b507 10k          ; R518 10K into Tr507's base
-Q507 c507 b507 0 NPN      ; Tr507
-R519 vcc c507 10k         ; R519 10K, Tr507's load
-R520 c507 b508 10k        ; R520 10K into Tr508's base
-Q508 t4 b508 0 NPN        ; Tr508: its collector is the trigger line
-R521 vcc t4 1k            ; R521 1K, Tr508's load
-* Row E -> E5 -> Tr509/Tr510 -> select pair 5 (SW914 / SW920).
-VQ5 q5 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_5 q5 n5 4.7k         ; R407 4K7, the cell's output resistor
-R409_5 n5 l5 3.3k         ; R409 3K3 into the step lamp driver
-R909_5 l5 0 8.2k          ; R909 8,2K base pull-down
-Q401_5 vcc l5 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_5 n5 e5 D            ; D407, the row's diode-OR onto E5
-R522 e5 0 22k             ; R522 22K, E5 to ground
-R523 e5 b509 10k          ; R523 10K into Tr509's base
-Q509 c509 b509 0 NPN      ; Tr509
-R524 vcc c509 10k         ; R524 10K, Tr509's load
-R525 c509 b510 10k        ; R525 10K into Tr510's base
-Q510 t5 b510 0 NPN        ; Tr510: its collector is the trigger line
-R526 vcc t5 1k            ; R526 1K, Tr510's load
-* Row F -> E6 -> Tr511/Tr512 -> select pair 6 (SW915 / SW921).
-VQ6 q6 0 0                ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
-R407_6 q6 n6 4.7k         ; R407 4K7, the cell's output resistor
-R409_6 n6 l6 3.3k         ; R409 3K3 into the step lamp driver
-R909_6 l6 0 8.2k          ; R909 8,2K base pull-down
-Q401_6 vcc l6 0 NPN       ; Tr401 BC173C; lamp L401 left out, collector on +12 V
-D407_6 n6 e6 D            ; D407, the row's diode-OR onto E6
-R527 e6 0 22k             ; R527 22K, E6 to ground
-R528 e6 b511 10k          ; R528 10K into Tr511's base
-Q511 c511 b511 0 NPN      ; Tr511
-R529 vcc c511 10k         ; R529 10K, Tr511's load
-R530 c511 b512 10k        ; R530 10K into Tr512's base
-Q512 t6 b512 0 NPN        ; Tr512: its collector is the trigger line
-R531 vcc t6 1k            ; R531 1K, Tr512's load
+* Row A -> E1 -> Tr501/Tr502 -> BASS DRUM (SW910).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ1 q1 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_1 q1 n1 4.7k             ; R407 4K7, the cell's output resistor
+R409_1 n1 l1 3.3k             ; R409 3K3 into the step lamp driver
+R909_1 l1 0 8.2k              ; R909 8,2K base pull-down
+Q401_1 vcc l1 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_1 n1 e1 D                ; D407, the row's diode-OR onto E1
+R501_1 e1 0 22k               ; R501 22K, E1 to ground
+R502_1 e1 b501_1 10k          ; R502 10K into Tr501's base
+Q501_1 c501_1 b501_1 0 NPN    ; Tr501
+R503_1 vcc c501_1 10k         ; R503 10K, Tr501's load
+R504_1 c501_1 b502_1 10k      ; R504 10K into Tr502's base
+Q502_1 t1 b502_1 0 NPN        ; Tr502: its collector is the trigger line
+R505_1 vcc t1 1k              ; R505 1K, Tr502's load
+* Row A -> E1 -> Tr501/Tr502 -> BLOCK 1 (SW916).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ2 q2 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_2 q2 n2 4.7k             ; R407 4K7, the cell's output resistor
+R409_2 n2 l2 3.3k             ; R409 3K3 into the step lamp driver
+R909_2 l2 0 8.2k              ; R909 8,2K base pull-down
+Q401_2 vcc l2 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_2 n2 e2 D                ; D407, the row's diode-OR onto E1
+R501_2 e2 0 22k               ; R501 22K, E1 to ground
+R502_2 e2 b501_2 10k          ; R502 10K into Tr501's base
+Q501_2 c501_2 b501_2 0 NPN    ; Tr501
+R503_2 vcc c501_2 10k         ; R503 10K, Tr501's load
+R504_2 c501_2 b502_2 10k      ; R504 10K into Tr502's base
+Q502_2 t2 b502_2 0 NPN        ; Tr502: its collector is the trigger line
+R505_2 vcc t2 1k              ; R505 1K, Tr502's load
+* Row B -> E2 -> Tr503/Tr504 -> TIMBALE 1 (SW911).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ3 q3 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_3 q3 n3 4.7k             ; R407 4K7, the cell's output resistor
+R409_3 n3 l3 3.3k             ; R409 3K3 into the step lamp driver
+R909_3 l3 0 8.2k              ; R909 8,2K base pull-down
+Q401_3 vcc l3 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_3 n3 e3 D                ; D407, the row's diode-OR onto E2
+R507_3 e3 0 22k               ; R507 22K, E2 to ground
+R508_3 e3 b503_3 10k          ; R508 10K into Tr503's base
+Q503_3 c503_3 b503_3 0 NPN    ; Tr503
+R509_3 vcc c503_3 10k         ; R509 10K, Tr503's load
+R510_3 c503_3 b504_3 10k      ; R510 10K into Tr504's base
+Q504_3 t3 b504_3 0 NPN        ; Tr504: its collector is the trigger line
+R511_3 vcc t3 1k              ; R511 1K, Tr504's load
+* Row B -> E2 -> Tr503/Tr504 -> BLOCK 2 (SW917).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ4 q4 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_4 q4 n4 4.7k             ; R407 4K7, the cell's output resistor
+R409_4 n4 l4 3.3k             ; R409 3K3 into the step lamp driver
+R909_4 l4 0 8.2k              ; R909 8,2K base pull-down
+Q401_4 vcc l4 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_4 n4 e4 D                ; D407, the row's diode-OR onto E2
+R507_4 e4 0 22k               ; R507 22K, E2 to ground
+R508_4 e4 b503_4 10k          ; R508 10K into Tr503's base
+Q503_4 c503_4 b503_4 0 NPN    ; Tr503
+R509_4 vcc c503_4 10k         ; R509 10K, Tr503's load
+R510_4 c503_4 b504_4 10k      ; R510 10K into Tr504's base
+Q504_4 t4 b504_4 0 NPN        ; Tr504: its collector is the trigger line
+R511_4 vcc t4 1k              ; R511 1K, Tr504's load
+* Row C -> E3 -> Tr505/Tr506 -> CLAVE (SW912).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ5 q5 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_5 q5 n5 4.7k             ; R407 4K7, the cell's output resistor
+R409_5 n5 l5 3.3k             ; R409 3K3 into the step lamp driver
+R909_5 l5 0 8.2k              ; R909 8,2K base pull-down
+Q401_5 vcc l5 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_5 n5 e5 D                ; D407, the row's diode-OR onto E3
+R512_5 e5 0 22k               ; R512 22K, E3 to ground
+R513_5 e5 b505_5 10k          ; R513 10K into Tr505's base
+Q505_5 c505_5 b505_5 0 NPN    ; Tr505
+R514_5 vcc c505_5 10k         ; R514 10K, Tr505's load
+R515_5 c505_5 b506_5 10k      ; R515 10K into Tr506's base
+Q506_5 t5 b506_5 0 NPN        ; Tr506: its collector is the trigger line
+R516_5 vcc t5 1k              ; R516 1K, Tr506's load
+* Row C -> E3 -> Tr505/Tr506 -> TRIANGLE (SW918).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ6 q6 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_6 q6 n6 4.7k             ; R407 4K7, the cell's output resistor
+R409_6 n6 l6 3.3k             ; R409 3K3 into the step lamp driver
+R909_6 l6 0 8.2k              ; R909 8,2K base pull-down
+Q401_6 vcc l6 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_6 n6 e6 D                ; D407, the row's diode-OR onto E3
+R512_6 e6 0 22k               ; R512 22K, E3 to ground
+R513_6 e6 b505_6 10k          ; R513 10K into Tr505's base
+Q505_6 c505_6 b505_6 0 NPN    ; Tr505
+R514_6 vcc c505_6 10k         ; R514 10K, Tr505's load
+R515_6 c505_6 b506_6 10k      ; R515 10K into Tr506's base
+Q506_6 t6 b506_6 0 NPN        ; Tr506: its collector is the trigger line
+R516_6 vcc t6 1k              ; R516 1K, Tr506's load
+* Row D -> E4 -> Tr507/Tr508 -> CHARLESTON (SW913).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ7 q7 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_7 q7 n7 4.7k             ; R407 4K7, the cell's output resistor
+R409_7 n7 l7 3.3k             ; R409 3K3 into the step lamp driver
+R909_7 l7 0 8.2k              ; R909 8,2K base pull-down
+Q401_7 vcc l7 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_7 n7 e7 D                ; D407, the row's diode-OR onto E4
+R517_7 e7 0 22k               ; R517 22K, E4 to ground
+R518_7 e7 b507_7 10k          ; R518 10K into Tr507's base
+Q507_7 c507_7 b507_7 0 NPN    ; Tr507
+R519_7 vcc c507_7 10k         ; R519 10K, Tr507's load
+R520_7 c507_7 b508_7 10k      ; R520 10K into Tr508's base
+Q508_7 t7 b508_7 0 NPN        ; Tr508: its collector is the trigger line
+R521_7 vcc t7 1k              ; R521 1K, Tr508's load
+* Row D -> E4 -> Tr507/Tr508 -> TIMBALE 2 (SW919).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ8 q8 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_8 q8 n8 4.7k             ; R407 4K7, the cell's output resistor
+R409_8 n8 l8 3.3k             ; R409 3K3 into the step lamp driver
+R909_8 l8 0 8.2k              ; R909 8,2K base pull-down
+Q401_8 vcc l8 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_8 n8 e8 D                ; D407, the row's diode-OR onto E4
+R517_8 e8 0 22k               ; R517 22K, E4 to ground
+R518_8 e8 b507_8 10k          ; R518 10K into Tr507's base
+Q507_8 c507_8 b507_8 0 NPN    ; Tr507
+R519_8 vcc c507_8 10k         ; R519 10K, Tr507's load
+R520_8 c507_8 b508_8 10k      ; R520 10K into Tr508's base
+Q508_8 t8 b508_8 0 NPN        ; Tr508: its collector is the trigger line
+R521_8 vcc t8 1k              ; R521 1K, Tr508's load
+* Row E -> E5 -> Tr509/Tr510 -> SNARE (SW914).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ9 q9 0 0                    ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_9 q9 n9 4.7k             ; R407 4K7, the cell's output resistor
+R409_9 n9 l9 3.3k             ; R409 3K3 into the step lamp driver
+R909_9 l9 0 8.2k              ; R909 8,2K base pull-down
+Q401_9 vcc l9 0 NPN           ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_9 n9 e9 D                ; D407, the row's diode-OR onto E5
+R522_9 e9 0 22k               ; R522 22K, E5 to ground
+R523_9 e9 b509_9 10k          ; R523 10K into Tr509's base
+Q509_9 c509_9 b509_9 0 NPN    ; Tr509
+R524_9 vcc c509_9 10k         ; R524 10K, Tr509's load
+R525_9 c509_9 b510_9 10k      ; R525 10K into Tr510's base
+Q510_9 t9 b510_9 0 NPN        ; Tr510: its collector is the trigger line
+R526_9 vcc t9 1k              ; R526 1K, Tr510's load
+* Row E -> E5 -> Tr509/Tr510 -> CYMBAL 2 (SW920).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ10 q10 0 0                  ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_10 q10 n10 4.7k          ; R407 4K7, the cell's output resistor
+R409_10 n10 l10 3.3k          ; R409 3K3 into the step lamp driver
+R909_10 l10 0 8.2k            ; R909 8,2K base pull-down
+Q401_10 vcc l10 0 NPN         ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_10 n10 e10 D             ; D407, the row's diode-OR onto E5
+R522_10 e10 0 22k             ; R522 22K, E5 to ground
+R523_10 e10 b509_10 10k       ; R523 10K into Tr509's base
+Q509_10 c509_10 b509_10 0 NPN ; Tr509
+R524_10 vcc c509_10 10k       ; R524 10K, Tr509's load
+R525_10 c509_10 b510_10 10k   ; R525 10K into Tr510's base
+Q510_10 t10 b510_10 0 NPN     ; Tr510: its collector is the trigger line
+R526_10 vcc t10 1k            ; R526 1K, Tr510's load
+* Row F -> E6 -> Tr511/Tr512 -> CYMBAL 1 (SW915).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ11 q11 0 0                  ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_11 q11 n11 4.7k          ; R407 4K7, the cell's output resistor
+R409_11 n11 l11 3.3k          ; R409 3K3 into the step lamp driver
+R909_11 l11 0 8.2k            ; R909 8,2K base pull-down
+Q401_11 vcc l11 0 NPN         ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_11 n11 e11 D             ; D407, the row's diode-OR onto E6
+R527_11 e11 0 22k             ; R527 22K, E6 to ground
+R528_11 e11 b511_11 10k       ; R528 10K into Tr511's base
+Q511_11 c511_11 b511_11 0 NPN ; Tr511
+R529_11 vcc c511_11 10k       ; R529 10K, Tr511's load
+R530_11 c511_11 b512_11 10k   ; R530 10K into Tr512's base
+Q512_11 t11 b512_11 0 NPN     ; Tr512: its collector is the trigger line
+R531_11 vcc t11 1k            ; R531 1K, Tr512's load
+* Row F -> E6 -> Tr511/Tr512 -> ROLLING DRUM (SW921).
+* departure (2026-12-09, user's call): one chain per voice; drawn: one per pair
+VQ12 q12 0 0                  ; the set cell's Q AND its step line: 0 V or the SN7474's VOH (Triggers)
+R407_12 q12 n12 4.7k          ; R407 4K7, the cell's output resistor
+R409_12 n12 l12 3.3k          ; R409 3K3 into the step lamp driver
+R909_12 l12 0 8.2k            ; R909 8,2K base pull-down
+Q401_12 vcc l12 0 NPN         ; Tr401 BC173C; lamp L401 left out, collector on +12 V
+D407_12 n12 e12 D             ; D407, the row's diode-OR onto E6
+R527_12 e12 0 22k             ; R527 22K, E6 to ground
+R528_12 e12 b511_12 10k       ; R528 10K into Tr511's base
+Q511_12 c511_12 b511_12 0 NPN ; Tr511
+R529_12 vcc c511_12 10k       ; R529 10K, Tr511's load
+R530_12 c511_12 b512_12 10k   ; R530 10K into Tr512's base
+Q512_12 t12 b512_12 0 NPN     ; Tr512: its collector is the trigger line
+R531_12 vcc t12 1k            ; R531 1K, Tr512's load

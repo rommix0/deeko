@@ -1,8 +1,9 @@
 // render: plays a step pattern through the whole machine and writes what it triggers.
-//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--clicks]
-// Pattern file: 6 lines, rows A-F, 16 characters each ('x' = set, '.' = clear), then optional lines
-// `sel <pair 1-6> <a|b|ab>` (a = upper switch, b = lower); a pair without a sel line plays its upper voice.
-// The cells are pressed (down, then up) at 10 ms and START at 0.3 s; row faders at full unless --level-<row> sets one
+//   render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-<voice> L] [--clicks]
+// Pattern file: 12 lines, one row per voice in Triggers.h's order (bassdrum block1 timbale1 block2 clave triangle
+// charleston timbale2 snare cymbal2 cymbal1 rollingdrum), 16 characters each ('x' = set, '.' = clear), then optional
+// lines `off <voice>` (voice as voicesim's); every other voice is on.
+// The cells are pressed (down, then up) at 10 ms and START at 0.3 s; faders at full unless --level-<voice> sets one
 // (rotation 0..1). Writes a 44.1 kHz mono 32-bit float WAV: the machine's output; with --clicks also a 1 ms
 // full-scale click at each fired voice. Prints one line per trigger, `time_s voice`, time from the start of the file.
 // --step-ms: the SPEED whose clock period is M ms, by bisection on the clock alone (as engine_tests does).
@@ -88,7 +89,7 @@ bool writeWav(const char* path, const std::vector<float>& x, int sr)
 
 int main(int argc, char** argv)
 {
-    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-A..F L] [--set voice:Part=value ...] [--clicks] [--reference]");
+    if (argc < 4) return fail("usage: render <pattern.txt> <seconds> <out.wav> [--speed R | --step-ms M] [--timesig N] [--level-<voice> L] [--set voice:Part=value ...] [--clicks] [--reference]");
     std::vector<PartOverride> ov[kVoices];
     bool clicksOn = false, reference = false;
     for (int i = 4; i < argc; ++i)
@@ -98,8 +99,13 @@ int main(int argc, char** argv)
             --argc;
             --i;
         }
+    const auto voiceId = [](const std::string& id) {
+        for (int k = 0; k < kVoices; ++k) if (id == kNetlist[k]) return k;
+        return -1;
+    };
     Controls c;
-    for (float& l : c.rowLevel) l = 1;
+    for (float& l : c.level) l = 1;
+    for (bool& o : c.on) o = true;
     double stepMs = 0;
     bool speedSet = false;
     if ((argc - 4) % 2) return fail(std::string("missing value after ") + argv[argc - 1]);
@@ -109,8 +115,7 @@ int main(int argc, char** argv)
         if (opt == "--set") {
             const std::string a = argv[i + 1];
             const size_t colon = a.find(':'), eq = a.find('=');
-            int vi = -1;
-            for (int k = 0; k < kVoices && colon != std::string::npos; ++k) if (a.substr(0, colon) == kNetlist[k]) vi = k;
+            const int vi = colon == std::string::npos ? -1 : voiceId(a.substr(0, colon));
             if (vi < 0 || eq == std::string::npos || eq <= colon + 1 || !parseValue(a.substr(eq + 1), v))
                 return fail("--set wants voice:Part=value: " + a);
             ov[vi].push_back({ a.substr(colon + 1, eq - colon - 1), v });
@@ -128,9 +133,9 @@ int main(int argc, char** argv)
             if (v != 16 && v != 15 && v != 12 && v != 10 && v != 9 && v != 6 && v != 5)
                 return fail("--timesig must be one of 16 15 12 10 9 6 5");
             c.timeSig = (int)v;
-        } else if (opt.size() == 9 && opt.compare(0, 8, "--level-") == 0 && opt[8] >= 'A' && opt[8] <= 'F') {
+        } else if (opt.compare(0, 8, "--level-") == 0 && voiceId(opt.substr(8)) >= 0) {
             if (v < 0 || v > 1) return fail(opt + " must be 0..1");
-            c.rowLevel[opt[8] - 'A'] = (float)v;
+            c.level[voiceId(opt.substr(8))] = (float)v;
         } else return fail("unknown option " + opt);
     }
     if (speedSet && stepMs > 0) return fail("give --speed or --step-ms, not both");
@@ -140,28 +145,21 @@ int main(int argc, char** argv)
     std::ifstream in(argv[1]);
     if (!in) return fail(std::string("can't read ") + argv[1]);
     std::vector<std::string> rows;
-    bool selSeen[6] {};
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
-        if (rows.size() < 6) {
+        if (rows.size() < kVoices) {
             if (line.size() != 16 || line.find_first_not_of("x.") != std::string::npos)
-                return fail("row " + std::string(1, char('A' + rows.size())) + ": 16 of 'x' or '.' expected: " + line);
+                return fail(std::string("row ") + kNetlist[rows.size()] + ": 16 of 'x' or '.' expected: " + line);
             rows.push_back(line);
             continue;
         }
         std::istringstream s(line);
-        std::string word, which;
-        int pair = 0;
-        if (!(s >> word >> pair >> which) || word != "sel" || pair < 1 || pair > 6 ||
-            (which != "a" && which != "b" && which != "ab"))
-            return fail("expected `sel <1-6> <a|b|ab>`: " + line);
-        selSeen[pair - 1] = true;
-        c.select[pair - 1][0] = which.find('a') != std::string::npos;
-        c.select[pair - 1][1] = which.find('b') != std::string::npos;
+        std::string word, id;
+        if (!(s >> word >> id) || word != "off" || voiceId(id) < 0) return fail("expected `off <voice>`: " + line);
+        c.on[voiceId(id)] = false;
     }
-    if (rows.size() < 6) return fail("6 rows expected, got " + std::to_string(rows.size()));
-    for (int p = 0; p < 6; ++p) if (!selSeen[p]) c.select[p][0] = true;
+    if (rows.size() < kVoices) return fail("12 rows expected, got " + std::to_string(rows.size()));
 
     if (stepMs > 0) {
         double got = 0;
@@ -190,7 +188,7 @@ int main(int argc, char** argv)
 
     std::vector<PanelEvent> ev;
     const int press = (int)std::lround(0.01 * sr);
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < kVoices; ++r)
         for (int k = 0; k < 16; ++k)
             if (rows[r][k] == 'x') {
                 ev.push_back({ press, PanelEvent::Step, r, k, true });

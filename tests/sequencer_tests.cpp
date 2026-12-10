@@ -130,7 +130,7 @@ void press(StepMemory& m, int row, int step)
 int cellsSet(const StepMemory& m)
 {
     int n = 0;
-    for (int r = 0; r < 6; ++r) n += std::popcount(m.lamps(r, 0xFFFF));
+    for (int r = 0; r < StepMemory::kRows; ++r) n += std::popcount(m.lamps(r, 0xFFFF));
     return n;
 }
 } // namespace
@@ -147,18 +147,19 @@ TEST(test_memory_button)
     CHECK(m.lamps(2, 0) == 0, "no step line, no lamp");
     press(m, 2, 9);
     CHECK(m.lamps(2, 0xFFFF) == (1u << 9) && cellsSet(m) == 1, "a second press leaves it set (D is the button, not Q-bar)");
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < StepMemory::kRows; ++r)
         for (int k = 0; k < 16; ++k) press(m, r, k);
-    CHECK(cellsSet(m) == 96, "every button sets its own cell");
+    CHECK(cellsSet(m) == 192, "every button sets its own cell");
 }
 
 TEST(test_memory_cancel)
 {
     StepMemory m;
-    for (int r = 0; r < 6; ++r) {
+    for (int r = 0; r < 6; ++r) {   // six rows, so r and 15 - r never meet
         press(m, r, r);
         press(m, r, 15 - r);
     }
+    press(m, 11, 7);
     m.cancelRow(2);
     for (int r = 0; r < 6; ++r)
         CHECK(m.lamps(r, 0xFFFF) == (r == 2 ? 0 : (1u << r) | (1u << (15 - r))), "cancelRow(2), row " + std::to_string(r));
@@ -167,8 +168,22 @@ TEST(test_memory_cancel)
     CHECK(m.lamps(4, 0xFFFF) == 0, "row E cancelled with a button held");
     m.button(4, 7, false);
     CHECK(m.lamps(4, 0xFFFF) == (1u << 7), "released after CANCEL: set");
+    CHECK(m.lamps(11, 0xFFFF) == 1u << 7, "row 11 untouched");
     m.cancelAll();
-    CHECK(cellsSet(m) == 0, "GENERAL CANCEL clears all six rows");
+    CHECK(cellsSet(m) == 0, "GENERAL CANCEL clears every row");
+}
+
+// Sections (2026-12-09): twelve rows, one per voice. A row's CANCEL clears that row only, for each of the twelve.
+TEST(test_row_cancel_one_row)
+{
+    CHECK(StepMemory::kRows == 12, "twelve rows");
+    for (int c = 0; c < StepMemory::kRows; ++c) {
+        StepMemory m;
+        for (int r = 0; r < StepMemory::kRows; ++r) press(m, r, r);
+        m.cancelRow(c);
+        for (int r = 0; r < StepMemory::kRows; ++r)
+            CHECK(m.lamps(r, 0xFFFF) == (r == c ? 0u : 1u << r), "cancelRow(" + std::to_string(c) + "), row " + std::to_string(r));
+    }
 }
 
 TEST(test_memory_row_lines)
@@ -181,8 +196,8 @@ TEST(test_memory_row_lines)
     CHECK(m.rowLines(0) == 0, "no step line");
     press(m, 5, 0);
     CHECK(m.rowLines(0xFFFF) == 0b110001, "HOLD (all lines high): every row with a cell set is high");
-    m.cardWrite(3, 0b000110); // B4 strobes the whole column: C2/C3 high, C1 C4 C5 C6 low
-    CHECK(m.rowLines(1u << 3) == 0b000110, "card: rows B and C set, A and E cleared, D and F stay clear");
+    m.cardWrite(3, 0b100000000110); // B4 strobes the whole column: rows 1, 2 and 11 high, every other row low
+    CHECK(m.rowLines(1u << 3) == 0b100000000110, "card: rows 1, 2 and 11 set, 0 and 4 cleared, the others stay clear");
     CHECK(m.rowLines(1u << 0) == 0b100000, "card: other columns untouched");
 }
 

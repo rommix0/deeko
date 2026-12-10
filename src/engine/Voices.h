@@ -39,7 +39,7 @@ public:
     // 0.1 V while selected. kind: Change::Step when the line jumped this sample (its row line's TTL edge,
     // Triggers::edge; a driver of exact levels: the value changed), else Smooth. Breakpoints: the select switch moving,
     // and a selected voice's line Step, whatever RTRIG does. (Not the solved line's volts compared: Newton's last bits
-    // churn between edges.) A released voice ignores its partner's edges (no wake, no breakpoint: RTRIG is open).
+    // churn between edges.) A released (off) voice ignores its line's edges (no wake, no breakpoint: RTRIG is open).
     void setTrigger(double lineVolts, bool selected, Change kind);
     void setNoise(double volts);               // VNOISE: the noise line less its DC point (Noise::ac()); ignored without it
     // RDW901a/b (Clock::speedHalf()); a new value wakes the block. Ignored without them; kept across prepare.

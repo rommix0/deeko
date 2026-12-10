@@ -1,5 +1,6 @@
-// The whole machine in one process() call: clock -> counter -> step memory -> trigger amplifiers and select
-// switches -> voices -> output stage, with the noise generator running beside them. No JUCE.
+// The whole machine in one process() call: clock -> counter -> step memory -> trigger amplifiers and on/off
+// switches -> voices -> output stage, with the noise generator running beside them. No JUCE. Each voice has its own
+// row of steps, trigger stage, switch and level pot (sections, 2026-12-09; the original shares them by pairs).
 #pragma once
 #include <array>
 #include <cstdint>
@@ -22,24 +23,24 @@ namespace deeko {
 struct Controls {                 // pot positions 0..1 (rotation, not resistance), switch states
     float speed = 0.5f;           // SPEED (and the ganged rolling-drum half)
     float volume = 0.7f;          // Dw608
-    float rowLevel[6] {};         // DW902-DW907, select pair order
-    bool select[6][2] {};         // SW910-SW921: [pair][upper, lower]
+    float level[kVoices] {};      // each voice's level pot (drawn: DW902-DW907, one per pair)
+    bool on[kVoices] {};          // each voice's switch (drawn: SW910-SW921), true = on
     int  timeSig = 16;            // 16, 15, 12, 10, 9, 6 or 5
     bool hold = false;
 };
 
-// Step: a step button pressed (down) or released (the cell sets on release). Rows 0-5 (A-F), steps 0-15;
-// out-of-range rows and steps are ignored.
+// Step: a step button pressed (down) or released (the cell sets on release). Rows 0-11 (row v is voice v's), steps
+// 0-15; out-of-range rows and steps are ignored. RowCancel: rows 0-11.
 // SelectSlot (slot): play that pattern slot. While running it waits for the bar's end (the counter wrapping to step
 // 0; the last pick wins, picking the playing slot cancels it); while stopped, or at STOP, it lands at once.
 // CopySlot (slot onto to): onto the playing slot it loads the step memory at once. Slots 0-15; others are ignored.
-// Hit (voice): a MIDI note. That voice alone gets its pair's trigger line high (the line's DC level), the higher of it
-// and the sequencer's line, its select switch pressed or not, for a pulse fixed when it lands: lowFrac x period of
+// Hit (voice): a MIDI note. A voice that is off ignores it (off means off, MIDI too: the user's call, 2026-12-09). An on
+// voice gets its trigger line high (the line's DC level), the higher of it and the sequencer's line, for a pulse fixed
+// when it lands: lowFrac x period of
 // clockShape(SPEED) (the speed table, linear between its rows), or under External, once setStepMs has a positive
 // length, lowFrac of clockShape(rotationFor(stepMs)) x stepMs; rounded to whole simulation samples, at least one.
-// After the pulse a released voice stays connected to the line's rest level, not to the sequencer's line, until it
-// sleeps, so it rings (and its input capacitor discharges) as a pressed one does. A Hit during its voice's pulse
-// restarts the pulse. Voices 0-11 (Voice); others are ignored.
+// Switched off during its pulse, the voice is cut off at once. A Hit during its voice's pulse restarts the pulse.
+// Voices 0-11 (Voice); others are ignored.
 struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot, Hit } kind;
                     int row = 0, step = 0; bool down = true; int slot = 0, to = 0; int voice = 0; };
 
@@ -50,7 +51,7 @@ struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Star
 // stored = the step memory's cells, bit k = step k+1; step: the step whose line last rose (latched as the gated CK
 // falls, with its trigger; the counter itself moves on at CK's rise), -1 while stopped and from a START until the first
 // step's line rises; pending -1 for none; slotsUsed: bit per slot with any cell.
-struct PanelView { uint16_t lamps[6], stored[6]; int step, playing, pending; uint16_t slotsUsed; bool running; };
+struct PanelView { uint16_t lamps[kVoices], stored[kVoices]; int step, playing, pending; uint16_t slotsUsed; bool running; };
 
 struct Fired { int offset; Voice voice; };
 
@@ -67,8 +68,8 @@ public:
     static constexpr int kMaxFired = 1024;   // per process() call; more are dropped
 
     // Loads the netlists (allocates). Again later (a new host rate): the analog state and timing restart, while
-    // the step memory, the pattern bank (with a pending switch), START/STOP, time signature, HOLD, selects and pots
-    // are kept.
+    // the step memory, the pattern bank (with a pending switch), START/STOP, time signature, HOLD, on/off switches and
+    // pots are kept.
     bool prepare(double hostSr, std::string* err = nullptr);
     // Tool and tuning hook (render --set), after prepare() and before process(): re-prepares voice v with part
     // overrides; for a noise voice the noise line too, with v's overrides mirrored onto its load parts (seed 1, as
@@ -87,17 +88,18 @@ public:
     // events and ck edges each sorted by offset; each applies before the simulation samples of its host sample
     // (offsets clamped to [0, n-1]), a host sample's events before its edges. main: the mono output, its DC removed.
     // own: kVoices pointers, or nullptr for none. A voice whose entry isn't nullptr is OWN for this block: it plays
-    // through its own copy of the output stage (the other voices at rest in it; its row level and the volume as Main's)
+    // through its own copy of the output stage (the other voices at rest in it; its level and the volume as Main's)
     // and its own resampler onto own[v], its DC removed, and Main's stage sees it at rest. A nullptr entry keeps (or
     // puts back) the voice in Main. Nothing OWN: Main is exactly as without the copies.
     void process(float* main, float* const* own, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck = nullptr,
                  int nCk = 0);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
-    uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
+    uint16_t stepLamps(int row) const;       // rows 0-11; bit k = step k+1's lamp lit (its cell set and its step line high)
     PanelView view() const;                  // the processor's audio thread, after every block; no allocation
     uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
     int  currentStep() const { return counter.step(); } // 0-15, or -1 while stopped
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
+    bool voiceAsleep(Voice v) const { return voices[v].asleep(); }
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
     // Pattern memory. The step memory is the playing slot's live copy; the bank holds the others.
@@ -161,6 +163,7 @@ private:
     ClockSource src = ClockSource::Internal;
     bool powerUpRise = false; // set by prepare(): swallow the clock's first rise
     StepMemory memory;
+    static_assert(StepMemory::kRows == kVoices, "a row per voice");
     PatternBank bank;      // bank.slot[bank.playing] is stale while it plays: the step memory holds it
     int pending = -1;
     int shown = -1;        // PanelView::step: the counter's step as its line last rose; -1 once stopped
@@ -176,7 +179,6 @@ private:
     bool ref = false;
     int hitLeft[kVoices] {};   // simulation samples left in each voice's Hit pulse
     uint16_t hitJump = 0;      // bit v: v's Hit line jumps in the next sample (Change::Step)
-    uint16_t hitTail = 0;      // bit v: v was hit and isn't asleep yet
     double stepMs = 0;
     std::array<Fired, kMaxFired> fired {};
     int nFired = 0;

@@ -1,6 +1,7 @@
 // Voice slot tests: the trigger and noise inputs, sleep, and the output stage's second inputs; the six ringers; the
 // three metals and the loaded noise line; SNARE, TRIANGLE and ROLLING DRUM; the whole machine.
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
@@ -385,17 +386,26 @@ MachineRun play(double sr, int block, double secs, const Controls& c, const std:
     return r;
 }
 
-// The machine at sr (48 kHz unless given) in 512-sample blocks: row `row` step 1 set at 10 ms, START at 0.1 s, the
-// given switches pressed, SPEED kSpeed, row levels at 1.
-MachineRun runMachine(int row, std::initializer_list<Voice> pressed, double secs, double sr = 48000)
+// The machine at sr (48 kHz unless given) in 512-sample blocks: the rows' step 1 set at 10 ms, START at 0.1 s, the
+// given voices on, SPEED kSpeed, levels at 1.
+MachineRun runMachine(std::initializer_list<int> rows, std::initializer_list<Voice> pressed, double secs, double sr = 48000)
 {
     Controls c;
     c.speed = kSpeed;
-    for (float& l : c.rowLevel) l = 1;
-    for (Voice v : pressed) c.select[kPairOf[v]][kLowerOf[v]] = true;
+    for (float& l : c.level) l = 1;
+    for (Voice v : pressed) c.on[v] = true;
     const int press = (int)std::lround(0.01 * sr);
-    return play(sr, 512, secs, c, { { press, PanelEvent::Step, row, 0, true }, { press, PanelEvent::Step, row, 0, false },
-                                    { (int)std::lround(0.1 * sr), PanelEvent::Start } });
+    std::vector<PanelEvent> ev;
+    for (int row : rows) {
+        ev.push_back({ press, PanelEvent::Step, row, 0, true });
+        ev.push_back({ press, PanelEvent::Step, row, 0, false });
+    }
+    ev.push_back({ (int)std::lround(0.1 * sr), PanelEvent::Start });
+    return play(sr, 512, secs, c, ev);
+}
+MachineRun runMachine(int row, std::initializer_list<Voice> pressed, double secs, double sr = 48000)
+{
+    return runMachine({ row }, pressed, secs, sr);
 }
 
 long long firstFired(const MachineRun& r, Voice v)
@@ -427,7 +437,7 @@ TEST(test_ringers_fire)
 {
     for (const Ringer& g : kRingers) {
         const std::string name = kNetlist[g.v];
-        const MachineRun r = runMachine(kPairOf[g.v], { g.v }, 0.5), base = runMachine(kPairOf[g.v], {}, 0.5);
+        const MachineRun r = runMachine(g.v, { g.v }, 0.5), base = runMachine(g.v, {}, 0.5);
         const long long at = firstFired(r, g.v);
         CHECK(at > 2400, name + " fires");
         if (at <= 2400) continue;
@@ -443,12 +453,12 @@ TEST(test_ringers_fire)
         CHECK(hit > 1e-3 && hit > 10 * before, name + " strikes within 2 ms, from quiet");
         CHECK(r.caps == 0, name + ": no cap hits");
     }
-    // Both switches of pairs 1 and 2 (BASS DRUM / BLOCK 1, TIMBAL 1 / BLOCK 2): both fire on the same sample, and
-    // the output holds both (both pressed minus the upper alone is the lower's strike).
+    // The original's pairs 1 and 2 (BASS DRUM / BLOCK 1, TIMBAL 1 / BLOCK 2), both rows' step 1 set, both on: both fire
+    // on the same sample, and the output holds both (both on minus the first alone is the second's strike).
     for (int pair = 0; pair < 2; ++pair) {
         const Voice up = pair == 0 ? BassDrum : Timbal1, lo = pair == 0 ? Block1 : Block2;
-        const MachineRun both = runMachine(pair, { up, lo }, 0.5), u = runMachine(pair, { up }, 0.5),
-                         l = runMachine(pair, { lo }, 0.5), base = runMachine(pair, {}, 0.5);
+        const MachineRun both = runMachine({ up, lo }, { up, lo }, 0.5), u = runMachine({ up, lo }, { up }, 0.5),
+                         l = runMachine({ up, lo }, { lo }, 0.5), base = runMachine({ up, lo }, {}, 0.5);
         const long long at = firstFired(both, up);
         CHECK(at > 0 && at == firstFired(both, lo), std::string(kNetlist[up]) + " and " + kNetlist[lo] + " fire together");
         double diff = 0, alone = 0;
@@ -612,7 +622,7 @@ TEST(test_metals_fire)
 {
     for (const Metal& g : kMetals) {
         const std::string name = kNetlist[g.v];
-        const MachineRun r = runMachine(kPairOf[g.v], { g.v }, 0.5), base = runMachine(kPairOf[g.v], {}, 0.5);
+        const MachineRun r = runMachine(g.v, { g.v }, 0.5), base = runMachine(g.v, {}, 0.5);
         const long long at = firstFired(r, g.v);
         CHECK(at > 2400, name + " fires");
         if (at <= 2400) continue;
@@ -823,7 +833,7 @@ TEST(test_metals_tuned)
     const double sr = 48000;
     for (const Pin& p : kPins) {
         const std::string name = kNetlist[p.v];
-        const MachineRun r = runMachine(kPairOf[p.v], { p.v }, 0.8), base = runMachine(kPairOf[p.v], {}, 0.8);
+        const MachineRun r = runMachine(p.v, { p.v }, 0.8), base = runMachine(p.v, {}, 0.8);
         const long long at = firstFired(r, p.v);
         CHECK(at > 0, name + " fires");
         if (at <= 0) continue;
@@ -882,13 +892,13 @@ TEST(test_metals_level)
     auto level = [&](Voice v, long long& caps) -> double {
         Controls c;
         c.speed = kSpeed;
-        for (float& l : c.rowLevel) l = 1;
-        c.select[kPairOf[v]][kLowerOf[v]] = true;
+        for (float& l : c.level) l = 1;
+        c.on[v] = true;
         std::vector<PanelEvent> ev;
         const int press = (int)std::lround(0.01 * sr);
         for (int k = 0; k < 16; k += 2) {
-            ev.push_back({ press, PanelEvent::Step, kPairOf[v], k, true });
-            ev.push_back({ press, PanelEvent::Step, kPairOf[v], k, false });
+            ev.push_back({ press, PanelEvent::Step, v, k, true });
+            ev.push_back({ press, PanelEvent::Step, v, k, false });
         }
         ev.push_back({ (int)std::lround(0.1 * sr), PanelEvent::Start });
         const MachineRun r = play(sr, 512, 2.9, c, ev);
@@ -935,7 +945,7 @@ TEST(test_machine_prepare_voice_dc)
         return peak;
     };
     Controls c;
-    for (float& l : c.rowLevel) l = 1;
+    for (float& l : c.level) l = 1;
     c.volume = 1;
     for (const Case& k : kCases) {
         const std::string name = kNetlist[k.v];
@@ -1111,7 +1121,7 @@ TEST(test_trio_fire)
 {
     for (Voice v : kTrio) {
         const std::string name = kNetlist[v];
-        const MachineRun r = runMachine(kPairOf[v], { v }, 0.5), base = runMachine(kPairOf[v], {}, 0.5);
+        const MachineRun r = runMachine(v, { v }, 0.5), base = runMachine(v, {}, 0.5);
         const long long at = firstFired(r, v);
         CHECK(at > 2400, name + " fires");
         if (at <= 2400) continue;
@@ -1299,16 +1309,32 @@ TEST(test_trio_tuned)
 // ---- The whole machine (Task 10) ----
 
 namespace {
-// A busy bar, the sale pattern's density but not its notes: every row, most steps.
-constexpr const char* kBusy[6] = { "x..x..x.x..x..x.", "..x...x...x..x.x", "x.x.x.x.x.x.x.x.",
-                                   ".x..x..x.x..x..x", "x...x.xx..x.x..x", "..x.x.x..x.x.x.x" };
+// A grid: row v is voice v's.
+using Rows = std::array<const char*, kVoices>;
+constexpr const char* kEmpty = "................";
+constexpr const char* kFull = "xxxxxxxxxxxxxxxx";
+
+// Every row empty but voice v's.
+Rows only(Voice v, const char* row)
+{
+    Rows r;
+    r.fill(kEmpty);
+    r[v] = row;
+    return r;
+}
+
+// A busy bar, the sale pattern's density but not its notes: every row, most steps. Each of the original's six rows
+// (piece 2) copied into both voices of its pair.
+constexpr Rows kBusy = { "x..x..x.x..x..x.", "x..x..x.x..x..x.", "..x...x...x..x.x", "..x...x...x..x.x",
+                         "x.x.x.x.x.x.x.x.", "x.x.x.x.x.x.x.x.", ".x..x..x.x..x..x", ".x..x..x.x..x..x",
+                         "x...x.xx..x.x..x", "x...x.xx..x.x..x", "..x.x.x..x.x.x.x", "..x.x.x..x.x.x.x" };
 
 // Every cell of rows set ('x') pressed at 10 ms, START at startS.
-std::vector<PanelEvent> patternEvents(const char* const rows[6], double sr, double startS)
+std::vector<PanelEvent> patternEvents(const Rows& rows, double sr, double startS)
 {
     std::vector<PanelEvent> ev;
     const int press = (int)std::lround(0.01 * sr);
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < kVoices; ++r)
         for (int k = 0; k < 16; ++k)
             if (rows[r][k] == 'x') {
                 ev.push_back({ press, PanelEvent::Step, r, k, true });
@@ -1319,12 +1345,12 @@ std::vector<PanelEvent> patternEvents(const char* const rows[6], double sr, doub
     return ev;
 }
 
-// Both switches of every pair pressed (all twelve voices), every row level at 1.
+// All twelve voices on, every level at 1.
 Controls allSelected(float speed)
 {
     Controls c;
     c.speed = speed;
-    for (int p = 0; p < 6; ++p) { c.rowLevel[p] = 1; c.select[p][0] = c.select[p][1] = true; }
+    for (int v = 0; v < kVoices; ++v) { c.level[v] = 1; c.on[v] = true; }
     return c;
 }
 
@@ -1424,7 +1450,7 @@ TEST(test_voices_same_every_rate)
         std::vector<double> refBands;
         for (size_t k = 0; k < std::size(kRates); ++k) {
             const double sr = kRates[k];
-            const MachineRun r = runMachine(kPairOf[v], { (Voice)v }, 1.2, sr);
+            const MachineRun r = runMachine(v, { (Voice)v }, 1.2, sr);
             const long long at = firstFired(r, (Voice)v), from = at + r.latency - std::llround(0.005 * sr);
             const size_t n = (size_t)sr;
             CHECK(at > 0 && from > 0 && (size_t)from + n <= r.out.size(), name + " fires, with 1 s after it");
@@ -1503,8 +1529,8 @@ TEST(test_all_voices_at_once)
 {
     Controls c = allSelected(kSpeed);
     c.volume = 1;
-    const char* const rows[6] = { "x...............", "x...............", "x...............",
-                                  "x...............", "x...............", "x..............." };
+    Rows rows;
+    rows.fill("x...............");
     const MachineRun r = play(48000, 512, 1.5, c, patternEvents(rows, 48000, 0.1));
     std::vector<long long> first(kVoices, -1);
     for (const Strike& f : r.fired) if (first[f.voice] < 0) first[f.voice] = f.at;
@@ -1520,32 +1546,30 @@ TEST(test_all_voices_at_once)
     CHECK(r.caps == 0, "no cap hits");
 }
 
-// Four bars of the busy bar at the sale video's 164 ms grid, all twelve voices selected: every set cell fires both its
-// voices in every bar, and no Newton cap hits or jump() fallback commits anywhere (Machine::capHits(), every circuit).
+// Four bars of the busy bar at the sale video's 164 ms grid, all twelve voices on: every set cell fires its voice in
+// every bar, and no Newton cap hits or jump() fallback commits anywhere (Machine::capHits(), every circuit).
 TEST(test_voices_solver_health)
 {
     int cells = 0;
     for (const char* row : kBusy) cells += (int)std::count(row, row + 16, 'x');
     // START at 0.3 s; step 1 fires about 55 ms later, so 64 steps end before 10.8 s and the 65th is after it.
     const MachineRun r = play(48000, 512, 10.8, allSelected(kSpeed), patternEvents(kBusy, 48000, 0.3));
-    std::printf("     solver health: %zu triggers in four bars (%d cells x 2 voices x 4), cap hits %lld\n", r.fired.size(),
-                cells, r.caps);
-    CHECK((int)r.fired.size() == cells * 2 * 4, "every set cell fires both voices, four times");
+    std::printf("     solver health: %zu triggers in four bars (%d cells x 4), cap hits %lld\n", r.fired.size(), cells, r.caps);
+    CHECK((int)r.fired.size() == cells * 4, "every set cell fires its voice, four times");
     CHECK(r.caps == 0, "no cap hits");
 }
 
-// The ROLLING DRUM alone on the busy bar's row F, SPEED 0.90 and 0.91, 6 s: re-struck mid-roll, its astable flips as
+// The ROLLING DRUM alone on the busy bar's row, SPEED 0.90 and 0.91, 6 s: re-struck mid-roll, its astable flips as
 // the hold ends with Tr626 half on, where the flip is a fold's ghost (the residual flat, so jump()'s pseudo-time stood
 // still at a ratio of 1 and its 400 steps ran out: one cap hit at each speed before jump() halved ptG every step).
 TEST(test_roll_flip_at_hold_end)
 {
-    const char* const rows[6] = { "................", "................", "................",
-                                  "................", "................", kBusy[5] };
+    const Rows rows = only(RollingDrum, kBusy[RollingDrum]);
     for (float s : { 0.90f, 0.91f }) {
         Controls c;
         c.speed = s;
-        c.rowLevel[5] = 1;
-        c.select[5][1] = true;
+        c.level[RollingDrum] = 1;
+        c.on[RollingDrum] = true;
         const MachineRun r = play(48000, 512, 6.0, c, patternEvents(rows, 48000, 0.3));
         std::printf("     roll alone, SPEED %.2f: %zu triggers, cap hits %lld\n", s, r.fired.size(), r.caps);
         CHECK(!r.fired.empty(), "it fires");
@@ -1575,12 +1599,12 @@ TEST(test_machine_noise_sleeps_with_its_voices)
 {
     Controls c;
     c.speed = kSpeed;
-    c.select[kPairOf[Charleston]][kLowerOf[Charleston]] = true;
+    c.on[Charleston] = true;
     auto m = std::make_unique<Machine>();
     m->setControls(c);
     CHECK(m->prepare(48000), "prepare");
-    const PanelEvent press[] = { { 0, PanelEvent::Step, kPairOf[Charleston], 0, true },
-                                 { 0, PanelEvent::Step, kPairOf[Charleston], 0, false } };
+    const PanelEvent press[] = { { 0, PanelEvent::Step, Charleston, 0, true },
+                                 { 0, PanelEvent::Step, Charleston, 0, false } };
     const PanelEvent start { 0, PanelEvent::Start };
     // 10 ms blocks: the cell set in block 1, START in block 50. Each block: did the noise line move in it?
     std::vector<float> out(480);
@@ -1713,8 +1737,8 @@ std::vector<double> blockTimes(const Controls& c, const std::vector<PanelEvent>&
 struct CpuFigures { double busy, idle, worst512Ms, worst64Ms; };
 CpuFigures measureCpu()
 {
-    const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
-                                  "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
+    Rows full;
+    full.fill(kFull);
     const Controls busyC = allSelected(kSpeed);
     const std::vector<PanelEvent> busyEv = patternEvents(full, 48000, 0.05);
     // ratio: best total of three runs / audio time; worst: max over blocks of each block's min over the runs.
@@ -1794,38 +1818,37 @@ std::vector<float> renderMachine(const Controls& c, const std::vector<PanelEvent
 // by test_cpu_roll / test_cpu_triangle and by ear) and the golden pattern, each within -60 dB of the reference render.
 TEST(test_cpu_null)
 {
-    const char* const full[6] = { "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx",
-                                  "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxx" };
+    Rows full;
+    full.fill(kFull);
     Controls busy = allSelected(kSpeed);
-    busy.select[5][1] = false;                   // ROLLING DRUM
-    busy.select[2][1] = false;                   // TRIANGLE
+    busy.on[RollingDrum] = false;
+    busy.on[Triangle] = false;
     const std::vector<PanelEvent> busyEv = patternEvents(full, 48000, 0.05);
     const double dBusy = nullDb(renderMachine(busy, busyEv, 4.0, false), renderMachine(busy, busyEv, 4.0, true));
-    // test_machine_golden's pattern: row A steps 1, 5, 9, 13, row E steps 3, 11, START at 0.3 s, BASS DRUM and SNARE.
-    const char* const goldRows[6] = { "x...x...x...x...", "................", "................",
-                                      "................", "..x.......x.....", "................" };
+    // test_machine_golden's pattern: BASS DRUM steps 1, 5, 9, 13, SNARE steps 3, 11, START at 0.3 s, both on.
+    Rows goldRows = only(BassDrum, "x...x...x...x...");
+    goldRows[Snare] = "..x.......x.....";
     Controls gold;
     gold.speed = 0.95f;
-    gold.select[0][0] = gold.select[4][0] = true;
-    for (float& l : gold.rowLevel) l = 1;
+    gold.on[BassDrum] = gold.on[Snare] = true;
+    for (float& l : gold.level) l = 1;
     const std::vector<PanelEvent> goldEv = patternEvents(goldRows, 48000, 0.3);
     const double dGold = nullDb(renderMachine(gold, goldEv, 4.0, false), renderMachine(gold, goldEv, 4.0, true));
     std::printf("     null re the reference: busy without the roll and triangle %.1f dB, golden pattern %.1f dB\n", dBusy, dGold);
     CHECK(dBusy <= -60 && dGold <= -60, "within -60 dB of the reference");
 }
 
-// The ROLLING DRUM alone (row F every step, 164 ms grid, 4 s), optimised vs reference: its free-running timer moves with
+// The ROLLING DRUM alone (its row every step, 164 ms grid, 4 s), optimised vs reference: its free-running timer moves with
 // last bits, so it's held to its structure: hits (upward crossings of half the peak by the 1 ms moving maximum of
 // |x|, 5 ms hold-off) within 1, mean hit period within 1%, peak within 0.5 dB.
 TEST(test_cpu_roll)
 {
     const auto stats = [](const std::vector<float>& x) { return rollStats(x); };
-    const char* const rowF[6] = { "................", "................", "................",
-                                  "................", "................", "xxxxxxxxxxxxxxxx" };
+    const Rows rowF = only(RollingDrum, kFull);
     Controls c;
     c.speed = kSpeed;
-    for (float& l : c.rowLevel) l = 1;
-    c.select[5][1] = true;
+    for (float& l : c.level) l = 1;
+    c.on[RollingDrum] = true;
     const std::vector<PanelEvent> ev = patternEvents(rowF, 48000, 0.05);
     const RollStats o = stats(renderMachine(c, ev, 4.0, false)), r = stats(renderMachine(c, ev, 4.0, true));
     std::printf("     roll: hits %d vs %d, mean period %.3f vs %.3f ms, peak %.4f vs %.4f\n", o.hits, r.hits, o.period,
@@ -1845,13 +1868,11 @@ TEST(test_cpu_null_each_voice)
     int worstV = -1;
     for (int v = 0; v < kVoices; ++v) {
         if (v == RollingDrum || v == Triangle) continue;
-        const char* rows[6] = { "................", "................", "................",
-                                "................", "................", "................" };
-        rows[kPairOf[v]] = "xxxxxxxxxxxxxxxx";
+        const Rows rows = only((Voice)v, kFull);
         Controls c;
         c.speed = kSpeed;
-        for (float& l : c.rowLevel) l = 1;
-        c.select[kPairOf[v]][kLowerOf[v]] = true;
+        for (float& l : c.level) l = 1;
+        c.on[v] = true;
         const std::vector<PanelEvent> ev = patternEvents(rows, 48000, 0.05);
         const double d = nullDb(renderMachine(c, ev, 2.0, false), renderMachine(c, ev, 2.0, true));
         if (d > worst) { worst = d; worstV = v; }
@@ -1860,16 +1881,15 @@ TEST(test_cpu_null_each_voice)
     std::printf("     each voice alone re the reference: worst %.1f dB (%s)\n", worst, worstV >= 0 ? kNetlist[worstV] : "-");
 }
 
-// TRIANGLE alone (row C every step, 164 ms grid, 4 s), optimised vs reference: its tone oscillator runs free (the
+// TRIANGLE alone (its row every step, 164 ms grid, 4 s), optimised vs reference: its tone oscillator runs free (the
 // envelope gates it), so like the roll it's held to its structure: peak and RMS each within 0.5 dB.
 TEST(test_cpu_triangle)
 {
-    const char* const rowC[6] = { "................", "................", "xxxxxxxxxxxxxxxx",
-                                  "................", "................", "................" };
+    const Rows rowC = only(Triangle, kFull);
     Controls c;
     c.speed = kSpeed;
-    for (float& l : c.rowLevel) l = 1;
-    c.select[2][1] = true;
+    for (float& l : c.level) l = 1;
+    c.on[Triangle] = true;
     const std::vector<PanelEvent> ev = patternEvents(rowC, 48000, 0.05);
     auto stats = [](const std::vector<float>& x, double& peak, double& rms) {
         peak = rms = 0;
@@ -2007,11 +2027,11 @@ TEST(test_midi_hit_matches_sequencer)
         for (int v = 0; v < kVoices; ++v) {
             Controls c;
             c.speed = speed;
-            for (float& l : c.rowLevel) l = 1;
-            c.select[kPairOf[v]][kLowerOf[v]] = true;
+            for (float& l : c.level) l = 1;
+            c.on[v] = true;
             const int press = (int)std::lround(0.01 * sr);
-            const MachineRun a = play(sr, 512, 1.5, c, { { press, PanelEvent::Step, kPairOf[v], 1, true },
-                                                         { press, PanelEvent::Step, kPairOf[v], 1, false },
+            const MachineRun a = play(sr, 512, 1.5, c, { { press, PanelEvent::Step, v, 1, true },
+                                                         { press, PanelEvent::Step, v, 1, false },
                                                          { (int)std::lround(0.1 * sr), PanelEvent::Start } });
             CHECK(a.fired.size() == 1 && a.fired[0].voice == (Voice)v, std::string(kNetlist[v]) + ": fired once");
             if (a.fired.empty()) continue;
@@ -2043,44 +2063,42 @@ TEST(test_midi_hit_matches_sequencer)
     std::printf("     worst null %.1f dB\n", worst);
 }
 
-// A Hit sounds whatever the voice's select switch, and as a pressed one does: two hits (0.1 s, 0.6 s; a released voice
-// left charged by the first would be silent on the second), select released vs pressed, every voice, 48 kHz. Each hit's
-// peak and RMS within 0.5 dB. Sample for sample only the second hit of the six ringers: before its first hit a released
-// voice's input rests at 0 V, a pressed one's at the line's low level (the first hit differs by about -47 dB), and the
-// noise and the triangle's oscillator run with each voice's wake history (the noise steps only while a noise voice is
-// awake), so the noise voices and the TRIANGLE are held to their structure.
-TEST(test_midi_hit_ignores_select)
+// Off means off (user's call, 2026-12-09: "Off mutes MIDI too"): a Hit on a voice that is off is ignored. The output is
+// bit for bit the run without the Hit, and the voice, asleep at rest 0.21 s after prepare, stays asleep. On, the same Hit
+// wakes it and it sounds.
+TEST(test_off_mutes_hit)
 {
-    auto stats = [](const std::vector<float>& x, double& peak, double& rms) {
-        peak = rms = 0;
-        for (float v : x) { peak = std::max(peak, (double)std::fabs(v)); rms += (double)v * v; }
-        rms = std::sqrt(rms / x.size());
-    };
+    constexpr int kAt = 512 * 20, kN = 512 * 57;   // the Hit at 0.21 s; 0.61 s in all
     for (int v = 0; v < kVoices; ++v) {
         Controls off;
-        for (float& l : off.rowLevel) l = 1;
+        for (float& l : off.level) l = 1;
         Controls on = off;
-        on.select[kPairOf[v]][kLowerOf[v]] = true;
-        const MachineRun a = play(48000, 512, 1.2, on, { hit(4800, v), hit(28800, v) });
-        const MachineRun b = play(48000, 512, 1.2, off, { hit(4800, v), hit(28800, v) });
+        on.on[v] = true;
         const std::string name = kNetlist[v];
-        double dPeak[2], dRms[2];
-        for (int k = 0; k < 2; ++k) {
-            double pa, ra, pb, rb;
-            stats(slice(a.out, 28800 * k, 28800), pa, ra);
-            stats(slice(b.out, 28800 * k, 28800), pb, rb);
-            CHECK(pb > 0.01 * pa, name + ": hit " + std::to_string(k + 1) + " sounds with the select released");
-            dPeak[k] = 20 * std::log10(pb / pa);
-            dRms[k] = 20 * std::log10(rb / ra);
-            CHECK(std::fabs(dPeak[k]) <= 0.5 && std::fabs(dRms[k]) <= 0.5,
-                  name + ": hit " + std::to_string(k + 1) + " peak and RMS within 0.5 dB of the pressed case");
-        }
-        const bool ringer = v == BassDrum || v == Block1 || v == Timbal1 || v == Block2 || v == Clave || v == Timbale2;
-        const double d1 = nullDb(slice(b.out, 0, 28800), slice(a.out, 0, 28800));
-        const double d2 = nullDb(slice(b.out, 28800, 28800), slice(a.out, 28800, 28800));
-        std::printf("     %-12s released vs pressed: peak %+.3f/%+.3f dB, RMS %+.3f/%+.3f dB, null %.1f/%.1f dB\n",
-                    kNetlist[v], dPeak[0], dPeak[1], dRms[0], dRms[1], d1, d2);
-        if (ringer) CHECK(d2 <= -60, name + ": the second hit released within -60 dB of pressed: " + std::to_string(d2));
+        bool asleepBefore = false;
+        const auto render = [&](const Controls& c, bool withHit, bool& awake) {
+            auto m = std::make_unique<Machine>();
+            m->setControls(c);
+            CHECK(m->prepare(48000), "prepare");
+            std::vector<float> out(kN);
+            awake = false;
+            const PanelEvent ev[] = { hit(0, v) };
+            for (int pos = 0; pos < kN; pos += 512) {
+                if (pos == kAt) asleepBefore = m->voiceAsleep((Voice)v);
+                m->process(out.data() + pos, nullptr, 512, ev, withHit && pos == kAt ? 1 : 0);
+                if (pos >= kAt) awake = awake || !m->voiceAsleep((Voice)v);
+            }
+            return out;
+        };
+        bool awakeOff = false, awakeNone = false, awakeOn = false;
+        const std::vector<float> a = render(off, true, awakeOff), b = render(off, false, awakeNone);
+        CHECK(asleepBefore, name + ": asleep at rest before the Hit");
+        CHECK(a == b, name + ": off, the Hit is silent");
+        CHECK(!awakeOff, name + ": off, the voice stays asleep");
+        const std::vector<float> c = render(on, true, awakeOn);
+        double diff = 0;
+        for (size_t i = 0; i < c.size(); ++i) diff = std::max(diff, (double)std::fabs(c[i] - b[i]));
+        CHECK(awakeOn && diff > 1e-3, name + ": on, the Hit wakes it and sounds (" + std::to_string(diff) + ")");
     }
 }
 
@@ -2133,8 +2151,8 @@ Controls selecting(std::initializer_list<Voice> vs)
 {
     Controls c;
     c.speed = kSpeed;
-    for (float& l : c.rowLevel) l = 1;
-    for (Voice v : vs) c.select[kPairOf[v]][kLowerOf[v]] = true;
+    for (float& l : c.level) l = 1;
+    for (Voice v : vs) c.on[v] = true;
     return c;
 }
 } // namespace
@@ -2167,12 +2185,12 @@ TEST(test_own_leaves_main)
 {
     const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
     Controls without = allSelected(kSpeed);
-    without.select[kPairOf[BassDrum]][kLowerOf[BassDrum]] = false;
+    without.on[BassDrum] = false;
     const double dBd = nullDb(renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum).main, renderMachine(without, ev, 3.0, false));
     Controls sn = allSelected(kSpeed);
-    for (Voice v : { Charleston, Cymbal1, Cymbal2, RollingDrum }) sn.select[kPairOf[v]][kLowerOf[v]] = false;
+    for (Voice v : { Charleston, Cymbal1, Cymbal2, RollingDrum }) sn.on[v] = false;
     Controls snOff = sn;
-    snOff.select[kPairOf[Snare]][kLowerOf[Snare]] = false;
+    snOff.on[Snare] = false;
     const OwnRun s = renderOwn(sn, ev, 3.0, 1u << Snare);
     const double dSn = nullDb(s.main, renderMachine(snOff, ev, 3.0, false));
     double peak = 0;
@@ -2194,7 +2212,7 @@ TEST(test_own_switch_back)
     const OwnRun r = renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum, sw);
     const std::vector<float> all = renderMachine(allSelected(kSpeed), ev, 3.0, false);
     Controls without = allSelected(kSpeed);
-    without.select[kPairOf[BassDrum]][kLowerOf[BassDrum]] = false;
+    without.on[BassDrum] = false;
     const std::vector<float> off = renderMachine(without, ev, 3.0, false);
     const double before = nullDb(slice(r.main, 0, sw), slice(off, 0, sw));
     const double after = nullDb(slice(r.main, sw, 2 * 48000), slice(all, sw, 2 * 48000));

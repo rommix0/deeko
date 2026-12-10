@@ -10,40 +10,36 @@ static constexpr double kHalfSupply = 6.0;
 bool Triggers::prepare(std::string* err)
 {
     if (!c.load(circuitText("triggers"), kSimRate, {}, err)) return false;
-    for (int r = 0; r < 6; ++r) {
-        src[r] = c.source("VQ" + std::to_string(r + 1));
-        line[r] = c.node("t" + std::to_string(r + 1));
+    for (int v = 0; v < kVoices; ++v) {
+        src[v] = c.source("VQ" + std::to_string(v + 1));
+        line[v] = c.node("t" + std::to_string(v + 1));
     }
     c.reset();
     if (!c.dcConverged()) { if (err) *err = "triggers: DC operating point did not converge"; return false; }
     for (int v = 0; v < kVoices; ++v) prev[v] = voiceVolts((Voice)v);
-    // Every row line high, on a copy so c stays as reset: each pair's line-high volts.
+    // Every row line high, on a copy so c stays as reset: each voice's line-high volts.
     Circuit probe;
     if (!probe.load(circuitText("triggers"), kSimRate, {}, err)) return false;
-    for (int r = 0; r < 6; ++r) probe.setSource(src[r], kVoh, Change::Step);
+    for (int v = 0; v < kVoices; ++v) probe.setSource(src[v], kVoh, Change::Step);
     probe.reset();
     if (!probe.dcConverged()) { if (err) *err = "triggers: line-high DC point did not converge"; return false; }
-    for (int r = 0; r < 6; ++r) { lo[r] = c.v(line[r]); hi[r] = probe.v(line[r]); }
+    for (int v = 0; v < kVoices; ++v) { lo[v] = c.v(line[v]); hi[v] = probe.v(line[v]); }
     up = 0;
     return true;
 }
 
-void Triggers::setRowLines(uint8_t lines)
+void Triggers::setRowLines(uint16_t lines)
 {
     edges = 0;
-    for (int r = 0; r < 6; ++r) {
+    for (int r = 0; r < kVoices; ++r) {
         const double v = (lines >> r & 1) ? kVoh : 0.0;
         if (v == c.sourceValue(src[r])) continue;
         c.setSource(src[r], v, Change::Step);  // a TTL edge
-        edges |= (uint8_t)(1u << r);
+        edges |= (uint16_t)(1u << r);
     }
 }
 
-void Triggers::setSelect(int pair, bool upper, bool lower)
-{
-    sel[pair][0] = upper;
-    sel[pair][1] = lower;
-}
+void Triggers::setOn(Voice v, bool o) { on[v] = o; }
 
 double Triggers::voiceVolts(Voice v) const
 {

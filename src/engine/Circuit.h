@@ -183,7 +183,9 @@ private:
     void solveStep();                          // step() without the fixed-point skip
     void snapshot(std::vector<double>& s) const;
     void restore(const std::vector<double>& s);
-    static constexpr int kMaxPeriod = 8, kRing = 2 * kMaxPeriod + 1;
+    // 32: at rest with its faders down, the output stage's last bits cycle with a period between 17 and 32 since it got a
+    // level pot per voice (sections, 2026-12-09); 8 missed it, and idle went from 0.095 to 0.12 of a core.
+    static constexpr int kMaxPeriod = 32, kRing = 2 * kMaxPeriod + 1;
     std::vector<double> ring[kRing];           // the last solved steps' states (sized at load)
     int head = 0, filled = 0;                  // ring's newest entry; how many are valid since the last change
     std::vector<double> xHist[kMaxPeriod];     // x after the last kMaxPeriod solved steps (step()'s cheap gate)

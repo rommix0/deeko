@@ -174,7 +174,7 @@ static void setState(DeekoProcessor& p, const juce::XmlElement& x)
 static bool sameBank(const DeekoProcessor& a, const DeekoProcessor& b)
 {
     for (int s = 0; s < 16; ++s)
-        for (int r = 0; r < 6; ++r)
+        for (int r = 0; r < kVoices; ++r)
             if (a.engine().slotSteps(s, r) != b.engine().slotSteps(s, r)) return false;
     return a.engine().playingSlot() == b.engine().playingSlot();
 }
@@ -406,7 +406,8 @@ static void hostTests()
         CHECK(r.fired.size() == n, "nothing fires while the DAW is stopped");
     }
 
-    // host_loop: a one-beat loop (four sixteenths) wraps: rows A-D on steps 1-4 play in order, on the grid
+    // host_loop: a one-beat loop (four sixteenths) wraps: BASS DRUM, TIMBALE 1, CLAVE and HI-HAT on steps 1-4 play in
+    // order, on the grid
     {
         DeekoProcessor p;
         FakeHead head;
@@ -415,7 +416,7 @@ static void hostTests()
         head.loopEnd = 1.0;
         p.setPlayHead(&head);
         p.prepareToPlay(48000, 512);
-        for (int row = 0; row < 4; ++row) setCell(p, row, row);
+        for (int row = 0; row < 4; ++row) setCell(p, 2 * row, row);
         head.playing = false;
         Run r { p, &head };
         r.block(64);
@@ -541,7 +542,7 @@ static void hostTests()
         b.setPlayHead(&hb);
         for (auto* p : { &a, &b }) {
             p->prepareToPlay(48000, 512);
-            for (int row = 0; row < 4; ++row) setCell(*p, row, row);
+            for (int row = 0; row < 4; ++row) setCell(*p, 2 * row, row);
         }
         for (int k = 0; k < 36; ++k) {   // 1.5 s: three loops
             juce::MidiBuffer m;
@@ -559,7 +560,7 @@ static void hostTests()
         hc.ppq = 0.0;
         c.setPlayHead(&hc);
         c.prepareToPlay(48000, 512);
-        for (int row = 0; row < 4; ++row) setCell(c, row, row);
+        for (int row = 0; row < 4; ++row) setCell(c, 2 * row, row);
         Run rc { c, &hc };
         for (int k = 0; k < 36; ++k) rc.block(2048);
         CHECK(rc.out != ra.out, "the SNARE note sounded");
@@ -587,8 +588,8 @@ static void stateTests()
         CHECK(p.engine().playingSlot() == 4 && p.engine().slotSteps(0, 2) == 1u << 6, "slots set up");
         const auto st = stateOf(p);
         auto x = xmlOf(st);
-        CHECK(x != nullptr && x->getIntAttribute("format") == 1 && x->getStringAttribute("bank").length() == 396,
-              "format 1, the bank as 198 bytes of hex");
+        CHECK(x != nullptr && x->getIntAttribute("format") == 1 && x->getStringAttribute("bank").length() == 780,
+              "format 1, the bank as 390 bytes of hex");
         DeekoProcessor q;
         q.prepareToPlay(48000, 512);
         setCell(q, 5, 15);
@@ -679,22 +680,24 @@ static void editorTests()
         if (!ed) return;
         ed->stepButton(2, 5, true);
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 0, "step down: not set yet");
+        // Until the twelve-row panel (sections Task 4), panel row r is the engine's rows 2r and 2r + 1.
+        CHECK(p.engine().storedSteps(4) == 0, "step down: not set yet");
         ed->stepButton(2, 5, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 1u << 5, "step up: set");
+        CHECK(p.engine().storedSteps(4) == 1u << 5 && p.engine().storedSteps(5) == 1u << 5, "step up: set");
         click(*ed, 2, 5);
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 1u << 5, "pressed again: still set (no toggle)");
+        CHECK(p.engine().storedSteps(4) == 1u << 5, "pressed again: still set (no toggle)");
         click(*ed, 3, 0);
         ed->cancelButton(2, true);
         ed->cancelButton(2, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 0 && p.engine().storedSteps(3) == 1, "CANCEL clears its row only");
+        CHECK(p.engine().storedSteps(4) == 0 && p.engine().storedSteps(5) == 0 && p.engine().storedSteps(6) == 1,
+              "CANCEL clears its row only");
         ed->cancelButton(6, true);
         ed->cancelButton(6, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(3) == 0, "GENERAL CANCEL clears every row");
+        CHECK(p.engine().storedSteps(6) == 0, "GENERAL CANCEL clears every row");
     }
 
     // editor_slots: a slot click sends SelectSlot (stopped: lands at once); COPY then a slot sends CopySlot from the
@@ -720,7 +723,7 @@ static void editorTests()
         ed->copyButton();
         ed->slotButton(9);
         render(p, 1);
-        CHECK(p.engine().slotSteps(9, 0) == 1 && p.engine().slotSteps(9, 1) == 2, "COPY copies the playing slot (5)");
+        CHECK(p.engine().slotSteps(9, 0) == 1 && p.engine().slotSteps(9, 2) == 2, "COPY copies the playing slot (5)");
         ed->slotButton(2);
         render(p, 1);
         CHECK(p.engine().playingSlot() == 2, "after a copy, a slot click selects again");
@@ -736,10 +739,10 @@ static void editorTests()
             if (!ed) return;
             ed->stepButton(1, 9, true);
             render(p, 1);
-            CHECK(p.engine().storedSteps(1) == 0, "held: not set");
+            CHECK(p.engine().storedSteps(2) == 0, "held: not set");
         }
         render(p, 1);
-        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
+        CHECK(p.engine().storedSteps(2) == 1u << 9, "the panel closed: the up sent, the cell set");
     }
 
     // editor_keys: START/STOP buttons; Space = START and Return = STOP while the clock is the panel's (INT), not in OFF
@@ -816,14 +819,15 @@ static void editorTests()
             auto ed = editorOf(p);
             if (!ed) return;
             ed->stepButton(1, 9, true);
-            std::vector<PanelEvent> fill(255, PanelEvent { 0, PanelEvent::Step, 6, 0, true });   // row 6: ignored
-            CHECK(p.pushPanel(fill.data(), 255), "the FIFO filled");
+            // the down took two places (rows 2 and 3); row 12: ignored
+            std::vector<PanelEvent> fill(253, PanelEvent { 0, PanelEvent::Step, 12, 0, true });
+            CHECK(p.pushPanel(fill.data(), 253), "the FIFO filled");
             ed->stepButton(1, 9, false);   // refused
             render(p, 1);
-            CHECK(p.engine().storedSteps(1) == 0, "the up refused: not set");
+            CHECK(p.engine().storedSteps(2) == 0, "the up refused: not set");
         }
         render(p, 1);
-        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
+        CHECK(p.engine().storedSteps(2) == 1u << 9, "the panel closed: the up sent, the cell set");
     }
 
     // editor_lamps: the current step's set cells lit, other set cells dim, unset cells off (from the step and the stored
@@ -882,7 +886,10 @@ static CpuRun cpuRun(int own)   // own = number of OWN voices: 0, 4 or 12
             setParam(p, juce::String("sel_") + kIds[v], 1.0f);
             if (l.outputBuses[v + 1] != juce::AudioChannelSet::disabled()) setParam(p, juce::String("out_") + kIds[v], 1.0f);
         }
-        for (int r = 0; r < 6; ++r) for (int s = 0; s < 16; ++s) setCell(p, r, s);
+        for (int r = 0; r < kVoices; ++r) {   // a row at a time: 192 cells overflow the panel FIFO (256)
+            for (int s = 0; s < 16; ++s) setCell(p, r, s);
+            render(p, 1);
+        }
         start(p);
         juce::AudioBuffer<float> buf(p.getTotalNumOutputChannels(), block);
         juce::MidiBuffer midi;
@@ -1075,7 +1082,7 @@ int main()
         setParam(p, "seqmode", 0);
         setParam(p, "volume", 1.0f);
         for (int v = 0; v < kVoices; ++v) setParam(p, juce::String("sel_") + kIds[v], 1.0f);
-        for (int r = 0; r < 6; ++r) setCell(p, r, 0);
+        for (int r = 0; r < kVoices; ++r) setCell(p, r, 0);
         start(p);
         const float peak = render(p, 150)[0];   // 1.6 s: step 1 and its tails
         std::printf("all twelve at once: Main peak %.4f (%.2f dBFS; unscaled %.4f)\n", peak,

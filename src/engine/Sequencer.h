@@ -35,7 +35,9 @@ private:
     bool running = false, hold = false, ck = true;
 };
 
-// Impulse selectors block 400 (page 4): rows A-F (0-5), sixteen SN7474 halves each, step k on A(k+1)/B(k+1).
+// Impulse selectors block 400 (page 4): drawn as rows A-F, sixteen SN7474 halves each, step k on A(k+1)/B(k+1). Here
+// twelve rows (0-11), one per voice in Triggers.h's order, each a copy of a drawn row (departure, 2026-12-09, the
+// user's call: every sound its own section).
 // Per cell (row A step 15: D401, R401-R407, D403/D404, C.I 401 pins 8-13, Tr401, L401, D407):
 // - CK: R405 pulls it up to +3 V; the button's right pole grounds it while pressed; D403 pulls it low while B is low.
 // - D: R401 470R to ground at rest; while pressed, R402 to +3 V (open between contacts reads high too); D401 from C.
@@ -43,23 +45,27 @@ private:
 // - CLR: the row's bus, R481 to +3 V, pulled to ground by the row's CANCEL or GENERAL CANCEL SW-909 (triangle D).
 // - Q drives R407 into the node that D404 clamps to the step line A, so the node is high only when Q and A are both
 //   high. It lights the lamp through Tr401 (+12 V) and drives the row line through D407 (a diode-OR).
-// Row r's line is E(r+1), the Tr50x trigger stage (two cascaded inverters, block 500) that drives select pair r+1 (row A -> E1 -> BASS DRUM/BLOCK 1).
+// Row r's line is voice r's copy of its pair's E line, into its own copy of the Tr50x trigger stage (two cascaded
+// inverters, block 500; triggers.cir).
 class StepMemory {
 public:
+    static constexpr int kRows = 12;
     StepMemory();
     void button(int row, int step, bool down);
     void cancelRow(int row);                    // the row's CANCEL pressed and released
     void cancelAll();                           // GENERAL CANCEL pressed and released
-    void cardWrite(int step, uint8_t cLines);  // B(step+1) pulses low; bit r = row r's C line
+    void cardWrite(int step, uint16_t cLines); // B(step+1) pulses low; bit r = row r's C line
     uint16_t lamps(int row, uint16_t stepLines) const; // bit k = lamp lit
-    uint8_t rowLines(uint16_t stepLines) const; // bit r = row line E(r+1) high
+    uint16_t rowLines(uint16_t stepLines) const; // bit r = row r's line high
 
 private:
     bool ck(int row, int step) const { return !(held[row] >> step & 1); }
     void clear(int row);
+    void sync(int row, int step) { q[row] = uint16_t((q[row] & ~(1u << step)) | unsigned(cell[row][step].q) << step); }
 
-    SN7474Half cell[6][16];
-    uint16_t held[6] = {}; // buttons down
+    SN7474Half cell[kRows][16];
+    uint16_t held[kRows] = {}; // buttons down
+    uint16_t q[kRows] = {};    // the cells' Q, bit k = step k (kept by sync: rowLines runs every simulation sample)
 };
 
 } // namespace deeko

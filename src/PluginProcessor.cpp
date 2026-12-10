@@ -83,8 +83,9 @@ Controls DeekoProcessor::controls() const
     Controls c;
     c.speed = pSpeed->load();
     c.volume = pVolume->load();
-    for (int r = 0; r < 6; ++r) c.rowLevel[r] = pLevel[r]->load();
-    for (int v = 0; v < kVoices; ++v) c.select[kPairOf[v]][kLowerOf[v]] = pSel[v]->load() > 0.5f;
+    // ponytail: until the twelve-row parameters (sections Task 3), a pair's level drives both its voices' faders.
+    for (int v = 0; v < kVoices; ++v) c.level[v] = pLevel[kPairOf[v]]->load();
+    for (int v = 0; v < kVoices; ++v) c.on[v] = pSel[v]->load() > 0.5f;
     c.timeSig = kTimeSig[juce::jlimit(0, 6, (int)pTimeSig->load())];
     c.hold = pHold->load() > 0.5f;
     return c;

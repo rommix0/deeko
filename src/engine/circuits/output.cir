@@ -1,55 +1,76 @@
-* Output stage (page 2). Each voice drives its mixing resistor into its row's level pot wiper; the pot's top runs
-* through the row's switched jack (no plug: its break contact) onto the preamp bus, its bottom to ground. Then
+* Output stage (page 2). Each voice drives its mixing resistor into a level pot's wiper; the pot's top runs
+* through the row's switched jack (no plug: its break contact) onto the preamp bus, its bottom to ground. Drawn: one
+* 25 K pot per row pair (DW902-DW907), both voices' resistors on its wiper. Here each voice has its own 50 K pot,
+* named after its pair's (RDW90<k>_<n>a/b for voice n, 1-12, Triggers.h's order), its wiper w<n>: a pair's two in
+* parallel load the bus as the one 25 K did, and at full travel the wiper is on the bus, as drawn. Then
 * the preamplifier Tr634 and the Volume pot Dw608, whose wiper goes through the AMPLIFIER OUTPUT jack's break
 * contact (no plug) to the headphone amplifier's input R801/R802. Voice outputs are V sources (Output::setVoice,
 * and setVoice2 for the SNARE's and ROLLING DRUM's second outputs).
 VCC vcc 0 12              ; +12 V
 * Row pair 1: BASS DRUM / BLOCK 1 into DW902.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VBD vbd 0 0               ; BASS DRUM output (voice slot)
 R611 vbd w1 33k           ; R611 33K
+RDW902_1a bus w1 25k      ; DW902 50K (departure): bus end to the wiper (setPot's top)
+RDW902_1b w1 0 25k        ; DW902 50K: wiper to ground
 VBK1 vbk1 0 0             ; BLOCK 1 output (voice slot)
-R690 vbk1 w1 82k          ; R690 82K
-RDW902a bus w1 12.5k      ; DW902 25K: bus end to the wiper (setPot's top)
-RDW902b w1 0 12.5k        ; DW902: wiper to ground
+R690 vbk1 w2 82k          ; R690 82K
+RDW902_2a bus w2 25k      ; DW902 50K (departure): bus end to the wiper (setPot's top)
+RDW902_2b w2 0 25k        ; DW902 50K: wiper to ground
 * Row pair 2: TIMBAL 1 / BLOCK 2 into DW903.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VTB1 vtb1 0 0             ; TIMBAL 1 output (voice slot)
-R622 vtb1 w2 62k          ; R622 62K
+R622 vtb1 w3 62k          ; R622 62K
+RDW903_3a bus w3 25k      ; DW903 50K (departure): bus end to the wiper (setPot's top)
+RDW903_3b w3 0 25k        ; DW903 50K: wiper to ground
 VBK2 vbk2 0 0             ; BLOCK 2 output (voice slot)
-R699 vbk2 w2 47k          ; R699 47K
-RDW903a bus w2 12.5k      ; DW903 25K: bus end to the wiper (setPot's top)
-RDW903b w2 0 12.5k        ; DW903: wiper to ground
+R699 vbk2 w4 47k          ; R699 47K
+RDW903_4a bus w4 25k      ; DW903 50K (departure): bus end to the wiper (setPot's top)
+RDW903_4b w4 0 25k        ; DW903 50K: wiper to ground
 * Row pair 3: CLAVE / TRIANGLE into DW904.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCLV vclv 0 0             ; CLAVE output (voice slot)
-R633 vclv w3 150k         ; R633 150K
+R633 vclv w5 150k         ; R633 150K
+RDW904_5a bus w5 25k      ; DW904 50K (departure): bus end to the wiper (setPot's top)
+RDW904_5b w5 0 25k        ; DW904 50K: wiper to ground
 VTRI vtri 0 0             ; TRIANGLE output (voice slot)
-R708 vtri w3 47k          ; R708 47K
-RDW904a bus w3 12.5k      ; DW904 25K: bus end to the wiper (setPot's top)
-RDW904b w3 0 12.5k        ; DW904: wiper to ground
+R708 vtri w6 47k          ; R708 47K
+RDW904_6a bus w6 25k      ; DW904 50K (departure): bus end to the wiper (setPot's top)
+RDW904_6b w6 0 25k        ; DW904 50K: wiper to ground
 * Row pair 4: CHARLESTON / TIMBALE 2 into DW905.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCH vch 0 0               ; CHARLESTON output (voice slot)
-R640 vch w4 47k           ; R640 47K
+R640 vch w7 47k           ; R640 47K
+RDW905_7a bus w7 25k      ; DW905 50K (departure): bus end to the wiper (setPot's top)
+RDW905_7b w7 0 25k        ; DW905 50K: wiper to ground
 VTB2 vtb2 0 0             ; TIMBALE 2 output (voice slot)
-R726 vtb2 w4 47k          ; R726 47K
-RDW905a bus w4 12.5k      ; DW905 25K: bus end to the wiper (setPot's top)
-RDW905b w4 0 12.5k        ; DW905: wiper to ground
+R726 vtb2 w8 47k          ; R726 47K
+RDW905_8a bus w8 25k      ; DW905 50K (departure): bus end to the wiper (setPot's top)
+RDW905_8b w8 0 25k        ; DW905 50K: wiper to ground
 * Row pair 5: SNARE / CYMBAL 2 into DW906.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VSN vsn 0 0               ; SNARE output (voice slot)
-R650 vsn w5 47k           ; R650 47K
+R650 vsn w9 47k           ; R650 47K
 VSN2 vsn2 0 0             ; SNARE second output (voice slot)
-R651 vsn2 w5 100k         ; R651 100K
+R651 vsn2 w9 100k         ; R651 100K
+RDW906_9a bus w9 25k      ; DW906 50K (departure): bus end to the wiper (setPot's top)
+RDW906_9b w9 0 25k        ; DW906 50K: wiper to ground
 VCY2 vcy2 0 0             ; CYMBAL 2 output (voice slot)
-R736 vcy2 w5 47k          ; R736 47K
-RDW906a bus w5 12.5k      ; DW906 25K: bus end to the wiper (setPot's top)
-RDW906b w5 0 12.5k        ; DW906: wiper to ground
+R736 vcy2 w10 47k         ; R736 47K
+RDW906_10a bus w10 25k    ; DW906 50K (departure): bus end to the wiper (setPot's top)
+RDW906_10b w10 0 25k      ; DW906 50K: wiper to ground
 * Row pair 6: CYMBAL 1 / ROLLING DRUM into DW907.
+* departure (2026-12-09, user's call): a 50 K level pot per voice; drawn: one 25 K pot per pair
 VCY1 vcy1 0 0             ; CYMBAL 1 output (voice slot)
-R661 vcy1 w6 68k          ; R661 68K
+R661 vcy1 w11 68k         ; R661 68K
+RDW907_11a bus w11 25k    ; DW907 50K (departure): bus end to the wiper (setPot's top)
+RDW907_11b w11 0 25k      ; DW907 50K: wiper to ground
 VRD vrd 0 0               ; ROLLING DRUM output (voice slot)
-R742 vrd w6 47k           ; R742 47K
+R742 vrd w12 47k          ; R742 47K
 VRD2 vrd2 0 0             ; ROLLING DRUM second output (voice slot)
-R743 vrd2 w6 100k         ; R743 100K
-RDW907a bus w6 12.5k      ; DW907 25K: bus end to the wiper (setPot's top)
-RDW907b w6 0 12.5k        ; DW907: wiper to ground
+R743 vrd2 w12 100k        ; R743 100K
+RDW907_12a bus w12 25k    ; DW907 50K (departure): bus end to the wiper (setPot's top)
+RDW907_12b w12 0 25k      ; DW907 50K: wiper to ground
 * Preamplifier.
 R675 bus 0 4.7k           ; R675 4K7
 C669 bus b634 220n        ; C669 220nF

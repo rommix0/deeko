@@ -394,8 +394,8 @@ Controls oneVoice(Voice v, float speed)
 {
     Controls c;
     c.speed = speed;
-    for (float& l : c.rowLevel) l = 1;
-    c.select[kPairOf[v]][kLowerOf[v]] = true;
+    for (float& l : c.level) l = 1;
+    c.on[v] = true;
     return c;
 }
 
@@ -431,7 +431,7 @@ TEST(test_external_steps_at_edges)
                                                              + std::to_string(h.fired[i]) + " vs " + std::to_string(h.falls[i].t));
 }
 
-// External: x16 -> x12 mid-bar, while CK is low on step 13 (row A has step 1 only). The wired reset would jump the
+// External: x16 -> x12 mid-bar, while CK is low on step 13 (BASS DRUM's row has step 1 only). The wired reset would jump the
 // counter to step 0 at once and fire step 1 mid-sixteenth; HOST waits for the next sixteenth, 14 mod 12 = 2.
 TEST(test_external_places_each_step)
 {
@@ -469,7 +469,7 @@ TEST(test_external_roll_follows_tempo)
         const auto from = h.out.begin() + h.fired[0];
         return rollStats(std::vector<float>(from, from + (long long)(4 * kSr)), kSr).hits;
     };
-    std::vector<PanelEvent> ev = cells(5, kEvery);
+    std::vector<PanelEvent> ev = cells(RollingDrum, kEvery);
     ev.push_back({ 1, PanelEvent::Start });
     Host in(oneVoice(RollingDrum, 0.9046f), ClockSource::Internal);
     in.playing = false;
@@ -479,7 +479,7 @@ TEST(test_external_roll_follows_tempo)
     if (in.fired.empty() || in.fired[0] <= 64) return;
     Host ex(oneVoice(RollingDrum, 0.5f), ClockSource::External, 15000.0 / 164.21);
     ex.playing = false;
-    ex.block(64, cells(5, kEvery));
+    ex.block(64, cells(RollingDrum, kEvery));
     ex.block((int)in.fired[0] - 64);
     ex.playing = true;
     ex.run(4.5);

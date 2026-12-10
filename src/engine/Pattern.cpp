@@ -4,7 +4,7 @@ namespace deeko {
 
 namespace {
 constexpr uint8_t kMagic[4] = { 'D', 'K', 'P', 'M' };
-constexpr uint8_t kVersion = 1;
+constexpr uint8_t kVersion = 2;
 constexpr size_t kHeader = 6;
 } // namespace
 

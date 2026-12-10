@@ -27,7 +27,7 @@ bool Machine::prepare(double hostSr, std::string* err)
     powerUpRise = !clock.ck(); // the restarted clock's first rise is its power-up edge, not a step
     nFired = 0;
     std::fill(std::begin(hitLeft), std::end(hitLeft), 0);
-    hitJump = hitTail = 0;
+    hitJump = 0;
     return true;
 }
 
@@ -78,13 +78,12 @@ void Machine::apply(const Controls& c, bool all)
         output.setVolume(c.volume);
         for (Solo& s : solo) s.stage.setVolume(c.volume);
     }
-    for (int p = 0; p < 6; ++p) {
-        if (all || c.rowLevel[p] != ctl.rowLevel[p]) {
-            output.setRowLevel(p, c.rowLevel[p]);
-            for (Solo& s : solo) s.stage.setRowLevel(p, c.rowLevel[p]);
+    for (int v = 0; v < kVoices; ++v) {
+        if (all || c.level[v] != ctl.level[v]) {
+            output.setLevel((Voice)v, c.level[v]);
+            for (Solo& s : solo) s.stage.setLevel((Voice)v, c.level[v]);
         }
-        if (all || c.select[p][0] != ctl.select[p][0] || c.select[p][1] != ctl.select[p][1])
-            triggers.setSelect(p, c.select[p][0], c.select[p][1]);
+        if (all || c.on[v] != ctl.on[v]) triggers.setOn((Voice)v, c.on[v]);
     }
     if ((all || c.timeSig != ctl.timeSig) && src != ClockSource::External) { // External: at the next Fall
         const int was = counter.step();
@@ -97,7 +96,7 @@ void Machine::apply(const Controls& c, bool all)
 
 void Machine::event(const PanelEvent& e)
 {
-    const bool rowOk = e.row >= 0 && e.row < 6;
+    const bool rowOk = e.row >= 0 && e.row < StepMemory::kRows;
     switch (e.kind) {
     case PanelEvent::Step: if (rowOk && e.step >= 0 && e.step < 16) memory.button(e.row, e.step, e.down); break;
     case PanelEvent::RowCancel: if (rowOk) memory.cancelRow(e.row); break;
@@ -112,11 +111,9 @@ void Machine::event(const PanelEvent& e)
         break;
     }
     case PanelEvent::Hit: {
-        if (e.voice < 0 || e.voice >= kVoices) break;
-        const auto b = uint16_t(1u << e.voice);
-        if (hitLeft[e.voice] == 0) hitJump |= b;
+        if (e.voice < 0 || e.voice >= kVoices || !triggers.selected((Voice)e.voice)) break; // off: ignored
+        if (hitLeft[e.voice] == 0) hitJump |= uint16_t(1u << e.voice);
         hitLeft[e.voice] = hitSamples();
-        hitTail |= b;
         break;
     }
     case PanelEvent::CopySlot: {
@@ -185,7 +182,7 @@ void Machine::setRoll()
 Grid Machine::liveGrid() const
 {
     Grid g;
-    for (int r = 0; r < 6; ++r) g.row[r] = memory.lamps(r, 0xFFFF);
+    for (int r = 0; r < kVoices; ++r) g.row[r] = memory.lamps(r, 0xFFFF);
     return g;
 }
 
@@ -193,8 +190,8 @@ Grid Machine::liveGrid() const
 void Machine::loadLive(const Grid& g)
 {
     for (int k = 0; k < 16; ++k) {
-        uint8_t c = 0;
-        for (int r = 0; r < 6; ++r) c |= uint8_t((g.row[r] >> k & 1) << r);
+        uint16_t c = 0;
+        for (int r = 0; r < kVoices; ++r) c |= uint16_t((g.row[r] >> k & 1) << r);
         memory.cardWrite(k, c);
     }
 }
@@ -225,21 +222,21 @@ int Machine::hitSamples() const
 
 uint16_t Machine::slotSteps(int slot, int row) const
 {
-    if (slot < 0 || slot >= PatternBank::kSlots || row < 0 || row >= 6) return 0;
+    if (slot < 0 || slot >= PatternBank::kSlots || row < 0 || row >= kVoices) return 0;
     return slot == bank.playing ? memory.lamps(row, 0xFFFF) : bank.slot[(size_t)slot].row[row];
 }
 
-// O(96) slotSteps calls, after every block on the processor's audio thread: small beside the block's simulation.
+// O(192) slotSteps calls, after every block on the processor's audio thread: small beside the block's simulation.
 PanelView Machine::view() const
 {
     PanelView v {};
-    for (int r = 0; r < 6; ++r) { v.lamps[r] = stepLamps(r); v.stored[r] = storedSteps(r); }
+    for (int r = 0; r < kVoices; ++r) { v.lamps[r] = stepLamps(r); v.stored[r] = storedSteps(r); }
     v.step = shown;
     v.running = running();
     v.playing = bank.playing;
     v.pending = pending;
     for (int s = 0; s < PatternBank::kSlots; ++s)
-        for (int r = 0; r < 6; ++r)
+        for (int r = 0; r < kVoices; ++r)
             if (slotSteps(s, r)) { v.slotsUsed |= uint16_t(1u << s); break; }
     return v;
 }
@@ -308,20 +305,12 @@ void Machine::process(float* main, float* const* own, int n, const PanelEvent* e
             for (int v = 0; v < kVoices; ++v) {
                 const auto b = uint16_t(1u << v);
                 double line = triggers.lineVolts((Voice)v);
-                bool sel = triggers.selected((Voice)v);
                 const bool jump = triggers.edge((Voice)v) || (hitJump & b);
                 if (hitLeft[v] > 0) {                // a Hit's pulse
-                    line = std::max(line, triggers.highVolts(kPairOf[v]));
-                    sel = true;
+                    line = std::max(line, triggers.highVolts((Voice)v));
                     hitJump = --hitLeft[v] == 0 ? uint16_t(hitJump | b) : uint16_t(hitJump & ~b);
-                } else {
-                    hitJump &= uint16_t(~b);
-                    if (hitTail & b) {               // after it: a released voice rings on the line's rest level
-                        if (sel || voices[(Voice)v].asleep()) hitTail &= uint16_t(~b);
-                        else { line = triggers.lowVolts(kPairOf[v]); sel = true; }
-                    }
-                }
-                voices[(Voice)v].setTrigger(line, sel, jump ? Change::Step : Change::Smooth);
+                } else hitJump &= uint16_t(~b);
+                voices[(Voice)v].setTrigger(line, triggers.selected((Voice)v), jump ? Change::Step : Change::Smooth);
             }
             if (!voices.noiseAsleep()) noise.step(); // after setTrigger, which wakes them
             for (int v = 0; v < kVoices; ++v) {
@@ -345,9 +334,9 @@ void Machine::process(float* main, float* const* own, int n, const PanelEvent* e
 
 uint16_t Machine::stepLamps(int row) const
 {
-    return row >= 0 && row < 6 ? memory.lamps(row, counter.stepLines()) : 0;
+    return row >= 0 && row < kVoices ? memory.lamps(row, counter.stepLines()) : 0;
 }
 
-uint16_t Machine::storedSteps(int row) const { return row >= 0 && row < 6 ? memory.lamps(row, 0xFFFF) : 0; }
+uint16_t Machine::storedSteps(int row) const { return row >= 0 && row < kVoices ? memory.lamps(row, 0xFFFF) : 0; }
 
 } // namespace deeko
