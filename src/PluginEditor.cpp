@@ -288,17 +288,16 @@ DeekoEditor::~DeekoEditor()
     setLookAndFeel(nullptr);
 }
 
-void DeekoEditor::send(std::initializer_list<PanelEvent> e)
+bool DeekoEditor::send(std::initializer_list<PanelEvent> e)
 {
-    processor.pushPanel(e.begin(), (int)e.size());   // ponytail: a full FIFO (256) drops the click
+    return processor.pushPanel(e.begin(), (int)e.size());   // ponytail: a full FIFO (256) drops the click
 }
 
 void DeekoEditor::stepButton(int row, int step, bool down)
 {
     const auto bit = uint16_t(1u << step);
     if (down == ((held[row] & bit) != 0)) return;   // a second down, or an up without its down
-    held[row] ^= bit;
-    send({ { 0, PanelEvent::Step, row, step, down } });
+    if (send({ { 0, PanelEvent::Step, row, step, down } })) held[row] ^= bit;   // refused: the key stays as it was
 }
 
 void DeekoEditor::cancelButton(int row, bool down)
@@ -347,17 +346,7 @@ void DeekoEditor::refresh()
     const PanelView& v = ui.v;
     const juce::uint32 now = juce::Time::getMillisecondCounter();
 
-    // The step reads 0 from a Start until the first step lands (HOST: the DAW's first sixteenth): light nothing until
-    // the step moves, a lamp lights, or a step's time has passed.
-    if (v.running && !wasRunning) startedAt = now;
-    wasRunning = v.running;
-    if (!v.running) begun = false;
-    else if (!begun) {
-        bool lamp = false;
-        for (auto l : v.lamps) lamp = lamp || l != 0;
-        begun = v.step != 0 || lamp || (ui.bpm > 0.0 && now - startedAt >= 15000.0 / ui.bpm);
-    }
-    const int cur = v.running && begun ? v.step : -1;
+    const int cur = v.step;   // the step whose line last rose: -1 while stopped and until a START's first step
 
     // A cell is lit while its step plays (from the step and the stored cells: the real lamp pulses with CK, which a
     // 30 Hz panel would show as flicker) or while its lamp is lit (HOLD); a set cell otherwise dim.

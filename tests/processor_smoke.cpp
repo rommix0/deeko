@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 using namespace deeko;
@@ -313,7 +314,7 @@ static void midiTests()
             r.block(512);
             v = viewOf(p);
             landed = v.v.playing == 3;
-            if (landed) CHECK(v.v.step == 0 && v.v.pending == -1, "slot 4 lands at the bar's end");
+            if (landed) CHECK(p.engine().currentStep() == 0 && v.v.pending == -1, "slot 4 lands at the bar's end");
         }
         CHECK(landed, "slot 4 lands");
         m.clear();
@@ -328,6 +329,49 @@ static void midiTests()
         r.block(512, m);
         v = viewOf(p);
         CHECK(!v.v.running && v.v.playing == 5 && v.v.pending == -1, "stopped: program 5 lands at once");
+    }
+
+    // programs (VST3 has no program-change event: a host sends it to the kIsProgramChange parameter JUCE makes when
+    // there is more than one program): sixteen, "Pattern 1".."Pattern 16"; setCurrentProgram(3) while running picks slot
+    // 4 at the bar's end, as MIDI's does; 16 and -1 are ignored; getCurrentProgram follows the playing slot; a call from
+    // another thread lands too
+    {
+        DeekoProcessor p;
+        CHECK(p.getNumPrograms() == 16, "16 programs");
+        CHECK(p.getProgramName(0) == "Pattern 1" && p.getProgramName(15) == "Pattern 16", "named Pattern 1..16");
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        setCell(p, 0, 0);
+        start(p);
+        Run r { p };
+        r.block(512);
+        CHECK(p.getCurrentProgram() == 0, "program 0 plays");
+        p.setCurrentProgram(3);
+        r.block(512);
+        UiView v = viewOf(p);
+        CHECK(v.v.running && v.v.playing == 0 && v.v.pending == 3, "setCurrentProgram(3): slot 4 pending");
+        CHECK(p.getCurrentProgram() == 0, "still program 0 until it lands");
+        bool landed = false;
+        for (int b = 0; b < 300 && !landed; ++b) {
+            r.block(512);
+            v = viewOf(p);
+            landed = v.v.playing == 3;
+            if (landed) CHECK(p.engine().currentStep() == 0 && v.v.pending == -1, "slot 4 lands at the bar's end");
+        }
+        CHECK(landed, "slot 4 lands");
+        CHECK(p.getCurrentProgram() == 3, "getCurrentProgram follows: 3");
+        p.setCurrentProgram(16);
+        r.block(512);
+        p.setCurrentProgram(-1);
+        r.block(512);
+        v = viewOf(p);
+        CHECK(v.v.playing == 3 && v.v.pending == -1 && p.getCurrentProgram() == 3, "programs 16 and -1 ignored");
+        push(p, { { 0, PanelEvent::Stop }, { 0, PanelEvent::Stop, 0, 0, false } });
+        r.block(512);
+        std::thread([&p] { p.setCurrentProgram(7); }).join();
+        r.block(512);
+        v = viewOf(p);
+        CHECK(!v.v.running && v.v.playing == 7 && p.getCurrentProgram() == 7, "stopped, from another thread: lands at once");
     }
 }
 
@@ -732,6 +776,56 @@ static void editorTests()
         CHECK(p.engine().running(), "(the DAW plays)");
     }
 
+    // editor_reopen: a panel opened again with no block in between (no audio running) shows the pattern and the BPM;
+    // so does the first panel after prepareToPlay alone (a state loaded before it)
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 0);
+        {
+            auto ed = editorOf(p);
+            if (!ed) return;
+            click(*ed, 0, 3);
+            render(p, 2);
+            ed->refresh();
+            CHECK(ed->cellState(0, 3) == 1, "the first panel: the cell set");
+        }
+        auto ed = editorOf(p);
+        if (!ed) return;
+        ed->refresh();
+        CHECK(ed->cellState(0, 3) == 1, "reopened, no audio: the cell still shown");
+        UiView v {};
+        p.readView(v);
+        CHECK(v.bpm > 0.0 && (v.v.stored[0] >> 3 & 1), "and the view keeps the BPM and the grid");
+
+        DeekoProcessor q;
+        setState(q, *xmlOf(stateOf(p)));
+        q.prepareToPlay(48000, 512);
+        auto eq = editorOf(q);
+        if (!eq) return;
+        CHECK(eq->cellState(0, 3) == 1, "prepared, no block yet: the loaded pattern shown");
+    }
+
+    // editor_full_fifo: a step key's up that the full FIFO refused is kept held, so it is sent again when the panel
+    // closes (the down and up stay paired): the cell sets
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        {
+            auto ed = editorOf(p);
+            if (!ed) return;
+            ed->stepButton(1, 9, true);
+            std::vector<PanelEvent> fill(255, PanelEvent { 0, PanelEvent::Step, 6, 0, true });   // row 6: ignored
+            CHECK(p.pushPanel(fill.data(), 255), "the FIFO filled");
+            ed->stepButton(1, 9, false);   // refused
+            render(p, 1);
+            CHECK(p.engine().storedSteps(1) == 0, "the up refused: not set");
+        }
+        render(p, 1);
+        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
+    }
+
     // editor_lamps: the current step's set cells lit, other set cells dim, unset cells off (from the step and the stored
     // cells: steady, where the real lamps pulse with CK); HOST: no step lit between the DAW's start and its first
     // sixteenth (the step reads 0 there)
@@ -895,6 +989,22 @@ int main()
         juce::MidiBuffer midi;
         p.processBlock(buf, midi);
         CHECK(buf.getMagnitude(0, 512) == 0.0f, "silent before prepareToPlay");
+    }
+
+    // bad_prepare: a sample rate or block size <= 0 leaves the processor unprepared (silent, no crash); a good one after
+    // it plays
+    {
+        DeekoProcessor p;
+        setParam(p, "seqmode", 0);
+        setCell(p, 0, 0);
+        start(p);
+        for (auto [sr, bs] : { std::pair { 0.0, 512 }, std::pair { -48000.0, 512 }, std::pair { 48000.0, 0 },
+                               std::pair { 48000.0, -1 } }) {
+            p.prepareToPlay(sr, bs);
+            CHECK(render(p, 20)[0] == 0.0f, "a bad prepareToPlay: silent");
+        }
+        p.prepareToPlay(48000, 512);
+        CHECK(render(p, 60)[0] > 0.05f, "then a good one plays");
     }
 
     // latency: the machine's

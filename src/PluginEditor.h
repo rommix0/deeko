@@ -70,7 +70,7 @@ public:
 
 private:
     void timerCallback() override { refresh(); }
-    void send(std::initializer_list<deeko::PanelEvent> e);
+    bool send(std::initializer_list<deeko::PanelEvent> e);   // false: the FIFO was full, nothing sent
     bool transportActive() const { return ui.source == deeko::ClockSource::Internal; }
 
     DeekoProcessor& processor;
@@ -78,9 +78,6 @@ private:
     juce::TooltipWindow tooltips { this };
 
     UiView ui {};                       // the newest view read
-    bool begun = false;                 // running, and past the Start edge's first step (the step reads 0 until then)
-    bool wasRunning = false;
-    juce::uint32 startedAt = 0;         // ms, when the view first said running
     int shownStep = -1;                 // the step number lit under the grid
     juce::String bpmText;               // SPEED's readout
     uint16_t held[6] {};                // step buttons down (released when the panel closes)

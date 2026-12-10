@@ -36,10 +36,17 @@ public:
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // The sixteen pattern slots as programs: VST3 has no program-change event, and JUCE's wrapper makes the host's
+    // program-change parameter only for more than one program. setCurrentProgram (any thread) asks for a slot, picked
+    // at the next block's start as the panel's picker does (while running, at the bar's end); out of range is ignored.
+    // getCurrentProgram: the playing slot as last published.
+    int getNumPrograms() override { return deeko::PatternBank::kSlots; }
+    int getCurrentProgram() override { return playingOut.load(std::memory_order_relaxed); }
+    void setCurrentProgram(int i) override { if (i >= 0 && i < deeko::PatternBank::kSlots) programIn.store(i); }
+    const juce::String getProgramName(int i) override
+    {
+        return i >= 0 && i < deeko::PatternBank::kSlots ? "Pattern " + juce::String(i + 1) : juce::String();
+    }
     void changeProgramName(int, const juce::String&) override {}
 
     void getStateInformation(juce::MemoryBlock&) override;
@@ -47,7 +54,14 @@ public:
 
     // Panel interface (message thread). pushPanel: false if the FIFO can't take them all (nothing queued).
     bool pushPanel(const deeko::PanelEvent* e, int n);
-    bool readView(UiView& v) { return view.read(v); }   // true if newer than the last read
+    // The newest view, or the last one read if none is newer (a panel reopened with no audio running still shows it).
+    // true if newer than the last read. One reader: the message thread.
+    bool readView(UiView& v)
+    {
+        const bool fresh = view.read(lastView);
+        v = lastView;
+        return fresh;
+    }
     // Tests only, on the thread that calls processBlock (lastTriggers: the last prepared-size piece of the block).
     const deeko::Machine& engine() const { return machine; }
 
@@ -57,6 +71,7 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     static BusesProperties buses();
     deeko::Controls controls() const;
+    void publishView();   // the writer side of `view`: the audio thread, or prepareToPlay
 
     deeko::Machine machine;
     std::atomic<bool> prepared { false };
@@ -67,9 +82,12 @@ private:
     static constexpr int kPanelQueue = 256;
     juce::AbstractFifo panelFifo { kPanelQueue + 1 };   // an AbstractFifo holds one less than its size
     std::array<deeko::PanelEvent, kPanelQueue + 1> panelQueue {};
-    // A block's events: the panel's at offset 0, then up to kMidiMax MIDI notes and program changes (extras dropped).
+    // A block's events: the panel's and a setCurrentProgram's at offset 0, then up to kMidiMax MIDI notes and program
+    // changes (extras dropped).
     static constexpr int kMidiMax = 256;
-    std::array<deeko::PanelEvent, kPanelQueue + kMidiMax> events {};
+    std::array<deeko::PanelEvent, kPanelQueue + 1 + kMidiMax> events {};
+    std::atomic<int> programIn { -1 };                   // setCurrentProgram's slot, -1 for none
+    std::atomic<int> playingOut { 0 };                   // the playing slot, published with the view
 
     // HOST: the DAW's sixteenths as CK edges. Room for the prepared block at kMaxBpm; past it HostSync drops edges and
     // re-derives the position next block.
@@ -90,6 +108,7 @@ private:
     juce::CriticalSection stateLock;
 
     deeko::TripleBuffer<UiView> view;
+    UiView lastView {};                                  // readView's: the last view read
 
     std::atomic<float>* pSpeed = nullptr; std::atomic<float>* pVolume = nullptr;
     std::atomic<float>* pLevel[6] = {};

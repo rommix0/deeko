@@ -92,16 +92,27 @@ Controls DeekoProcessor::controls() const
 
 void DeekoProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    if (!(sampleRate > 0.0) || samplesPerBlock <= 0) { prepared = false; return; }   // a broken host: silence
     machine.setControls(controls());   // so the DC points are solved at the knobs' settings
     std::string err;
     prepared = machine.prepare(sampleRate, &err);
     if (!prepared) { DBG("Deeko: the engine didn't prepare: " << err); }
-    chunk = juce::jmax(1, samplesPerBlock);
+    chunk = samplesPerBlock;
     setLatencySamples(machine.latencySamples());
     hostRate = sampleRate;
     hostSync.setSampleRate(sampleRate);
     hostSync.reset();   // a re-prepare mid-play: Start again (harmless while running), the next sixteenth places the step
     edges.assign(2 * (size_t)std::ceil(chunk / (sampleRate * 15.0 / kMaxBpm)) + 3, ClockEdge {});
+    publishView();   // a panel opened before the first block shows the machine
+}
+
+void DeekoProcessor::publishView()
+{
+    const ClockSource src = machine.clockSource();
+    const bool daw = src == ClockSource::External && hostSync.stepMs() > 0.0;   // the DAW's tempo, or its last
+    view.write({ machine.view(), src == ClockSource::External && hostSync.driving(),
+                 15000.0 / (daw ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs), src });
+    playingOut.store(machine.playingSlot(), std::memory_order_relaxed);
 }
 
 bool DeekoProcessor::pushPanel(const PanelEvent* e, int n)
@@ -134,6 +145,11 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
         events[(size_t)nEv] = panelQueue[(size_t)at];
         events[(size_t)nEv++].offset = 0;
     });
+    if (const int slot = programIn.exchange(-1); slot >= 0) {   // setCurrentProgram's: as the panel's picker
+        PanelEvent e { 0, PanelEvent::SelectSlot };
+        e.slot = slot;
+        events[(size_t)nEv++] = e;
+    }
     for (int nMidi = 0; const auto m : midi) {
         if (nMidi == kMidiMax) break;
         const auto msg = m.getMessage();
@@ -219,10 +235,7 @@ void DeekoProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBu
     finish(0);
     for (int v = 0; v < kVoices; ++v) if (own[v] != nullptr) finish(v + 1);
 
-    const ClockSource src = machine.clockSource();
-    const bool daw = src == ClockSource::External && hostSync.stepMs() > 0.0;   // the DAW's tempo, or its last
-    view.write({ machine.view(), src == ClockSource::External && hostSync.driving(),
-                 15000.0 / (daw ? hostSync.stepMs() : clockShape(pSpeed->load()).periodMs), src });
+    publishView();
     if (const Bank b = machine.saveBank(); b != published) {
         published = b;
         bankOut.write(b);
