@@ -44,3 +44,8 @@ set_target_properties(render PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_
 add_executable(voicesim tools/voicesim.cpp)
 target_link_libraries(voicesim PRIVATE deeko_engine)
 set_target_properties(voicesim PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# speedtable: regenerates src/engine/SpeedTable.cpp (checked in) from the clock simulation.
+add_executable(speedtable tools/speedtable.cpp)
+target_link_libraries(speedtable PRIVATE deeko_engine)
+set_target_properties(speedtable PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

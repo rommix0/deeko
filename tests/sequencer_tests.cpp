@@ -213,3 +213,57 @@ TEST(test_memory_press_on_current_step)
     CHECK(prev && rises == 1, "row B rose " + std::to_string(rises) + " times");
     CHECK((m.rowLines(lines) & ~2) == 0, "other rows untouched");
 }
+
+// ---- speed table ----
+#include <cmath>
+#include <vector>
+
+#include "Clock.h"
+#include "SpeedTable.h"
+
+namespace {
+// The clock simulated directly (as tools/render.cpp's clockPeriod does): mean period over 8 rises after 100 ms, and
+// the fraction of it CK is low. false if the clock stops.
+bool simClock(double rot, double& periodMs, double& lowFrac)
+{
+    Clock k;
+    k.setSpeed(rot);
+    if (!k.prepare()) return false;
+    std::vector<double> rises;
+    double fall = -1, low = 0;
+    const long long settle = (long long)(0.1 * kSimRate), limit = (long long)(6.0 * kSimRate);
+    for (long long n = 0; n < limit && rises.size() < 9; ++n) {
+        if (!k.step() || n < settle) continue;
+        const double t = n - 1 + k.edgeFrac();
+        if (!k.ck()) fall = t;
+        else {
+            if (fall >= 0 && !rises.empty()) low += t - fall;
+            rises.push_back(t);
+        }
+    }
+    if (rises.size() < 9) return false;
+    const double per = (rises[8] - rises[0]) / 8;
+    periodMs = per * 1e3 / kSimRate;
+    lowFrac = low / 8 / per;
+    return true;
+}
+} // namespace
+
+TEST(test_speed_table_matches_clock)
+{
+    for (double rot : { 0.30, 0.60, 0.9046, 0.9433, 0.99 }) {
+        double ms = 0, low = 0;
+        CHECK(simClock(rot, ms, low), "clock runs");
+        const ClockShape s = clockShape(rot);
+        CHECK(std::fabs(s.periodMs - ms) <= 0.005 * ms, "period within 0.5%");
+        CHECK(std::fabs(s.lowFrac - low) <= 0.01, "low fraction within 0.01");
+    }
+}
+
+TEST(test_rotation_for_inverts)
+{
+    CHECK(std::fabs(clockShape(rotationFor(164.21)).periodMs - 164.21) <= 0.005 * 164.21, "164.21 ms round trip");
+    CHECK(std::fabs(clockShape(rotationFor(1.0)).periodMs - minPeriodMs()) < 1e-9, "fast end");
+    CHECK(std::fabs(clockShape(rotationFor(1e6)).periodMs - maxPeriodMs()) < 1e-9, "slow end");
+    CHECK(minPeriodMs() < 164.21 && 164.21 < maxPeriodMs(), "164.21 ms in range");
+}
