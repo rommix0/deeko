@@ -327,9 +327,13 @@ TEST(test_reprepare_keeps_step)
     run(*m, { { 0, PanelEvent::Step, 0, 3, true }, { 1, PanelEvent::Step, 0, 3, false }, { 2, PanelEvent::Start } }, 3);
     for (long long i = 0; i < 48000LL * 4 && m->currentStep() != 5; ++i) run(*m, {}, 1);
     CHECK(m->currentStep() == 5, "reached step 5");
-    CHECK(m->prepare(48000), "re-prepare");
-    run(*m, {}, 64);
-    CHECK(m->currentStep() == 5, "no extra step after the re-prepare, at " + std::to_string(m->currentStep()));
-    for (long long i = 0; i < 48000LL * 4 && m->currentStep() == 5; ++i) run(*m, {}, 1);
-    CHECK(m->currentStep() == 6, "the next step follows");
+    for (double sr : { 48000.0, 96000.0 }) { // the same rate, then another
+        for (long long i = 0; i < 48000LL * 4 && m->currentStep() != 5 + (sr > 48000); ++i) run(*m, {}, 1);
+        const int at = m->currentStep();
+        CHECK(m->prepare(sr), "re-prepare");
+        run(*m, {}, 64);
+        CHECK(m->currentStep() == at, "no extra step after the re-prepare, at " + std::to_string(m->currentStep()));
+        for (long long i = 0; i < 48000LL * 4 && m->currentStep() == at; ++i) run(*m, {}, 1);
+        CHECK(m->currentStep() == at + 1, "the next step follows");
+    }
 }
