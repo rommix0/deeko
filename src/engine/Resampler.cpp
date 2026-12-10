@@ -49,6 +49,13 @@ void Resampler::reset()
     zeros = taps;
 }
 
+void Resampler::restartAt(const Resampler& o)
+{
+    reset();
+    k = o.k;
+    pushed = o.pushed;
+}
+
 // Output k sits at input time t_k = k * in / host, and is the filtered input at t_k - taps / 2:
 // it uses inputs floor(t_k) - taps + 1 ... floor(t_k).
 int Resampler::need() const

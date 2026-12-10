@@ -8,6 +8,7 @@
 #include "harness.h"
 #include "HostSync.h"
 #include "Machine.h"
+#include "test_util.h"
 using namespace deeko;
 
 namespace {
@@ -320,11 +321,6 @@ TEST(hs_tempo_change)
 
 // ---- The machine under each clock source (Task 5): External takes HostSync's edges, Held keeps the counter stopped ----
 
-// Defined in voice_tests.cpp.
-double nullDb(const std::vector<float>& opt, const std::vector<float>& ref);
-struct RollStats { int hits = 0; double period = 0, peak = 0; };
-RollStats rollStats(const std::vector<float>& x, double sr);
-
 namespace {
 // A machine at 48 kHz with a DAW in front of it: each block takes HostSync's edges for the DAW's position (lowFrac and
 // setStepMs from the DAW's tempo, as the processor will), then the machine. Records the Falls and the triggers.
@@ -359,7 +355,7 @@ struct Host {
         m->setStepMs(ms);
         for (int j = 0; j < k; ++j) if (ck[j].kind == ClockEdge::Fall) falls.push_back({ t + ck[j].offset, ck[j].kind, ck[j].step });
         out.resize((size_t)(t + n));
-        m->process(out.data() + t, n, ev.data(), (int)ev.size(), ck, k);
+        m->process(out.data() + t, nullptr, n, ev.data(), (int)ev.size(), ck, k);
         int count = 0;
         const Fired* f = m->lastTriggers(count);
         for (int i = 0; i < count; ++i) fired.push_back(t + f[i].offset);
@@ -523,7 +519,7 @@ TEST(test_external_hit_length)
         m->setStepMs(stepMs);
         std::vector<float> out(24000);
         const PanelEvent hit = hitAt(100, Cymbal1);
-        for (int pos = 0; pos < 24000; pos += 512) m->process(out.data() + pos, std::min(512, 24000 - pos), &hit, pos == 0);
+        for (int pos = 0; pos < 24000; pos += 512) m->process(out.data() + pos, nullptr, std::min(512, 24000 - pos), &hit, pos == 0);
         return out;
     };
     const double rowMs = clockShape(0.90625).periodMs, slowMs = clockShape(0.0).periodMs;

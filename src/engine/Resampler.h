@@ -13,6 +13,7 @@ class Resampler {
 public:
     void prepare(double hostSr, double inSr = kSimRate); // allocates; resets
     void reset();
+    void restartAt(const Resampler& o); // silent history at o's position (o prepared at the same rates); no allocation
     int need() const;              // input samples to push before the next pop()
     void push(float x);
     float pop();                   // one host-rate sample

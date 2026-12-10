@@ -16,6 +16,7 @@
 #include "Noise.h"
 #include "Output.h"
 #include "Voices.h"
+#include "test_util.h"
 using namespace deeko;
 
 namespace {
@@ -374,7 +375,7 @@ MachineRun play(double sr, int block, double secs, const Controls& c, const std:
     for (int pos = 0; pos < n; pos += block) {
         const int len = std::min(block, n - pos);
         blockEvents(ev, e, pos, len, local);
-        m->process(r.out.data() + pos, len, local.data(), (int)local.size());
+        m->process(r.out.data() + pos, nullptr, len, local.data(), (int)local.size());
         int count = 0;
         const Fired* f = m->lastTriggers(count);
         for (int i = 0; i < count; ++i) r.fired.push_back({ pos + f[i].offset, f[i].voice });
@@ -928,7 +929,7 @@ TEST(test_machine_prepare_voice_dc)
     const Case kCases[] = { { BassDrum, { "Q601", 420 } }, { Clave, { "R631", 15.75e3 } } };
     auto quiet = [](Machine& m) {
         std::vector<float> y(4800);   // 0.1 s at 48 kHz
-        m.process(y.data(), (int)y.size(), nullptr, 0);
+        m.process(y.data(), nullptr, (int)y.size(), nullptr, 0);
         double peak = 0;
         for (float s : y) peak = std::max(peak, (double)std::fabs(s));
         return peak;
@@ -1487,7 +1488,7 @@ TEST(test_machine_no_alloc_all_voices)
     for (int i = 0; i < 300; ++i) {
         m->setControls(allSelected(i % 50 < 25 ? 0.95f : 0.9f));
         blockEvents(ev, e, i * 256, 256, local);
-        m->process(out.data(), (int)out.size(), local.data(), (int)local.size());
+        m->process(out.data(), nullptr, (int)out.size(), local.data(), (int)local.size());
         int count = 0;
         m->lastTriggers(count);
         fired += count;
@@ -1587,7 +1588,7 @@ TEST(test_machine_noise_sleeps_with_its_voices)
     long long strike = -1;
     for (int b = 0; b < 300; ++b) {
         const double before = m->noiseVolts();
-        m->process(out.data(), 480, b == 1 ? press : b == 50 ? &start : nullptr, b == 1 ? 2 : b == 50);
+        m->process(out.data(), nullptr, 480, b == 1 ? press : b == 50 ? &start : nullptr, b == 1 ? 2 : b == 50);
         int count = 0;
         const Fired* f = m->lastTriggers(count);
         if (strike < 0 && count > 0 && f[0].voice == Charleston) strike = b;
@@ -1693,12 +1694,12 @@ std::vector<double> blockTimes(const Controls& c, const std::vector<PanelEvent>&
     const int warm = 48000 / block, n = (int)(timedS * 48000 / block);
     for (int i = 0; i < warm; ++i) {
         blockEvents(ev, e, i * block, block, local);
-        m->process(out.data(), block, local.data(), (int)local.size());
+        m->process(out.data(), nullptr, block, local.data(), (int)local.size());
     }
     std::vector<double> ms((size_t)n);
     for (int i = 0; i < n; ++i) {
         const auto t0 = std::chrono::steady_clock::now();
-        m->process(out.data(), block, nullptr, 0);
+        m->process(out.data(), nullptr, block, nullptr, 0);
         ms[(size_t)i] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
     return ms;
@@ -1784,20 +1785,9 @@ std::vector<float> renderMachine(const Controls& c, const std::vector<PanelEvent
     for (int pos = 0; pos < n; pos += 512) {
         const int len = std::min(512, n - pos);
         blockEvents(ev, e, pos, len, local);
-        m->process(out.data() + pos, len, local.data(), (int)local.size());
+        m->process(out.data() + pos, nullptr, len, local.data(), (int)local.size());
     }
     return out;
-}
-
-// 20 log10(max |opt - ref| / ref's peak); -inf when identical.
-double nullDb(const std::vector<float>& opt, const std::vector<float>& ref)
-{
-    double diff = 0, peak = 0;
-    for (size_t i = 0; i < ref.size(); ++i) {
-        diff = std::max(diff, (double)std::fabs(opt[i] - ref[i]));
-        peak = std::max(peak, (double)std::fabs(ref[i]));
-    }
-    return 20 * std::log10(diff / peak);
 }
 
 // The speed-ups hold the sound: the busy pattern without the ROLLING DRUM and TRIANGLE (free-running oscillators, judged
@@ -1827,30 +1817,6 @@ TEST(test_cpu_null)
 // The ROLLING DRUM alone (row F every step, 164 ms grid, 4 s), optimised vs reference: its free-running timer moves with
 // last bits, so it's held to its structure: hits (upward crossings of half the peak by the 1 ms moving maximum of
 // |x|, 5 ms hold-off) within 1, mean hit period within 1%, peak within 0.5 dB.
-struct RollStats { int hits = 0; double period = 0, peak = 0; };   // period in ms
-RollStats rollStats(const std::vector<float>& x, double sr = 48000)
-{
-    RollStats s;
-    for (float v : x) s.peak = std::max(s.peak, (double)std::fabs(v));
-    const size_t w = (size_t)std::lround(sr / 1000);
-    long long first = -1, last = -1, hold = 0;
-    bool above = false;
-    for (size_t i = w; i < x.size(); ++i) {
-        double env = 0;
-        for (size_t k = i - w; k < i; ++k) env = std::max(env, (double)std::fabs(x[k]));
-        const bool now = env > 0.5 * s.peak;
-        if (now && !above && (long long)i >= hold) {
-            ++s.hits;
-            if (first < 0) first = (long long)i;
-            last = (long long)i;
-            hold = (long long)i + 5 * (long long)w;
-        }
-        above = now;
-    }
-    s.period = s.hits > 1 ? double(last - first) / (s.hits - 1) / (sr / 1000) : 0;
-    return s;
-}
-
 TEST(test_cpu_roll)
 {
     const auto stats = [](const std::vector<float>& x) { return rollStats(x); };
@@ -2132,4 +2098,141 @@ TEST(test_midi_flood_keeps_steps)
     CHECK(b.fired == a.fired, "every step fires as without the flood: " + std::to_string(b.fired.size()) + " vs "
                                   + std::to_string(a.fired.size()));
     CHECK(nullDb(b.out, a.out) > -20, "the flood sounds");
+}
+
+// ---- OWN outputs (app piece, Task 6): a voice through its own copy of the output stage, out of Main ----
+
+namespace {
+// The machine at 48 kHz in 512-sample blocks: Main, and for each voice in ownMask (bit v) its own output, until host
+// sample offAt (a block boundary; -1: never), from which every voice is back in Main (own entries nullptr).
+struct OwnRun { std::vector<float> main; std::vector<std::vector<float>> own; long long caps = 0; };
+OwnRun renderOwn(const Controls& c, const std::vector<PanelEvent>& ev, double secs, unsigned ownMask, int offAt = -1)
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(c);
+    CHECK(m->prepare(48000), "prepare");
+    const int n = (int)std::lround(secs * 48000);
+    OwnRun r { std::vector<float>((size_t)n), std::vector<std::vector<float>>(kVoices) };
+    for (int v = 0; v < kVoices; ++v) if (ownMask >> v & 1) r.own[(size_t)v].assign((size_t)n, 0.0f);
+    std::vector<PanelEvent> local;
+    size_t e = 0;
+    for (int pos = 0; pos < n; pos += 512) {
+        const int len = std::min(512, n - pos);
+        float* own[kVoices] {};
+        for (int v = 0; v < kVoices; ++v)
+            if (!r.own[(size_t)v].empty() && (offAt < 0 || pos < offAt)) own[v] = r.own[(size_t)v].data() + pos;
+        blockEvents(ev, e, pos, len, local);
+        m->process(r.main.data() + pos, own, len, local.data(), (int)local.size());
+    }
+    r.caps = m->capHits();
+    return r;
+}
+
+// Every row level at 1, SPEED kSpeed, only the given voices' selects pressed.
+Controls selecting(std::initializer_list<Voice> vs)
+{
+    Controls c;
+    c.speed = kSpeed;
+    for (float& l : c.rowLevel) l = 1;
+    for (Voice v : vs) c.select[kPairOf[v]][kLowerOf[v]] = true;
+    return c;
+}
+} // namespace
+
+// Nothing OWN (own given, every entry nullptr): Main bit for bit the render without own (test_machine_golden pins that).
+TEST(test_own_none_is_main)
+{
+    const Controls c = allSelected(kSpeed);
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    const OwnRun r = renderOwn(c, ev, 2.0, 0);
+    CHECK(r.main == renderMachine(c, ev, 2.0, false), "Main bit-identical with every own entry nullptr");
+}
+
+// The busy bar, every select pressed, BASS DRUM OWN: its output nulls within -60 dB against BASS DRUM alone through Main
+// (only its select pressed), the same controls otherwise.
+TEST(test_own_voice_alone)
+{
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    const OwnRun r = renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum);
+    const std::vector<float> alone = renderMachine(selecting({ BassDrum }), ev, 3.0, false);
+    const double d = nullDb(r.own[BassDrum], alone);
+    std::printf("     BASS DRUM OWN vs alone through Main: %.1f dB\n", d);
+    CHECK(d <= -60, "BASS DRUM OWN within -60 dB of it alone through Main: " + std::to_string(d));
+    CHECK(r.caps == 0, "no cap hits");
+}
+
+// The busy bar, BASS DRUM OWN: Main nulls within -60 dB against Main with BASS DRUM's select released. SNARE the same,
+// with no other noise voice selected (the noise steps only while a noise voice is awake).
+TEST(test_own_leaves_main)
+{
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    Controls without = allSelected(kSpeed);
+    without.select[kPairOf[BassDrum]][kLowerOf[BassDrum]] = false;
+    const double dBd = nullDb(renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum).main, renderMachine(without, ev, 3.0, false));
+    Controls sn = allSelected(kSpeed);
+    for (Voice v : { Charleston, Cymbal1, Cymbal2, RollingDrum }) sn.select[kPairOf[v]][kLowerOf[v]] = false;
+    Controls snOff = sn;
+    snOff.select[kPairOf[Snare]][kLowerOf[Snare]] = false;
+    const OwnRun s = renderOwn(sn, ev, 3.0, 1u << Snare);
+    const double dSn = nullDb(s.main, renderMachine(snOff, ev, 3.0, false));
+    double peak = 0;
+    for (float x : s.own[Snare]) peak = std::max(peak, (double)std::fabs(x));
+    std::printf("     Main with OWN vs Main with its select released: BASS DRUM %.1f dB, SNARE %.1f dB (its own output peaks at %.3f)\n",
+                dBd, dSn, peak);
+    CHECK(dBd <= -60, "BASS DRUM leaves Main: " + std::to_string(dBd));
+    CHECK(dSn <= -60, "SNARE leaves Main: " + std::to_string(dSn));
+    CHECK(peak > 0.01, "the SNARE sounds on its own output");
+}
+
+// BASS DRUM OWN for the first second, then nullptr: before the switch Main is without it (within -60 dB of Main with its
+// select released); from the switch's block it is in Main again: Main within -60 dB of the render that never had it OWN
+// (Main with it released is printed, to show the null tells them apart).
+TEST(test_own_switch_back)
+{
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0.05);
+    const int sw = 512 * 94;                     // the first block boundary past 1 s
+    const OwnRun r = renderOwn(allSelected(kSpeed), ev, 3.0, 1u << BassDrum, sw);
+    const std::vector<float> all = renderMachine(allSelected(kSpeed), ev, 3.0, false);
+    Controls without = allSelected(kSpeed);
+    without.select[kPairOf[BassDrum]][kLowerOf[BassDrum]] = false;
+    const std::vector<float> off = renderMachine(without, ev, 3.0, false);
+    const double before = nullDb(slice(r.main, 0, sw), slice(off, 0, sw));
+    const double after = nullDb(slice(r.main, sw, 2 * 48000), slice(all, sw, 2 * 48000));
+    const double afterOff = nullDb(slice(off, sw, 2 * 48000), slice(all, sw, 2 * 48000));
+    std::printf("     switch back: before %.1f dB re BASS DRUM released; after %.1f dB re never OWN (released: %.1f dB)\n",
+                before, after, afterOff);
+    CHECK(before <= -60, "before the switch Main is without the BASS DRUM: " + std::to_string(before));
+    CHECK(after <= -60 && afterOff > -40, "after it the BASS DRUM is back in Main: " + std::to_string(after));
+}
+
+// No allocation in process() or setControls with four voices OWN (one from each of four rows) and the busy bar on all
+// six rows, every select pressed, the four going OWN and back every 25 blocks (as test_machine_no_alloc_all_voices).
+TEST(test_own_no_alloc)
+{
+    auto m = std::make_unique<Machine>();
+    m->setControls(allSelected(0.95f));
+    CHECK(m->prepare(48000), "prepare");
+    const std::vector<PanelEvent> ev = patternEvents(kBusy, 48000, 0);
+    std::vector<PanelEvent> local;
+    local.reserve(ev.size());
+    size_t e = 0;
+    std::vector<float> out(256);
+    std::vector<std::vector<float>> bufs(kVoices, std::vector<float>(256));
+    const long long before = g_news;
+    long long fired = 0;
+    double peak = 0;
+    for (int i = 0; i < 300; ++i) {
+        m->setControls(allSelected(i % 50 < 25 ? 0.95f : 0.9f));
+        float* own[kVoices] {};
+        if (i % 50 < 25) for (Voice v : { BassDrum, Block2, Charleston, Snare }) own[v] = bufs[(size_t)v].data();
+        blockEvents(ev, e, i * 256, 256, local);
+        m->process(out.data(), own, (int)out.size(), local.data(), (int)local.size());
+        int count = 0;
+        m->lastTriggers(count);
+        fired += count;
+        if (own[BassDrum]) for (float x : bufs[BassDrum]) peak = std::max(peak, (double)std::fabs(x));
+    }
+    CHECK(g_news == before, "no allocation in setControls or process");
+    CHECK(fired >= 24, std::to_string(fired) + " triggers");
+    CHECK(peak > 0.01, "the BASS DRUM sounds on its own output");
 }

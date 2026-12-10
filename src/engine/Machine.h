@@ -80,7 +80,12 @@ public:
     ClockSource clockSource() const { return src; }
     // events and ck edges each sorted by offset; each applies before the simulation samples of its host sample
     // (offsets clamped to [0, n-1]), a host sample's events before its edges. main: the mono output, its DC removed.
-    void process(float* main, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck = nullptr, int nCk = 0);
+    // own: kVoices pointers, or nullptr for none. A voice whose entry isn't nullptr is OWN for this block: it plays
+    // through its own copy of the output stage (the other voices at rest in it; its row level and the volume as Main's)
+    // and its own resampler onto own[v], its DC removed, and Main's stage sees it at rest. A nullptr entry keeps (or
+    // puts back) the voice in Main. Nothing OWN: Main is exactly as without the copies.
+    void process(float* main, float* const* own, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck = nullptr,
+                 int nCk = 0);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
     uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
     uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
@@ -98,17 +103,25 @@ public:
     std::array<uint8_t, kBankBytes> saveBank() const;
     bool loadBank(const uint8_t* p, size_t n);
     // Samples the solver couldn't converge (each committed a failed iterate), over every circuit: clock, trigger
-    // amplifiers, noise generator, voices and output stage. Since the last prepare() (prepareVoice() resets the counts
-    // of the circuits it re-prepares).
+    // amplifiers, noise generator, voices, output stage and its OWN copies. Since the last prepare() (prepareVoice()
+    // resets the counts of the circuits it re-prepares).
     long long capHits() const
     {
-        return clock.circuit().capHits() + triggers.circuit().capHits() + noise.circuit().capHits() + voices.capHits()
-               + output.circuit().capHits();
+        long long n = clock.circuit().capHits() + triggers.circuit().capHits() + noise.circuit().capHits()
+                      + voices.capHits() + output.circuit().capHits();
+        for (const Solo& s : solo) n += s.stage.circuit().capHits();
+        return n;
     }
     double noiseVolts() const { return noise.volts(); } // the noise line; it holds while every noise voice sleeps
     // Reference mode (the CPU piece's null tests): every circuit solves with the speed-ups off, as before them
-    // (Circuit::setGenerated(false), setShortcuts(false)). Kept through prepare() and prepareVoice().
-    void setReference(bool r) { ref = r; forEachCircuit([r](Circuit& c) { c.setGenerated(!r); c.setShortcuts(!r); }); }
+    // (Circuit::setGenerated(false), setShortcuts(false)). Kept through prepare() and prepareVoice(). The OWN copies too.
+    void setReference(bool r)
+    {
+        ref = r;
+        const auto set = [r](Circuit& c) { c.setGenerated(!r); c.setShortcuts(!r); };
+        forEachCircuit(set);
+        for (Solo& s : solo) set(s.stage.circuit());
+    }
     bool reference() const { return ref; }
     template <class F> void forEachCircuit(F&& f)  // the 16: clock, trigger lines, noise, the twelve voices, output
     {
@@ -129,6 +142,12 @@ private:
     void switchTo(int slot);
     void barEnd(int was);   // was: counter.step() before the change
     int hitSamples() const; // a Hit's pulse: CK's low time in simulation samples
+    void stepSolo(Voice v);
+
+    // An OWN voice's copy of the output stage and its resampler. on: OWN this block. quiet: the copy isn't stepped (its
+    // voice's input to it holds still and it sits within kQuietVolts of dc); its resampler is pushed 0.
+    struct Solo { Output stage; Resampler rs; double dc = 0; bool on = false, quiet = true; };
+    static constexpr double kQuietVolts = 6e-8; // 2^-24: under a 24-bit step at full scale
 
     Clock clock;
     StepCounter counter;
@@ -142,6 +161,8 @@ private:
     Voices voices;
     Output output;
     Resampler rs;
+    std::array<Solo, kVoices> solo;
+    double rest[kVoices] {}, rest2[kVoices] {}; // each voice's outputs at its DC point (an OWN voice in Main's stage)
     Controls ctl;
     double dc = 0;
     bool ref = false;

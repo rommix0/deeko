@@ -17,10 +17,12 @@ bool Machine::prepare(double hostSr, std::string* err)
         voices[(Voice)v].circuit().setFastTolerance(v == RollingDrum || v == Triangle ? kFreeRunITol : kVoiceITol);
     noise.circuit().setFastTolerance(kVoiceITol);
     output.circuit().setFastTolerance(kVoiceITol);
+    for (Solo& s : solo) s.stage.circuit().setFastTolerance(kVoiceITol);
     if (!clock.prepare(err) || !triggers.prepare(err) || !noise.prepare(err) || !voices.prepare(err)) return false;
     noise.setLevel(kNoiseLevel);
     if (!prepareOutput(err)) return false;
     rs.prepare(hostSr);
+    for (Solo& s : solo) { s.rs.prepare(hostSr); s.on = false; }
     counter.resync(src == ClockSource::External || clock.ck()); // External: CK released, the next Fall places the step
     powerUpRise = !clock.ck(); // the restarted clock's first rise is its power-up edge, not a step
     nFired = 0;
@@ -39,15 +41,27 @@ bool Machine::prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::st
     return prepareOutput(err);   // the voice's rest level may have moved: the output's DC point and dc follow it
 }
 
-// The voices' rest outputs, in place for the output's DC point; dc is the output there.
+// The voices' rest outputs, in place for the output's DC point; dc is the output there. The OWN copies the same.
 bool Machine::prepareOutput(std::string* err)
 {
     for (int v = 0; v < kVoices; ++v) {
-        output.setVoice((Voice)v, voices[(Voice)v].out());
-        output.setVoice2((Voice)v, voices[(Voice)v].out2());
+        rest[v] = voices[(Voice)v].out();
+        rest2[v] = voices[(Voice)v].out2();
     }
-    if (!output.prepare(err)) return false;
-    dc = output.out();
+    const auto prep = [&](Output& o, double& d) {
+        for (int v = 0; v < kVoices; ++v) {
+            o.setVoice((Voice)v, rest[v]);
+            o.setVoice2((Voice)v, rest2[v]);
+        }
+        if (!o.prepare(err)) return false;
+        d = o.out();
+        return true;
+    };
+    if (!prep(output, dc)) return false;
+    for (Solo& s : solo) {
+        if (!prep(s.stage, s.dc)) return false;
+        s.quiet = true;
+    }
     return true;
 }
 
@@ -60,9 +74,15 @@ void Machine::apply(const Controls& c, bool all)
         clock.setSpeed(c.speed);
         setRoll();
     }
-    if (all || c.volume != ctl.volume) output.setVolume(c.volume);
+    if (all || c.volume != ctl.volume) {
+        output.setVolume(c.volume);
+        for (Solo& s : solo) s.stage.setVolume(c.volume);
+    }
     for (int p = 0; p < 6; ++p) {
-        if (all || c.rowLevel[p] != ctl.rowLevel[p]) output.setRowLevel(p, c.rowLevel[p]);
+        if (all || c.rowLevel[p] != ctl.rowLevel[p]) {
+            output.setRowLevel(p, c.rowLevel[p]);
+            for (Solo& s : solo) s.stage.setRowLevel(p, c.rowLevel[p]);
+        }
         if (all || c.select[p][0] != ctl.select[p][0] || c.select[p][1] != ctl.select[p][1])
             triggers.setSelect(p, c.select[p][0], c.select[p][1]);
     }
@@ -224,9 +244,33 @@ bool Machine::loadBank(const uint8_t* p, size_t n)
     return true;
 }
 
-void Machine::process(float* main, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck, int nCk)
+// An OWN voice's copy: the voice into it (its rest once back in Main, until the copy is quiet), into its resampler.
+void Machine::stepSolo(Voice v)
+{
+    Solo& s = solo[v];
+    const VoiceBlock& b = voices[v];
+    const bool still = !s.on || b.asleep();
+    if (!(s.quiet && still)) {
+        s.stage.setVoice(v, s.on ? b.out() : rest[v]);
+        s.stage.setVoice2(v, s.on ? b.out2() : rest2[v]);
+        s.stage.step();
+        s.quiet = still && std::fabs(s.stage.out() - s.dc) <= kQuietVolts;
+    }
+    if (s.on) s.rs.push(s.quiet ? 0.0f : (float)(s.stage.out() - s.dc));
+}
+
+void Machine::process(float* main, float* const* own, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck, int nCk)
 {
     nFired = 0;
+    for (int v = 0; v < kVoices; ++v) {
+        Solo& s = solo[v];
+        const bool on = own && own[v];
+        if (on && !s.on) {
+            s.rs.restartAt(rs); // its output starts silent, in step with Main's
+            s.quiet = false;    // and the copy takes the voice where it is
+        }
+        s.on = on;
+    }
     int e = 0, c = 0;
     const bool internalClock = src != ClockSource::External;
     for (int i = 0; i < n; ++i) {
@@ -266,13 +310,16 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv, const C
                 VoiceBlock& b = voices[(Voice)v];
                 b.setNoise(noise.ac());
                 b.step();
-                output.setVoice((Voice)v, b.out());
-                output.setVoice2((Voice)v, b.out2());
+                const bool on = solo[v].on;
+                output.setVoice((Voice)v, on ? rest[v] : b.out());
+                output.setVoice2((Voice)v, on ? rest2[v] : b.out2());
+                if (on || !solo[v].quiet) stepSolo((Voice)v);
             }
             output.step();
             rs.push((float)(output.out() - dc));
         }
         main[i] = rs.pop();
+        for (int v = 0; v < kVoices; ++v) if (solo[v].on) own[v][i] = solo[v].rs.pop();
     }
     for (; e < nEv; ++e) event(ev[e]); // n == 0: nothing to place them on, but don't lose them
     for (; c < nCk; ++c) edge(ck[c]);

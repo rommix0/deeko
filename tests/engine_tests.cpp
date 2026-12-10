@@ -1213,7 +1213,7 @@ Render renderPattern(double sr, int block, double seconds, float speed)
             local.push_back(ev[e]);
             local.back().offset -= (int)pos;
         }
-        m->process(r.out.data() + pos, len, local.data(), (int)local.size());
+        m->process(r.out.data() + pos, nullptr, len, local.data(), (int)local.size());
         int count = 0;
         const Fired* f = m->lastTriggers(count);
         for (int i = 0; i < count; ++i) r.fired.push_back({ pos + f[i].offset, f[i].voice });
@@ -1308,7 +1308,7 @@ TEST(test_machine_no_alloc_in_process)
     const long long before = g_news;
     for (int i = 0; i < 100; ++i) {
         m->setControls(patternControls(i % 2 ? 0.95f : 0.9f));
-        m->process(out.data(), (int)out.size(), ev.data(), (int)ev.size());
+        m->process(out.data(), nullptr, (int)out.size(), ev.data(), (int)ev.size());
     }
     CHECK(g_news == before, "no allocation in setControls or process");
 }
@@ -1324,16 +1324,16 @@ TEST(test_machine_event_offsets_clamped)
     CHECK(m->prepare(48000), "prepare");
     const int n = 64;
     std::vector<float> out(n);
-    m->process(out.data(), n, nullptr, 0);
+    m->process(out.data(), nullptr, n, nullptr, 0);
     const PanelEvent early[] = { stepPress(-5, 0, 3, true), stepPress(-5, 0, 3, false),
                                  stepPress(0, 6, 0, false), stepPress(0, 0, 16, false), stepPress(0, -1, 0, false),
                                  { 0, PanelEvent::RowCancel, 9 }, { 0, PanelEvent::RowCancel, -1 } };
-    m->process(out.data(), n, early, (int)std::size(early));
+    m->process(out.data(), nullptr, n, early, (int)std::size(early));
     int count = 0;
     const Fired* f = m->lastTriggers(count);
     CHECK(count == 1 && f[0].offset == 0 && f[0].voice == BassDrum, "offset -5 applied at 0");
     const PanelEvent late[] = { stepPress(n + 10, 4, 7, true), stepPress(n + 10, 4, 7, false) };
-    m->process(out.data(), n, late, 2);
+    m->process(out.data(), nullptr, n, late, 2);
     f = m->lastTriggers(count);
     CHECK(count == 1 && f[0].offset == n - 1 && f[0].voice == Snare, "offset n+10 applied at n-1");
     CHECK(m->storedSteps(0) == 1u << 3 && m->storedSteps(4) == 1u << 7, "both cells set");
@@ -1353,7 +1353,7 @@ TEST(test_machine_reprepare_keeps_state)
     std::vector<float> out(9600);
     const PanelEvent ev[] = { stepPress(0, 1, 2, true), stepPress(0, 1, 2, false), stepPress(0, 1, 7, true),
                               stepPress(0, 1, 7, false), stepPress(0, 5, 9, true), stepPress(0, 5, 9, false) };
-    m->process(out.data(), (int)out.size(), ev, (int)std::size(ev));
+    m->process(out.data(), nullptr, (int)out.size(), ev, (int)std::size(ev));
     CHECK(m->prepare(96000), "prepare again");
     CHECK(m->storedSteps(1) == ((1u << 2) | (1u << 7)) && m->storedSteps(5) == 1u << 9, "cells kept");
     CHECK(!m->running(), "still stopped");
@@ -1361,7 +1361,7 @@ TEST(test_machine_reprepare_keeps_state)
     int highest = -1;
     bool block2 = false, cymbal1 = false, others = false;
     for (int b = 0; b < 15; ++b) { // 1.5 s at about 46 ms a step: two x12 bars at least
-        m->process(out.data(), 960 * 10, b == 0 ? &start : nullptr, b == 0);
+        m->process(out.data(), nullptr, 960 * 10, b == 0 ? &start : nullptr, b == 0);
         highest = std::max(highest, m->currentStep());
         int count = 0;
         const Fired* f = m->lastTriggers(count);

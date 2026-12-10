@@ -93,7 +93,7 @@ std::unique_ptr<Machine> prepared(const Controls& c = {})
 void run(Machine& m, std::vector<PanelEvent> ev = {}, int n = 16)
 {
     std::vector<float> out((size_t)n);
-    m.process(out.data(), n, ev.data(), (int)ev.size());
+    m.process(out.data(), nullptr, n, ev.data(), (int)ev.size());
 }
 
 PanelEvent selectSlot(int slot, int at = 0)
@@ -208,7 +208,7 @@ TEST(test_switch_block_size_invariant)
             std::vector<PanelEvent> ev;
             if (pos == 0) ev.push_back({ 0, PanelEvent::Start });
             if (pickAt >= pos && pickAt < pos + len) ev.push_back(selectSlot(1, (int)(pickAt - pos)));
-            m->process(out.data() + pos, len, ev.data(), (int)ev.size());
+            m->process(out.data() + pos, nullptr, len, ev.data(), (int)ev.size());
             int count = 0;
             const Fired* f = m->lastTriggers(count);
             for (int k = 0; k < count; ++k) fired.push_back({ pos + f[k].offset, f[k].voice });

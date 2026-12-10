@@ -210,7 +210,7 @@ int main(int argc, char** argv)
             local.push_back(ev[e]);
             local.back().offset -= (int)pos;
         }
-        m.process(out.data() + pos, len, local.data(), (int)local.size());
+        m.process(out.data() + pos, nullptr, len, local.data(), (int)local.size());
         int count = 0;
         const Fired* f = m.lastTriggers(count);
         for (int i = 0; i < count; ++i) {
