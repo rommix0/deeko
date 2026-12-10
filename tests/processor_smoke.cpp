@@ -840,6 +840,44 @@ static void editorTests()
         CHECK(ed->cellState(RollingDrum, 6) == 0, "and the panel shows it cleared");
     }
 
+    // editor_rows_attached: for each of the twelve voices, a step key in row v lands in voice v's row only, and setting
+    // sel_/level_/out_<voice v> (this file's own ID table) moves row v's on/off, fader and MAIN/OWN and no other row's
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        const auto own = [&](int r) {
+            return static_cast<const juce::Button*>(ed->outSwitch(r).getChildren()[1])->getToggleState();
+        };
+        for (int v = 0; v < kVoices; ++v) {
+            const juce::String id = kIds[v];
+            ed->cancelButton(kVoices, true);
+            ed->cancelButton(kVoices, false);
+            click(*ed, v, v);
+            render(p, 1);
+            bool only = true;
+            for (int r = 0; r < kVoices; ++r) only = only && p.engine().storedSteps(r) == (r == v ? 1u << v : 0u);
+            CHECK(only, ("row " + id + "'s step key: its voice's row only").toRawUTF8());
+            setParam(p, "sel_" + id, 0);
+            setParam(p, "level_" + id, 0.25f);
+            setParam(p, "out_" + id, 0);
+            bool sel = true, level = true, out = true;
+            for (int r = 0; r < kVoices; ++r) {
+                sel = sel && ed->onButton(r).getToggleState() == (r != v);
+                level = level && std::abs(ed->fader(r).getValue() - (r == v ? 0.25 : 1.0)) < 1e-6;
+                out = out && own(r) == (r != v);
+            }
+            CHECK(sel, ("sel_" + id + " moves its row's on/off only").toRawUTF8());
+            CHECK(level, ("level_" + id + " moves its row's fader only").toRawUTF8());
+            CHECK(out, ("out_" + id + " moves its row's MAIN/OWN only").toRawUTF8());
+            setParam(p, "sel_" + id, 1);
+            setParam(p, "level_" + id, 1);
+            setParam(p, "out_" + id, 1);
+        }
+    }
+
     // editor_slots: a slot click sends SelectSlot (stopped: lands at once); COPY then a slot sends CopySlot from the
     // playing slot
     {

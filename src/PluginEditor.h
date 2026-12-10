@@ -68,6 +68,10 @@ public:
     // What the 30 Hz timer does: read the newest view and redraw what changed.
     void refresh();
     int cellState(int row, int step) const { return steps[row * 16 + step]->getState(); }
+    // Row v's on/off, fader and MAIN/OWN (its buttons in that order), for the tests.
+    const juce::TextButton& onButton(int v) const { return selects[v]; }
+    const juce::Slider& fader(int v) const { return levels[v]; }
+    const juce::Component& outSwitch(int v) const { return *outs[v]; }
 
 private:
     void timerCallback() override { refresh(); }

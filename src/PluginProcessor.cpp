@@ -8,9 +8,7 @@
 using namespace deeko;
 
 namespace {
-// Parameter and bus names per Voice (Triggers.h order). CHARLESTON is shown as HI-HAT.
-const char* const kVoiceId[kVoices] = { "bassdrum", "block1", "timbale1", "block2", "clave", "triangle",
-                                        "hihat", "timbale2", "snare", "cymbal2", "cymbal1", "rollingdrum" };
+// Parameter and bus names per Voice (Triggers.h order; the IDs are kVoiceId). CHARLESTON is shown as HI-HAT.
 const char* const kVoiceName[kVoices] = { "Bass Drum", "Block 1", "Timbale 1", "Block 2", "Clave", "Triangle",
                                           "Hi-Hat", "Timbale 2", "Snare", "Cymbal 2", "Cymbal 1", "Rolling Drum" };
 constexpr int kTimeSig[] = { 16, 15, 12, 10, 9, 6, 5 };

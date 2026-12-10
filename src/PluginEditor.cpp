@@ -9,9 +9,7 @@ const juce::Colour kBody { 0xff1b1b1d }, kCream { 0xffede4cd }, kCreamLow { 0xff
     kInk { 0xff222222 }, kInkDim { 0xff6e6a60 }, kLabel { 0xffe9e3d2 }, kLabelDim { 0xff8d897f },
     kStepOff { 0xff6b3b1a }, kStepSet { 0xffc4621d }, kStepLit { 0xffffb446 }, kRed { 0xffe5392b },
     kRedOff { 0xff4d1c17 }, kKey { 0xff2c2c2e }, kKnob { 0xff0d0d0e };
-// Parameter IDs and panel names per Voice (Triggers.h order). CHARLESTON is shown as HI-HAT.
-const char* const kVoiceId[kVoices] = { "bassdrum", "block1", "timbale1", "block2", "clave", "triangle",
-                                        "hihat", "timbale2", "snare", "cymbal2", "cymbal1", "rollingdrum" };
+// Panel names per Voice (Triggers.h order; the parameter IDs are kVoiceId). CHARLESTON is shown as HI-HAT.
 const char* const kVoiceName[kVoices] = { "BASS DRUM", "BLOCK 1", "TIMBALE 1", "BLOCK 2", "CLAVE", "TRIANGLE",
                                           "HI-HAT", "TIMBALE 2", "SNARE", "CYMBAL 2", "CYMBAL 1", "ROLLING DRUM" };
 
@@ -426,7 +424,7 @@ void DeekoEditor::paint(juce::Graphics& g)
         g.drawText(s, r, j);
     };
 
-    // The grid: column titles, row letters, step numbers (the playing step's lit), CANCEL and GENERAL CANCEL.
+    // The grid: column titles, step numbers (the playing step's lit), CANCEL and GENERAL CANCEL.
     text("INSTRUMENT", { kSelX, 34, kSelW, 14 }, 11.0f, kLabel);
     text("LEVEL", { kFaderX, 34, kFaderW, 14 }, 11.0f, kLabel);
     text("OUTPUT", { kOutX, 34, kOutW, 14 }, 11.0f, kLabel);

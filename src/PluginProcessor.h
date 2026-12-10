@@ -14,6 +14,12 @@
 // tempo once it stops giving one).
 struct UiView { deeko::PanelView v; bool hostDriving; double bpm; deeko::ClockSource source; };
 
+// Each Voice's parameter IDs, level_/sel_/out_<id> (Triggers.h order; CHARLESTON is hihat), for the processor and the
+// panel alike. Fixed once a VST3 ships.
+inline constexpr const char* kVoiceId[deeko::kVoices] = { "bassdrum", "block1", "timbale1", "block2", "clave", "triangle",
+                                                          "hihat", "timbale2", "snare", "cymbal2", "cymbal1",
+                                                          "rollingdrum" };
+
 class DeekoProcessor : public juce::AudioProcessor
 {
 public:

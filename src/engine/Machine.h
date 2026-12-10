@@ -39,7 +39,8 @@ struct Controls {                 // pot positions 0..1 (rotation, not resistanc
 // when it lands: lowFrac x period of
 // clockShape(SPEED) (the speed table, linear between its rows), or under External, once setStepMs has a positive
 // length, lowFrac of clockShape(rotationFor(stepMs)) x stepMs; rounded to whole simulation samples, at least one.
-// Switched off during its pulse, the voice is cut off at once. A Hit during its voice's pulse restarts the pulse.
+// Switched off during its pulse, the pulse ends there; the voice isn't silenced but rings on with its input open, as
+// a released switch leaves it. A Hit during its voice's pulse restarts the pulse.
 // Voices 0-11 (Voice); others are ignored.
 struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot, Hit } kind;
                     int row = 0, step = 0; bool down = true; int slot = 0, to = 0; int voice = 0; };

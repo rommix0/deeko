@@ -1481,7 +1481,7 @@ TEST(test_voices_same_every_rate)
     }
 }
 
-// Block-size invariance (piece 1's test) with all twelve voices selected and the busy bar on all six rows: blocks of
+// Block-size invariance (piece 1's test) with all twelve voices selected and the busy bar on all twelve rows: blocks of
 // 7, 64, 512 and 4096 give the triggers and output samples of blocks of 1.
 TEST(test_machine_block_size_invariance_all_voices)
 {
@@ -1498,7 +1498,7 @@ TEST(test_machine_block_size_invariance_all_voices)
 }
 
 // No allocation in process() or setControls (piece 1's test) with all twelve voices selected and the busy bar sounding
-// on all six rows: 1.6 s, voices waking and sleeping, SPEED moving (the roll's ganged half with it).
+// on all twelve rows: 1.6 s, voices waking and sleeping, SPEED moving (the roll's ganged half with it).
 TEST(test_machine_no_alloc_all_voices)
 {
     auto m = std::make_unique<Machine>();
@@ -2146,12 +2146,13 @@ namespace {
 // The machine at 48 kHz in 512-sample blocks: Main, and for each voice in ownMask (bit v) its own output, until host
 // sample offAt (a block boundary; -1: never), from which every voice is back in Main (own entries nullptr).
 struct OwnRun { std::vector<float> main; std::vector<std::vector<float>> own; long long caps = 0; };
-OwnRun renderOwn(const Controls& c, const std::vector<PanelEvent>& ev, double secs, unsigned ownMask, int offAt = -1)
+OwnRun renderOwn(const Controls& c, const std::vector<PanelEvent>& ev, double secs, unsigned ownMask, int offAt = -1,
+                 double sr = 48000)
 {
     auto m = std::make_unique<Machine>();
     m->setControls(c);
-    CHECK(m->prepare(48000), "prepare");
-    const int n = (int)std::lround(secs * 48000);
+    CHECK(m->prepare(sr), "prepare");
+    const int n = (int)std::lround(secs * sr);
     OwnRun r { std::vector<float>((size_t)n), std::vector<std::vector<float>>(kVoices) };
     for (int v = 0; v < kVoices; ++v) if (ownMask >> v & 1) r.own[(size_t)v].assign((size_t)n, 0.0f);
     std::vector<PanelEvent> local;
@@ -2232,8 +2233,8 @@ TEST(test_own_switch_back)
     CHECK(after <= -60 && afterOff > -40, "after it the BASS DRUM is back in Main: " + std::to_string(after));
 }
 
-// No allocation in process() or setControls with four voices OWN (one from each of four rows) and the busy bar on all
-// six rows, every select pressed, the four going OWN and back every 25 blocks (as test_machine_no_alloc_all_voices).
+// No allocation in process() or setControls with four voices OWN (BASS DRUM, BLOCK 2, HI-HAT, SNARE) and the busy bar
+// on all twelve rows, every voice on, the four going OWN and back every 25 blocks (as test_machine_no_alloc_all_voices).
 TEST(test_own_no_alloc)
 {
     auto m = std::make_unique<Machine>();
@@ -2381,6 +2382,33 @@ TEST(test_tap_level)
                                                               + std::to_string(dp) + " dB, rms " + std::to_string(dr));
         }
     std::printf("     worst: %.3f dB, null %.1f dB\n", worst, worstNull);
+}
+
+// test_tap_level at other host rates (the taps go through the same resampler as Main): two voices a rate, faders 1 and
+// VOLUME 1, each alone; its OWN output against Main without OWN, peak and RMS within 1 dB, nulling within -30 dB.
+TEST(test_tap_level_rates)
+{
+    const struct { double sr; Voice v[2]; } runs[] = { { 44100, { BassDrum, Cymbal1 } }, { 96000, { Snare, Triangle } },
+                                                       { 192000, { Block2, Charleston } } };
+    std::printf("     rate    voice        peak own/main dB  rms own/main dB  null dB\n");
+    for (const auto& run : runs) {
+        const std::vector<PanelEvent> ev = patternEvents(kBusy, run.sr, 0.05);
+        for (Voice v : run.v) {
+            const Controls c = selecting({ v });
+            const OwnRun r = renderOwn(c, ev, 1.2, 1u << v, -1, run.sr);
+            const std::vector<float>& own = r.own[(size_t)v];
+            const std::vector<float> main = renderOwn(c, ev, 1.2, 0, -1, run.sr).main;
+            const double dp = 20 * std::log10(peakOf(own) / peakOf(main)), dr = 20 * std::log10(rmsOf(own) / rmsOf(main));
+            const double nd = nullDb(own, main);
+            const std::string name = std::to_string((int)run.sr) + " Hz " + kNetlist[v];
+            std::printf("     %-6d  %-11s %16.3f %16.3f %8.1f\n", (int)run.sr, kNetlist[v], dp, dr, nd);
+            CHECK(r.caps == 0, name + ": no cap hits");
+            CHECK(peakOf(main) > 1e-3, name + " sounds through Main");
+            CHECK(nd <= -30, name + ": the tap nulls against Main: " + std::to_string(nd) + " dB");
+            CHECK(std::fabs(dp) <= 1 && std::fabs(dr) <= 1, name + ": peak " + std::to_string(dp) + " dB, rms "
+                                                              + std::to_string(dr));
+        }
+    }
 }
 
 // The BASS DRUM's tap and its Main render are in phase (Tr634's inversion carried): correlation above 0.95.
