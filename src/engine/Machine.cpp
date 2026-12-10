@@ -84,6 +84,10 @@ void Machine::apply(const Controls& c, bool all)
             for (Solo& s : solo) s.stage.setLevel((Voice)v, c.level[v]);
         }
         if (all || c.on[v] != ctl.on[v]) triggers.setOn((Voice)v, c.on[v]);
+        if (!c.on[v]) {                          // off ends a Hit's pulse (its released input takes no breakpoint)
+            hitLeft[v] = 0;
+            hitJump &= uint16_t(~(1u << v));
+        }
     }
     if ((all || c.timeSig != ctl.timeSig) && src != ClockSource::External) { // External: at the next Fall
         const int was = counter.step();

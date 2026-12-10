@@ -100,6 +100,7 @@ public:
     int  currentStep() const { return counter.step(); } // 0-15, or -1 while stopped
     bool timeLamp() const { return counter.stepLines() & 1; } // Tr123/Tr124 from step line A1
     bool voiceAsleep(Voice v) const { return voices[v].asleep(); }
+    bool hitPulsing(Voice v) const { return hitLeft[v] > 0; }   // a Hit's pulse forces v's line high
     bool running() const { return counter.step() >= 0; }
     int  latencySamples() const { return rs.latencyHost(); }
     // Pattern memory. The step memory is the playing slot's live copy; the bank holds the others.

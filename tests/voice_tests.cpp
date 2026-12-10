@@ -2102,6 +2102,28 @@ TEST(test_off_mutes_hit)
     }
 }
 
+// Switched off during a Hit's pulse, the pulse ends there: switched back on before it would have ended, the voice's
+// line isn't forced high for the rest (a shortened strike).
+TEST(test_off_ends_hit_pulse)
+{
+    Controls on;
+    for (float& l : on.level) l = 1;
+    on.on[BassDrum] = true;
+    Controls off = on;
+    off.on[BassDrum] = false;
+    auto m = std::make_unique<Machine>();
+    m->setControls(on);
+    CHECK(m->prepare(48000), "prepare");
+    std::vector<float> out(512);
+    const PanelEvent ev[] = { hit(0, BassDrum) };
+    m->process(out.data(), nullptr, 512, ev, 1);
+    CHECK(m->hitPulsing(BassDrum), "the Hit's pulse runs past one block");
+    m->setControls(off);
+    m->process(out.data(), nullptr, 512, nullptr, 0);
+    m->setControls(on);
+    CHECK(!m->hitPulsing(BassDrum), "switched off and back on: no forced line remains");
+}
+
 // A MIDI flood: 1000 Hits in one block, alongside a running pattern, cost the sequencer nothing: every set cell still
 // fires, at the same samples.
 TEST(test_midi_flood_keeps_steps)
