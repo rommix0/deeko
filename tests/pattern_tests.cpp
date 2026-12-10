@@ -315,3 +315,21 @@ TEST(test_switch_lands_at_time_sig_reset)
     CHECK(m->currentStep() == 0, "x12 resets the counter from step 13");
     CHECK(m->playingSlot() == 1 && m->pendingSlot() == -1, "the time signature's reset lands the switch");
 }
+
+// A re-prepare while running (the host changed rate or buffer size) restarts the clock; its power-up level must not
+// count as a step. (Placed here for the machine helpers.)
+TEST(test_reprepare_keeps_step)
+{
+    Controls c;
+    c.speed = 0.9046f;
+    c.select[0][0] = true;
+    auto m = prepared(c);
+    run(*m, { { 0, PanelEvent::Step, 0, 3, true }, { 1, PanelEvent::Step, 0, 3, false }, { 2, PanelEvent::Start } }, 3);
+    for (long long i = 0; i < 48000LL * 4 && m->currentStep() != 5; ++i) run(*m, {}, 1);
+    CHECK(m->currentStep() == 5, "reached step 5");
+    CHECK(m->prepare(48000), "re-prepare");
+    run(*m, {}, 64);
+    CHECK(m->currentStep() == 5, "no extra step after the re-prepare, at " + std::to_string(m->currentStep()));
+    for (long long i = 0; i < 48000LL * 4 && m->currentStep() == 5; ++i) run(*m, {}, 1);
+    CHECK(m->currentStep() == 6, "the next step follows");
+}

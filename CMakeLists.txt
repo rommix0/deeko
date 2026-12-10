@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DeekoBox VERSION 0.1.0 LANGUAGES C CXX)
+project(Deeko VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,12 +8,12 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 # Engine: plain C++, no JUCE.
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS src/engine/*.cpp)
-list(REMOVE_ITEM ENGINE_SOURCES ${CMAKE_SOURCE_DIR}/src/engine/KernelsNone.cpp)
-file(GLOB CIRCUIT_FILES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/engine/circuits/*.cir)
+list(REMOVE_ITEM ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/KernelsNone.cpp)
+file(GLOB CIRCUIT_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/circuits/*.cir)
 set(CIRCUITS_CPP ${CMAKE_BINARY_DIR}/gen/Circuits.cpp)
 add_custom_command(OUTPUT ${CIRCUITS_CPP}
-    COMMAND ${CMAKE_COMMAND} -DOUT=${CIRCUITS_CPP} "-DFILES=${CIRCUIT_FILES}" -P ${CMAKE_SOURCE_DIR}/cmake/embed_circuits.cmake
-    DEPENDS ${CIRCUIT_FILES} ${CMAKE_SOURCE_DIR}/cmake/embed_circuits.cmake
+    COMMAND ${CMAKE_COMMAND} -DOUT=${CIRCUITS_CPP} "-DFILES=${CIRCUIT_FILES}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_circuits.cmake
+    DEPENDS ${CIRCUIT_FILES} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_circuits.cmake
     COMMENT "Embedding circuit netlists"
     VERBATIM)
 add_library(deeko_engine_core OBJECT ${ENGINE_SOURCES} ${CIRCUITS_CPP})

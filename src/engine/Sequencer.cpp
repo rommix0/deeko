@@ -12,6 +12,12 @@ void StepCounter::setRunning(bool run) { running = run; update(); }
 void StepCounter::setHold(bool h) { hold = h; }
 void StepCounter::clock(bool level) { ck = level; update(); }
 
+void StepCounter::resync(bool level)
+{
+    if (running) ci101.syncA(!level); // the new CK level is the baseline: no edge into CK1
+    clock(level);
+}
+
 // R0(1)/R0(2) as wired. STOP: the START/STOP lower contacts leave both open, and open TTL inputs read high.
 // START: hexagon 1 -> R0(1), hexagon 2 -> R0(2), each the bus of one pole of the time-signature bank.
 void StepCounter::resetLines(bool& r01, bool& r02) const

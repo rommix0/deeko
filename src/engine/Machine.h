@@ -106,6 +106,7 @@ private:
 
     Clock clock;
     StepCounter counter;
+    bool powerUpRise = false; // set by prepare(): swallow the clock's first rise
     StepMemory memory;
     PatternBank bank;      // bank.slot[bank.playing] is stale while it plays: the step memory holds it
     int pending = -1;

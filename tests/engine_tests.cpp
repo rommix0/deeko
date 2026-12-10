@@ -1,4 +1,4 @@
-// Deeko Box engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
+// Deeko engine tests. Plain C++: prints ALL PASS and exits 0, or lists failures and exits 1.
 // Usage: engine_tests [name-filter]
 #include <algorithm>
 #include <array>

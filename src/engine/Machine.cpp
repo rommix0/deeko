@@ -20,7 +20,8 @@ bool Machine::prepare(double hostSr, std::string* err)
     noise.setLevel(kNoiseLevel);
     if (!prepareOutput(err)) return false;
     rs.prepare(hostSr);
-    counter.clock(clock.ck());
+    counter.resync(clock.ck());
+    powerUpRise = !clock.ck(); // the restarted clock's first rise is its power-up edge, not a step
     nFired = 0;
     return true;
 }
@@ -163,7 +164,10 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
         for (; e < nEv && std::clamp(ev[e].offset, 0, n - 1) <= i; ++e) event(ev[e]);
         for (int k = rs.need(); k > 0; --k) {
             const int was = counter.step();
-            if (clock.step()) counter.clock(clock.ck());
+            if (clock.step()) {
+                if (powerUpRise && clock.ck()) { powerUpRise = false; counter.resync(true); }
+                else counter.clock(clock.ck());
+            }
             barEnd(was);
             triggers.setRowLines(memory.rowLines(counter.stepLines()));
             triggers.step();
