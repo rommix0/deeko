@@ -21,7 +21,7 @@ bool Machine::prepare(double hostSr, std::string* err)
     noise.setLevel(kNoiseLevel);
     if (!prepareOutput(err)) return false;
     rs.prepare(hostSr);
-    counter.resync(clock.ck());
+    counter.resync(src == ClockSource::External || clock.ck()); // External: CK released, the next Fall places the step
     powerUpRise = !clock.ck(); // the restarted clock's first rise is its power-up edge, not a step
     nFired = 0;
     std::fill(std::begin(hitLeft), std::end(hitLeft), 0);
@@ -58,7 +58,7 @@ void Machine::apply(const Controls& c, bool all)
 {
     if (all || c.speed != ctl.speed) {
         clock.setSpeed(c.speed);
-        voices[RollingDrum].setSpeed(clock.speedHalf()); // the ganged half, Dw901/1
+        setRoll();
     }
     if (all || c.volume != ctl.volume) output.setVolume(c.volume);
     for (int p = 0; p < 6; ++p) {
@@ -66,7 +66,7 @@ void Machine::apply(const Controls& c, bool all)
         if (all || c.select[p][0] != ctl.select[p][0] || c.select[p][1] != ctl.select[p][1])
             triggers.setSelect(p, c.select[p][0], c.select[p][1]);
     }
-    if (all || c.timeSig != ctl.timeSig) {
+    if ((all || c.timeSig != ctl.timeSig) && src != ClockSource::External) { // External: at the next Fall
         const int was = counter.step();
         counter.setTimeSig(c.timeSig); // a shorter bar than the step reached resets the counter to 0 at once
         barEnd(was);
@@ -82,11 +82,8 @@ void Machine::event(const PanelEvent& e)
     case PanelEvent::Step: if (rowOk && e.step >= 0 && e.step < 16) memory.button(e.row, e.step, e.down); break;
     case PanelEvent::RowCancel: if (rowOk) memory.cancelRow(e.row); break;
     case PanelEvent::GeneralCancel: memory.cancelAll(); break;
-    case PanelEvent::Start: counter.setRunning(true); break;
-    case PanelEvent::Stop:
-        counter.setRunning(false);
-        if (pending >= 0) switchTo(pending);
-        break;
+    case PanelEvent::Start: if (src == ClockSource::Internal) counter.setRunning(true); break;
+    case PanelEvent::Stop: if (src != ClockSource::External) stop(); break;
     case PanelEvent::SelectSlot: {
         if (e.slot < 0 || e.slot >= PatternBank::kSlots) break;
         if (e.slot == bank.playing) pending = -1;
@@ -111,6 +108,56 @@ void Machine::event(const PanelEvent& e)
         break;
     }
     }
+}
+
+void Machine::stop()
+{
+    counter.setRunning(false);
+    if (pending >= 0) switchTo(pending);
+}
+
+// The DAW's CK (HostSync). A Fall is a sixteenth: the counter runs (the DAW plays), takes the time signature, is placed
+// on the edge's step and CK falls, so the step line rises. A Rise ends the step's low half (the counter counts, as the
+// clock's rise does). Stop: as STOP, with CK released (HostSync's Stop may cut a Rise). Start: the counter runs; a
+// second Start while running (HostSync reset mid-play) changes nothing.
+void Machine::edge(const ClockEdge& e)
+{
+    if (src != ClockSource::External) return;
+    const int was = counter.step();
+    switch (e.kind) {
+    case ClockEdge::Start: if (!running()) counter.setRunning(true); break;
+    case ClockEdge::Stop: stop(); counter.clock(true); break;
+    case ClockEdge::Rise: counter.clock(true); break;
+    case ClockEdge::Fall:
+        if (!running()) counter.setRunning(true);
+        counter.setTimeSig(ctl.timeSig);
+        counter.place(e.step);
+        counter.clock(false);
+        break;
+    }
+    barEnd(was);
+}
+
+void Machine::setClockSource(ClockSource s)
+{
+    if (s == src) return;
+    src = s;
+    stop();
+    counter.setTimeSig(ctl.timeSig); // External may have left it behind
+    counter.clock(s == ClockSource::External || clock.ck());
+    setRoll();
+}
+
+void Machine::setStepMs(double ms)
+{
+    stepMs = ms;
+    if (src == ClockSource::External) setRoll();
+}
+
+void Machine::setRoll()
+{
+    const bool host = src == ClockSource::External && stepMs > 0;
+    voices[RollingDrum].setSpeed(host ? taperA(rotationFor(stepMs)) : clock.speedHalf()); // the ganged half, Dw901/1
 }
 
 Grid Machine::liveGrid() const
@@ -146,7 +193,11 @@ void Machine::switchTo(int slot)
 
 int Machine::hitSamples() const
 {
-    const ClockShape s = clockShape(ctl.speed);
+    ClockShape s = clockShape(ctl.speed);
+    if (src == ClockSource::External && stepMs > 0) {
+        s.periodMs = std::min(stepMs, 60000.0); // a sixteenth past a minute is a broken host
+        s.lowFrac = clockShape(rotationFor(s.periodMs)).lowFrac;
+    }
     return std::max(1, (int)std::lround(s.lowFrac * s.periodMs * kSimRate / 1000));
 }
 
@@ -173,15 +224,17 @@ bool Machine::loadBank(const uint8_t* p, size_t n)
     return true;
 }
 
-void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
+void Machine::process(float* main, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck, int nCk)
 {
     nFired = 0;
-    int e = 0;
+    int e = 0, c = 0;
+    const bool internalClock = src != ClockSource::External;
     for (int i = 0; i < n; ++i) {
         for (; e < nEv && std::clamp(ev[e].offset, 0, n - 1) <= i; ++e) event(ev[e]);
+        for (; c < nCk && std::clamp(ck[c].offset, 0, n - 1) <= i; ++c) edge(ck[c]);
         for (int k = rs.need(); k > 0; --k) {
             const int was = counter.step();
-            if (clock.step()) {
+            if (internalClock && clock.step()) {
                 if (powerUpRise && clock.ck()) { powerUpRise = false; counter.resync(true); }
                 else counter.clock(clock.ck());
             }
@@ -222,6 +275,7 @@ void Machine::process(float* main, int n, const PanelEvent* ev, int nEv)
         main[i] = rs.pop();
     }
     for (; e < nEv; ++e) event(ev[e]); // n == 0: nothing to place them on, but don't lose them
+    for (; c < nCk; ++c) edge(ck[c]);
 }
 
 uint16_t Machine::stepLamps(int row) const

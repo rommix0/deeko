@@ -18,6 +18,13 @@ void StepCounter::resync(bool level)
     clock(level);
 }
 
+void StepCounter::place(int step)
+{
+    ci101.q = uint8_t(step & 15);
+    ci101.syncB(ci101.qa()); // CK2 is wired to QA: the loaded QA is its level, not an edge
+    update();
+}
+
 // R0(1)/R0(2) as wired. STOP: the START/STOP lower contacts leave both open, and open TTL inputs read high.
 // START: hexagon 1 -> R0(1), hexagon 2 -> R0(2), each the bus of one pole of the time-signature bank.
 void StepCounter::resetLines(bool& r01, bool& r02) const

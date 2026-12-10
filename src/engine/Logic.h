@@ -12,6 +12,7 @@ struct SN7493 {
     void clockB(bool level);
     void reset(bool r01, bool r02);
     void syncA(bool level) { prevA = level; } // sets the CK1 level without an edge
+    void syncB(bool level) { prevB = level; } // sets the CK2 level without an edge
     bool qa() const { return q & 1; }
     bool qb() const { return q & 2; }
     bool qc() const { return q & 4; }

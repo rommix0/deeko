@@ -1,9 +1,13 @@
 // Host sync tests: the DAW's transport as CK edges. 48 kHz, 120 BPM unless noted: a sixteenth is 6000 samples.
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <memory>
 #include <vector>
 
 #include "harness.h"
 #include "HostSync.h"
+#include "Machine.h"
 using namespace deeko;
 
 namespace {
@@ -312,4 +316,274 @@ TEST(hs_tempo_change)
     for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall) offs.push_back(buf[i].offset);
     CHECK(offs.size() == 2 && offs[0] == 0 && offs[1] == 8000, "falls follow the new sixteenth");
     CHECK_NEAR(hs.stepMs(), 166.6666667, 1e-6, "step ms follows");
+}
+
+// ---- The machine under each clock source (Task 5): External takes HostSync's edges, Held keeps the counter stopped ----
+
+// Defined in voice_tests.cpp.
+double nullDb(const std::vector<float>& opt, const std::vector<float>& ref);
+struct RollStats { int hits = 0; double period = 0, peak = 0; };
+RollStats rollStats(const std::vector<float>& x, double sr);
+
+namespace {
+// A machine at 48 kHz with a DAW in front of it: each block takes HostSync's edges for the DAW's position (lowFrac and
+// setStepMs from the DAW's tempo, as the processor will), then the machine. Records the Falls and the triggers.
+struct Host {
+    std::unique_ptr<Machine> m = std::make_unique<Machine>();
+    HostSync hs;
+    double bpm = 120.0, ppq = 0.0;
+    bool playing = true;
+    int sig = 16;                     // the time signature HostSync counts in
+    long long t = 0;
+    std::vector<Ev> falls;
+    std::vector<long long> fired;     // any voice
+    std::vector<float> out;
+    std::vector<ClockEdge> extra;     // edges added to the next block's (offset order kept by the caller)
+
+    Host(const Controls& c, ClockSource s, double bpm0 = 120.0) : bpm(bpm0)
+    {
+        m->setControls(c);
+        m->setClockSource(s);
+        m->setStepMs(15000.0 / bpm);
+        CHECK(m->prepare(kSr), "prepare");
+        hs.setSampleRate(kSr);
+    }
+    void block(int n, const std::vector<PanelEvent>& ev = {})
+    {
+        ClockEdge ck[64];
+        const double ms = 15000.0 / bpm;
+        int k = 0;
+        for (const ClockEdge& e : extra) ck[k++] = e;
+        extra.clear();
+        k += hs.process(n, ht(ppq, bpm, playing), sig, clockShape(rotationFor(ms)).lowFrac, ck + k, 64 - k);
+        m->setStepMs(ms);
+        for (int j = 0; j < k; ++j) if (ck[j].kind == ClockEdge::Fall) falls.push_back({ t + ck[j].offset, ck[j].kind, ck[j].step });
+        out.resize((size_t)(t + n));
+        m->process(out.data() + t, n, ev.data(), (int)ev.size(), ck, k);
+        int count = 0;
+        const Fired* f = m->lastTriggers(count);
+        for (int i = 0; i < count; ++i) fired.push_back(t + f[i].offset);
+        t += n;
+        if (playing) ppq += n * bpm / 60.0 / kSr;
+    }
+    void run(double secs, int n = 512)
+    {
+        for (const long long end = t + (long long)std::lround(secs * kSr); t < end;) block((int)std::min<long long>(n, end - t));
+    }
+    // Blocks of n until the last Fall is on `step` (CK low just after it), at most `secs`.
+    void runToFall(int step, double secs = 4.0, int n = 64)
+    {
+        for (const long long end = t + (long long)std::lround(secs * kSr); t < end;) {
+            const size_t before = falls.size();
+            block(n);
+            if (falls.size() > before && falls.back().step == step) return;
+        }
+        CHECK(false, "no Fall on step " + std::to_string(step));
+    }
+};
+
+// Row r's cells at the given steps (pressed and released), as panel events at offset 0.
+std::vector<PanelEvent> cells(int row, std::initializer_list<int> steps)
+{
+    std::vector<PanelEvent> ev;
+    for (int s : steps) {
+        ev.push_back({ 0, PanelEvent::Step, row, s, true });
+        ev.push_back({ 0, PanelEvent::Step, row, s, false });
+    }
+    return ev;
+}
+std::initializer_list<int> kEvery = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+Controls oneVoice(Voice v, float speed)
+{
+    Controls c;
+    c.speed = speed;
+    for (float& l : c.rowLevel) l = 1;
+    c.select[kPairOf[v]][kLowerOf[v]] = true;
+    return c;
+}
+
+PanelEvent hitAt(int offset, Voice v)
+{
+    PanelEvent e { offset, PanelEvent::Hit };
+    e.voice = v;
+    return e;
+}
+
+double peakOf(const std::vector<float>& x, size_t from = 0)
+{
+    double p = 0;
+    for (size_t i = from; i < x.size(); ++i) p = std::max(p, (double)std::fabs(x[i]));
+    return p;
+}
+} // namespace
+
+// External: a step fires on each of the DAW's sixteenths, at the Fall's host sample. SPEED is far from 120 BPM's
+// sixteenth, so a clock circuit still running would show.
+TEST(test_external_steps_at_edges)
+{
+    Host h(oneVoice(BassDrum, 0.5f), ClockSource::External);
+    h.playing = false;
+    h.block(64, cells(0, kEvery));
+    h.playing = true;
+    h.run(2.0);
+    std::printf("     falls %zu, triggers %zu\n", h.falls.size(), h.fired.size());
+    CHECK(h.falls.size() == 16, "2 s at 120 BPM: 16 sixteenths");
+    CHECK(h.fired.size() == h.falls.size(), "one trigger per Fall");
+    for (size_t i = 0; i < std::min(h.falls.size(), h.fired.size()); ++i)
+        CHECK(std::llabs(h.fired[i] - h.falls[i].t) <= 1, "trigger " + std::to_string(i) + " at its Fall: "
+                                                             + std::to_string(h.fired[i]) + " vs " + std::to_string(h.falls[i].t));
+}
+
+// External: x16 -> x12 mid-bar, while CK is low on step 13 (row A has step 1 only). The wired reset would jump the
+// counter to step 0 at once and fire step 1 mid-sixteenth; HOST waits for the next sixteenth, 14 mod 12 = 2.
+TEST(test_external_places_each_step)
+{
+    Controls c = oneVoice(BassDrum, 0.5f);
+    Host h(c, ClockSource::External);
+    h.playing = false;
+    h.block(64, cells(0, { 0 }));
+    h.playing = true;
+    h.runToFall(13);
+    CHECK(h.m->currentStep() == 13, "on step 13");
+    const size_t firedBefore = h.fired.size(), fallsBefore = h.falls.size();
+    c.timeSig = 12;
+    h.m->setControls(c);
+    h.sig = 12;
+    h.block(64);
+    CHECK(h.m->currentStep() == 13 && h.fired.size() == firedBefore, "no reset, no trigger before the next sixteenth");
+    h.runToFall(2, 0.2);
+    CHECK(h.falls.size() == fallsBefore + 1, "the very next sixteenth");
+    CHECK(h.m->currentStep() == 2, "placed on the edge's step, got " + std::to_string(h.m->currentStep()));
+    CHECK(h.fired.size() == firedBefore, "step 1's cell hasn't fired");
+    h.runToFall(0, 2.0);
+    CHECK(h.fired.size() == firedBefore + 1 && std::llabs(h.fired.back() - h.falls.back().t) <= 1,
+          "step 1 fires on the x12 bar's first sixteenth");
+}
+
+// External: the ROLLING DRUM's ganged half follows the DAW's tempo. At a 164.21 ms sixteenth its hits over 4 s match
+// INT's at SPEED 0.9046 (the same grid), while SPEED itself sits at 0.5 (its ganged half gives about 25). The roll's
+// timer runs free from prepare(), and the count moves by 2 with its phase at the first step, so the DAW starts on the
+// sample where INT's first step fired.
+TEST(test_external_roll_follows_tempo)
+{
+    auto hits = [](Host& h) {
+        CHECK(!h.fired.empty(), "the roll fires");
+        if (h.fired.empty()) return -1;
+        const auto from = h.out.begin() + h.fired[0];
+        return rollStats(std::vector<float>(from, from + (long long)(4 * kSr)), kSr).hits;
+    };
+    std::vector<PanelEvent> ev = cells(5, kEvery);
+    ev.push_back({ 1, PanelEvent::Start });
+    Host in(oneVoice(RollingDrum, 0.9046f), ClockSource::Internal);
+    in.playing = false;
+    in.block(64, ev);
+    in.run(4.5);
+    CHECK(!in.fired.empty() && in.fired[0] > 64, "INT's first step");
+    if (in.fired.empty() || in.fired[0] <= 64) return;
+    Host ex(oneVoice(RollingDrum, 0.5f), ClockSource::External, 15000.0 / 164.21);
+    ex.playing = false;
+    ex.block(64, cells(5, kEvery));
+    ex.block((int)in.fired[0] - 64);
+    ex.playing = true;
+    ex.run(4.5);
+    const int a = hits(in), b = hits(ex);
+    std::printf("     roll hits over 4 s: INT %d, External %d (first step at %lld and %lld)\n", a, b, in.fired[0],
+                ex.fired.empty() ? -1LL : ex.fired[0]);
+    CHECK(a > 10 && std::abs(a - b) <= 1, "hit counts within 1");
+}
+
+// Held: the counter stays stopped (START does nothing, the DAW's edges neither), the grid still edits, a Hit sounds.
+TEST(test_held_stops_counter)
+{
+    Host h(oneVoice(BassDrum, 0.9046f), ClockSource::Held);
+    std::vector<PanelEvent> ev = cells(0, kEvery);
+    ev.push_back({ 1, PanelEvent::Start });
+    h.block(64, ev);
+    h.run(1.0);
+    CHECK(!h.m->running() && h.fired.empty(), "START ignored, nothing fires");
+    CHECK(h.m->storedSteps(0) == 0xFFFF, "the grid edits");
+    const size_t at = h.out.size();
+    h.block(512, { hitAt(0, BassDrum) });
+    h.run(0.3);
+    CHECK(peakOf(h.out, at) > 0.01, "a Hit sounds");
+}
+
+// A Hit's pulse is lowFrac x step length: SPEED's under Internal and Held, and under External the DAW's sixteenth
+// (lowFrac at rotationFor(stepMs)) once the DAW has set one. Each CYMBAL 1 hit (the voice that shows its gate most)
+// nulls against Internal's at SPEED 0.90625 (a table row, so the External pulse comes from the same row). CK's low time
+// hardly moves with SPEED (23-34 ms over the table): SPEED 0's is the furthest from the row's.
+TEST(test_external_hit_length)
+{
+    auto render = [](float speed, ClockSource s, double stepMs) {
+        auto m = std::make_unique<Machine>();
+        m->setControls(oneVoice(Cymbal1, speed));
+        CHECK(m->prepare(kSr), "prepare");
+        m->setClockSource(s);
+        m->setStepMs(stepMs);
+        std::vector<float> out(24000);
+        const PanelEvent hit = hitAt(100, Cymbal1);
+        for (int pos = 0; pos < 24000; pos += 512) m->process(out.data() + pos, std::min(512, 24000 - pos), &hit, pos == 0);
+        return out;
+    };
+    const double rowMs = clockShape(0.90625).periodMs, slowMs = clockShape(0.0).periodMs;
+    const std::vector<float> ref = render(0.90625f, ClockSource::Internal, 0);
+    const double dHost = nullDb(render(0.0f, ClockSource::External, rowMs), ref);
+    const double dUnset = nullDb(render(0.90625f, ClockSource::External, 0), ref);
+    const double dHeld = nullDb(render(0.90625f, ClockSource::Held, slowMs), ref);
+    const double dIntSpeed = nullDb(render(0.90625f, ClockSource::Internal, slowMs), ref);
+    const double dSlow = nullDb(render(0.0f, ClockSource::Internal, 0), ref);
+    std::printf("     vs Internal at the row: External %.1f, External unset %.1f, Held %.1f, Internal with stepMs %.1f, "
+                "SPEED 0 %.1f dB\n", dHost, dUnset, dHeld, dIntSpeed, dSlow);
+    CHECK(dHost <= -60, "External: the DAW's sixteenth sets the pulse");
+    CHECK(dUnset <= -60, "External before the DAW sets a length: SPEED's");
+    CHECK(dHeld <= -60 && dIntSpeed <= -60, "Held and Internal: SPEED's, whatever setStepMs says");
+    CHECK(dSlow > -50, "SPEED 0's pulse length shows");
+}
+
+// External: a second Start while running (HostSync reset mid-play) changes nothing; after a switch of source the DAW's
+// next Fall starts the counter; a Stop releases the step lines and CK, so a later Start doesn't fire step 1 before the
+// DAW's first Fall; a re-prepare in the low half keeps the step.
+TEST(test_external_start_stop)
+{
+    Host h(oneVoice(BassDrum, 0.5f), ClockSource::External);
+    h.playing = false;
+    h.block(64, cells(0, kEvery));
+    h.playing = true;
+    h.runToFall(5);
+    size_t fired = h.fired.size();
+    h.extra.push_back({ 0, ClockEdge::Start, -1 });
+    h.block(64);
+    CHECK(h.m->currentStep() == 5 && h.fired.size() == fired, "Start while running: same step, nothing fired");
+    h.run(1.0);
+    CHECK(h.fired.size() == h.falls.size(), "every sixteenth still fires");
+    h.m->setClockSource(ClockSource::Held);
+    h.m->setClockSource(ClockSource::External);  // stopped, as STOP; the DAW plays on with no new Start
+    CHECK(!h.m->running(), "switching stops");
+    fired = h.fired.size();
+    h.run(0.5);
+    CHECK(h.m->running() && h.fired.size() > fired, "the DAW's next sixteenth starts it again");
+
+    h.runToFall(9);                              // CK low on step 9
+    h.playing = false;
+    h.block(64);                                 // Stop
+    CHECK(!h.m->running() && h.m->stepLamps(0) == 0, "Stop: stopped, the step lines released");
+    fired = h.fired.size();
+    h.extra.push_back({ 0, ClockEdge::Start, -1 });
+    h.block(64);                                 // a Start alone (the DAW's position is still between sixteenths)
+    CHECK(h.m->running() && h.fired.size() == fired && h.m->stepLamps(0) == 0, "Start: nothing fires before a Fall");
+
+    Host r(oneVoice(BassDrum, 0.5f), ClockSource::External);
+    r.playing = false;
+    r.block(64, cells(0, kEvery));
+    r.playing = true;
+    r.runToFall(3);
+    CHECK(r.m->prepare(kSr), "re-prepare");
+    r.hs.reset();
+    r.block(64);
+    CHECK(r.m->currentStep() == 3, "re-prepare keeps the step, got " + std::to_string(r.m->currentStep()));
+    fired = r.fired.size();
+    const size_t falls = r.falls.size();
+    r.run(1.0);
+    CHECK(r.fired.size() - fired == r.falls.size() - falls, "every sixteenth after it fires");
 }

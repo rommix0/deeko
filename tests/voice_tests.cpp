@@ -2028,50 +2028,52 @@ std::vector<float> slice(const std::vector<float>& x, long long from, long long 
 } // namespace
 
 // A Hit is the voice's own trigger pulse: at 96 kHz (one simulation sample per host sample, so the edges align) it
-// nulls against the same voice fired once by the sequencer at the same step length (SPEED on a table row: step 2 of
-// row r, so the pulse is a whole CK low, not one cut short by START). ROLLING DRUM and TRIANGLE run free, so they're
-// held to their structure as test_cpu_roll / test_cpu_triangle judge them.
+// nulls against the same voice fired once by the sequencer at the same step length (SPEED on a table row and between
+// rows, where the table interpolates the clock: step 2 of row r, so the pulse is a whole CK low, not one cut short by
+// START). ROLLING DRUM and TRIANGLE run free, so they're held to their structure as test_cpu_roll / test_cpu_triangle
+// judge them.
 TEST(test_midi_hit_matches_sequencer)
 {
     const double sr = 96000;
     const int secs = 1;
     double worst = -1000;
-    for (int v = 0; v < kVoices; ++v) {
-        Controls c;
-        c.speed = 0.90625f;                      // a row of the speed table: 162.53 ms
-        for (float& l : c.rowLevel) l = 1;
-        c.select[kPairOf[v]][kLowerOf[v]] = true;
-        const int press = (int)std::lround(0.01 * sr);
-        const MachineRun a = play(sr, 512, 1.5, c, { { press, PanelEvent::Step, kPairOf[v], 1, true },
-                                                     { press, PanelEvent::Step, kPairOf[v], 1, false },
-                                                     { (int)std::lround(0.1 * sr), PanelEvent::Start } });
-        CHECK(a.fired.size() == 1 && a.fired[0].voice == (Voice)v, std::string(kNetlist[v]) + ": fired once");
-        if (a.fired.empty()) continue;
-        const long long at = a.fired[0].at;
-        const MachineRun b = play(sr, 512, 1.5, c, { hit((int)at, v) });
-        CHECK(b.fired.empty(), "a Hit isn't reported as a sequencer trigger");
-        const std::vector<float> ra = slice(a.out, at, secs * (long long)sr), rb = slice(b.out, at, secs * (long long)sr);
-        if (v == RollingDrum) {
-            const RollStats sa = rollStats(ra, sr), sb = rollStats(rb, sr);
-            std::printf("     rolling drum: hits %d vs %d, peak %.4f vs %.4f\n", sb.hits, sa.hits, sb.peak, sa.peak);
-            CHECK(sa.hits > 1 && sb.hits == sa.hits, "roll: hit count equal");
-            CHECK(std::fabs(20 * std::log10(sb.peak / sa.peak)) <= 0.5, "roll: peak within 0.5 dB");
-        } else if (v == Triangle) {
-            double pa = 0, pb = 0, qa = 0, qb = 0;
-            for (size_t i = 0; i < ra.size(); ++i) {
-                pa = std::max(pa, (double)std::fabs(ra[i])); qa += (double)ra[i] * ra[i];
-                pb = std::max(pb, (double)std::fabs(rb[i])); qb += (double)rb[i] * rb[i];
+    for (const float speed : { 0.90625f, 0.9046f }) // a row of the speed table (162.53 ms), and between rows
+        for (int v = 0; v < kVoices; ++v) {
+            Controls c;
+            c.speed = speed;
+            for (float& l : c.rowLevel) l = 1;
+            c.select[kPairOf[v]][kLowerOf[v]] = true;
+            const int press = (int)std::lround(0.01 * sr);
+            const MachineRun a = play(sr, 512, 1.5, c, { { press, PanelEvent::Step, kPairOf[v], 1, true },
+                                                         { press, PanelEvent::Step, kPairOf[v], 1, false },
+                                                         { (int)std::lround(0.1 * sr), PanelEvent::Start } });
+            CHECK(a.fired.size() == 1 && a.fired[0].voice == (Voice)v, std::string(kNetlist[v]) + ": fired once");
+            if (a.fired.empty()) continue;
+            const long long at = a.fired[0].at;
+            const MachineRun b = play(sr, 512, 1.5, c, { hit((int)at, v) });
+            CHECK(b.fired.empty(), "a Hit isn't reported as a sequencer trigger");
+            const std::vector<float> ra = slice(a.out, at, secs * (long long)sr), rb = slice(b.out, at, secs * (long long)sr);
+            if (v == RollingDrum) {
+                const RollStats sa = rollStats(ra, sr), sb = rollStats(rb, sr);
+                std::printf("     rolling drum: hits %d vs %d, peak %.4f vs %.4f\n", sb.hits, sa.hits, sb.peak, sa.peak);
+                CHECK(sa.hits > 1 && sb.hits == sa.hits, "roll: hit count equal");
+                CHECK(std::fabs(20 * std::log10(sb.peak / sa.peak)) <= 0.5, "roll: peak within 0.5 dB");
+            } else if (v == Triangle) {
+                double pa = 0, pb = 0, qa = 0, qb = 0;
+                for (size_t i = 0; i < ra.size(); ++i) {
+                    pa = std::max(pa, (double)std::fabs(ra[i])); qa += (double)ra[i] * ra[i];
+                    pb = std::max(pb, (double)std::fabs(rb[i])); qb += (double)rb[i] * rb[i];
+                }
+                std::printf("     triangle: peak %.4f vs %.4f, RMS %.5f vs %.5f\n", pb, pa, std::sqrt(qb / ra.size()), std::sqrt(qa / ra.size()));
+                CHECK(pa > 1e-3, "the triangle sounds");
+                CHECK(std::fabs(20 * std::log10(pb / pa)) <= 0.5 && std::fabs(10 * std::log10(qb / qa)) <= 0.5, "triangle: peak and RMS within 0.5 dB");
+            } else {
+                const double d = nullDb(rb, ra);
+                std::printf("     %-12s SPEED %.5f: hit vs sequencer %.1f dB\n", kNetlist[v], speed, d);
+                worst = std::max(worst, d);
+                CHECK(d <= -60, std::string(kNetlist[v]) + ": hit within -60 dB of the sequencer's: " + std::to_string(d));
             }
-            std::printf("     triangle: peak %.4f vs %.4f, RMS %.5f vs %.5f\n", pb, pa, std::sqrt(qb / ra.size()), std::sqrt(qa / ra.size()));
-            CHECK(pa > 1e-3, "the triangle sounds");
-            CHECK(std::fabs(20 * std::log10(pb / pa)) <= 0.5 && std::fabs(10 * std::log10(qb / qa)) <= 0.5, "triangle: peak and RMS within 0.5 dB");
-        } else {
-            const double d = nullDb(rb, ra);
-            std::printf("     %-12s hit vs sequencer %.1f dB\n", kNetlist[v], d);
-            worst = std::max(worst, d);
-            CHECK(d <= -60, std::string(kNetlist[v]) + ": hit within -60 dB of the sequencer's: " + std::to_string(d));
         }
-    }
     std::printf("     worst null %.1f dB\n", worst);
 }
 

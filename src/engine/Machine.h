@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Clock.h"
+#include "HostSync.h"
 #include "Noise.h"
 #include "Output.h"
 #include "Pattern.h"
@@ -32,11 +33,13 @@ struct Controls {                 // pot positions 0..1 (rotation, not resistanc
 // SelectSlot (slot): play that pattern slot. While running it waits for the bar's end (the counter wrapping to step
 // 0; the last pick wins, picking the playing slot cancels it); while stopped, or at STOP, it lands at once.
 // CopySlot (slot onto to): onto the playing slot it loads the step memory at once. Slots 0-15; others are ignored.
-// Hit (voice): a MIDI note. That voice alone gets its pair's trigger line high (the line's DC level) for CK's low time
-// at the step length (SPEED's; setStepMs's under HOST), the higher of it and the sequencer's line, its select switch
-// pressed or not. After the pulse a released voice stays connected to the line's rest level, not to the sequencer's
-// line, until it sleeps, so it rings (and its input capacitor discharges) as a pressed one does. A Hit during its
-// voice's pulse restarts the pulse. Voices 0-11 (Voice); others are ignored.
+// Hit (voice): a MIDI note. That voice alone gets its pair's trigger line high (the line's DC level), the higher of it
+// and the sequencer's line, its select switch pressed or not, for a pulse fixed when it lands: lowFrac x period of
+// clockShape(SPEED) (the speed table, linear between its rows), or under External, once setStepMs has a positive
+// length, lowFrac of clockShape(rotationFor(stepMs)) x stepMs; rounded to whole simulation samples, at least one.
+// After the pulse a released voice stays connected to the line's rest level, not to the sequencer's line, until it
+// sleeps, so it rings (and its input capacitor discharges) as a pressed one does. A Hit during its voice's pulse
+// restarts the pulse. Voices 0-11 (Voice); others are ignored.
 struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Start, Stop, SelectSlot, CopySlot, Hit } kind;
                     int row = 0, step = 0; bool down = true; int slot = 0, to = 0; int voice = 0; };
 
@@ -44,6 +47,13 @@ struct PanelEvent { int offset; enum Kind { Step, RowCancel, GeneralCancel, Star
 // simulation samples, pulled by the resampler, include the one in which it rose. Not shifted by the resampler's
 // latency: the audio it starts comes out latencySamples() later. The sequencer's only: a Hit isn't reported.
 struct Fired { int offset; Voice voice; };
+
+// Internal: the clock circuit drives the counter; START/STOP from the panel. External (HOST): the clock circuit isn't
+// stepped; CK follows the ClockEdges given to process() (Start, Stop, a Fall placing the counter on its step, a Rise),
+// the panel's START/STOP do nothing, a time signature lands at the next Fall (not the wired reset), and the ROLLING
+// DRUM's ganged half follows setStepMs's length. Held (OFF): the counter is stopped and START does nothing.
+// Edges are ignored outside External.
+enum class ClockSource { Internal, External, Held };
 
 // process() and the setters run on the audio thread, with no allocation, locks or I/O.
 class Machine {
@@ -62,11 +72,15 @@ public:
     // not for the audio thread or the app. false (err) if one doesn't load.
     bool prepareVoice(Voice v, const std::vector<PartOverride>& ov, std::string* err = nullptr);
     void setControls(const Controls& c);
-    // The step length in ms a Hit's pulse uses under HOST (the host's sixteenth). Stored only until HOST exists.
-    void setStepMs(double ms) { stepMs = ms; }
-    // events sorted by offset; each applies before the simulation samples of its host sample (offsets clamped to
-    // [0, n-1]). main: the mono output, its DC removed.
-    void process(float* main, int n, const PanelEvent* ev, int nEv);
+    // The host's sixteenth in ms: under External a Hit's pulse and the ROLLING DRUM's ganged half follow it (0: not
+    // known yet, SPEED's).
+    void setStepMs(double ms);
+    // Switching stops the counter as STOP does (a pending slot switch lands) and releases CK. The same source: nothing.
+    void setClockSource(ClockSource s);
+    ClockSource clockSource() const { return src; }
+    // events and ck edges each sorted by offset; each applies before the simulation samples of its host sample
+    // (offsets clamped to [0, n-1]), a host sample's events before its edges. main: the mono output, its DC removed.
+    void process(float* main, int n, const PanelEvent* ev, int nEv, const ClockEdge* ck = nullptr, int nCk = 0);
     const Fired* lastTriggers(int& count) const { count = nFired; return fired.data(); }
     uint16_t stepLamps(int row) const;       // bit k = step k+1's lamp lit (its cell set and its step line high)
     uint16_t storedSteps(int row) const;     // bit k = step k+1's cell set
@@ -106,6 +120,9 @@ public:
 private:
     void apply(const Controls& c, bool all);
     void event(const PanelEvent& e);
+    void edge(const ClockEdge& e);
+    void stop();            // STOP: the counter stopped, a pending switch lands
+    void setRoll();         // the ROLLING DRUM's ganged half: SPEED's, or the host's step length under External
     bool prepareOutput(std::string* err);
     Grid liveGrid() const;
     void loadLive(const Grid& g);
@@ -115,6 +132,7 @@ private:
 
     Clock clock;
     StepCounter counter;
+    ClockSource src = ClockSource::Internal;
     bool powerUpRise = false; // set by prepare(): swallow the clock's first rise
     StepMemory memory;
     PatternBank bank;      // bank.slot[bank.playing] is stale while it plays: the step memory holds it
