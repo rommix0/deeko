@@ -88,12 +88,10 @@ TEST(hs_jitter_no_double)
 
 TEST(hs_loop_wrap)
 {
-    HostSync hs; hs.setSampleRate(kSr);
     ClockEdge buf[16];
-    // The block starts 0.1 ppq (2400 samples) before the loop end.
+    // The block starts 0.1 ppq (2400 samples) before the loop end; sixteenth 16 is the wrap itself.
     HostSync h2; h2.setSampleRate(kSr);
-    HostTime t = { true, true, 3.9, 120.0, true, 0.0, 4.0 };
-    const int k = h2.process(6000, t, 16, kLow, buf, 16); // 0.1 ppq = 2400 samples to the wrap; sixteenth 16 is the wrap itself
+    const int k = h2.process(6000, { true, true, 3.9, 120.0, true, 0.0, 4.0 }, 16, kLow, buf, 16);
     int falls = 0;
     for (int i = 0; i < k; ++i)
         if (buf[i].kind == ClockEdge::Fall) {
@@ -103,16 +101,125 @@ TEST(hs_loop_wrap)
     CHECK(falls == 1, "one fall in the block");
     // The sixteenth before the wrap (n = 15, at 3.75) fires in the block that precedes it.
     HostSync h3; h3.setSampleRate(kSr);
-    HostTime u = { true, true, 3.7, 120.0, true, 0.0, 4.0 };
-    const int k3 = h3.process(3000, u, 16, kLow, buf, 16); // 3.75 is 1200 samples in; the wrap is at 7200, past the block
+    const int k3 = h3.process(3000, { true, true, 3.7, 120.0, true, 0.0, 4.0 }, 16, kLow, buf, 16); // 3.75 is 1200 samples in
     bool saw15 = false;
     for (int i = 0; i < k3; ++i) if (buf[i].kind == ClockEdge::Fall && buf[i].step == 15 && buf[i].offset == 1200) saw15 = true;
     CHECK(saw15, "sixteenth 15 before the wrap");
-    // And it isn't repeated at the next block (continuous from 3.7 + 3000 samples).
+    // The host's position already wrapped at the next block: step 0 at once.
     HostSync h4; h4.setSampleRate(kSr);
     h4.process(6000, { true, true, 3.7, 120.0, true, 0.0, 4.0 }, 16, kLow, buf, 16);
     const int k4 = h4.process(6000, { true, true, 0.0, 120.0, true, 0.0, 4.0 }, 16, kLow, buf, 16);
     CHECK(k4 >= 1 && buf[0].kind == ClockEdge::Fall && buf[0].step == 0 && buf[0].offset == 0, "wrapped host position: step 0 at once");
+}
+
+TEST(hs_loop_not_a_bar)
+{
+    HostSync hs; hs.setSampleRate(kSr);
+    ClockEdge buf[16];
+    // Loop 0-3 ppq: the block starts 0.1 ppq (2400 samples) before the loop end; sixteenth 12 would be step 12 without the wrap.
+    const int k = hs.process(6000, { true, true, 2.9, 120.0, true, 0.0, 3.0 }, 16, kLow, buf, 16);
+    int hit = 0;
+    for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall && buf[i].offset >= 2400) { ++hit; CHECK(buf[i].offset == 2400 && buf[i].step == 0, "step 0 at the wrap"); }
+    CHECK(hit == 1, "one fall at the wrap");
+}
+
+TEST(hs_one_sixteenth_loop)
+{
+    HostSync hs; hs.setSampleRate(kSr);
+    ClockEdge buf[16];
+    // Loop 0-0.25 ppq; blocks of exactly one sixteenth: the wrap lands on the block boundary, every step still plays.
+    for (int b = 0; b < 6; ++b) {
+        const int k = hs.process(6000, { true, true, 0.0, 120.0, true, 0.0, 0.25 }, 16, kLow, buf, 16);
+        int falls = 0;
+        for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall) { ++falls; CHECK(buf[i].offset == 0 && buf[i].step == 0, "step 0 on the block start"); }
+        CHECK(falls == 1, "a fall every block");
+    }
+}
+
+TEST(hs_backward_jump_once)
+{
+    HostSync hs; hs.setSampleRate(kSr);
+    ClockEdge buf[16];
+    int k = hs.process(512, ht(1.0), 16, kLow, buf, 16); // sixteenth 4 fires at 0
+    int falls = 0;
+    for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall) ++falls;
+    CHECK(falls == 1, "sixteenth 4 fires");
+    k = hs.process(6000, ht(0.8), 16, kLow, buf, 16);    // a jump back past it: 4 is 4800 samples in, but it was played
+    for (int i = 0; i < k; ++i) CHECK(buf[i].kind != ClockEdge::Fall, "a jump never plays a step twice");
+}
+
+TEST(hs_restart_same_spot)
+{
+    HostSync hs; hs.setSampleRate(kSr);
+    ClockEdge buf[16];
+    hs.process(512, ht(0.0), 16, kLow, buf, 16);
+    hs.process(512, ht(0.0, 120.0, false), 16, kLow, buf, 16);
+    const int k = hs.process(512, ht(0.0), 16, kLow, buf, 16);
+    bool ok = false;
+    for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall && buf[i].offset == 0 && buf[i].step == 0) ok = true;
+    CHECK(ok, "stop then start at the same sixteenth plays it");
+}
+
+TEST(hs_host_faster_than_bpm)
+{
+    HostSync hs; hs.setSampleRate(kSr);
+    ClockEdge buf[16];
+    // The host's ppq runs 1% faster than block x tempo: the Falls follow the host's ppq.
+    std::vector<Ev> ev;
+    double ppq = 0.0;
+    long long t = 0;
+    for (int b = 0; b < 200; ++b) {
+        const int k = hs.process(512, ht(ppq), 16, kLow, buf, 16);
+        for (int j = 0; j < k; ++j) if (buf[j].kind == ClockEdge::Fall) ev.push_back({ t + buf[j].offset, buf[j].kind, buf[j].step });
+        t += 512; ppq += 512 * 2.0 / 48000.0 * 1.01;
+    }
+    CHECK(ev.size() > 16, "enough falls");
+    for (size_t i = 0; i < ev.size(); ++i) CHECK(std::llabs(ev[i].t - (long long)std::llround(i * 6000 / 1.01)) <= 8, "on the host's grid (offsets inside a block use the stated tempo)");
+}
+
+TEST(hs_jitter_on_block_boundary)
+{
+    for (double d : { -0.4, 0.4 }) {
+        HostSync hs; hs.setSampleRate(kSr);
+        const auto ev = run(hs, 0.0, 120000, { 500 }, 16, [d](int i) { return i ? d : 0.0; }); // 6000 is a block boundary
+        const auto falls = only(ev, ClockEdge::Fall);
+        CHECK(falls.size() == 20, "twenty sixteenths");
+        for (size_t i = 0; i < falls.size(); ++i) {
+            CHECK(falls[i].step == (int)(i % 16), "in order, none doubled or skipped");
+            CHECK(std::llabs(falls[i].t - (long long)i * 6000) <= 2, "near the grid");
+        }
+    }
+}
+
+TEST(hs_bad_host_values)
+{
+    ClockEdge buf[16];
+    const double nan = std::nan(""), inf = HUGE_VAL;
+    // bpm 0 on a valid host that says it stopped: Stop.
+    HostSync a; a.setSampleRate(kSr);
+    a.process(512, ht(0.0), 16, kLow, buf, 16);
+    int k = a.process(512, { true, false, 0.0, 0.0, false, 0.0, 0.0 }, 16, kLow, buf, 16);
+    CHECK(k == 1 && buf[0].kind == ClockEdge::Stop, "bpm 0 and playing=false stops");
+    // Non-finite values are not a valid host: carry on from the last position at the last tempo, no crash.
+    const HostTime bad[] = { { true, true, nan, 120.0, false, 0.0, 0.0 }, { true, true, 0.0, nan, false, 0.0, 0.0 },
+                             { true, true, inf, 120.0, false, 0.0, 0.0 }, { true, true, 0.0, inf, false, 0.0, 0.0 },
+                             { true, true, 0.5, 120.0, true, nan, inf } }; // the last: a usable position, loop points ignored
+    for (const HostTime& h : bad) {
+        const bool usable = std::isfinite(h.ppq) && std::isfinite(h.bpm);
+        HostSync s; s.setSampleRate(kSr);
+        std::vector<int> steps;
+        double ppq = 0.0;
+        for (int b = 0; b < 4; ++b) {
+            k = s.process(6000, b == 2 ? h : ht(ppq), 16, kLow, buf, 16);
+            CHECK(s.driving() == (b != 2 || usable), "driving follows validity");
+            for (int j = 0; j < k; ++j) if (buf[j].kind == ClockEdge::Fall) steps.push_back(buf[j].step);
+            ppq += 0.25;
+        }
+        CHECK(steps.size() == 4 && steps[0] == 0 && steps[1] == 1 && steps[2] == 2 && steps[3] == 3, "the steps carry on");
+    }
+    // Not playing and non-finite at the start: nothing.
+    HostSync c; c.setSampleRate(kSr);
+    CHECK(c.process(512, { true, true, nan, 120.0, false, 0.0, 0.0 }, 16, kLow, buf, 16) == 0, "nothing before play");
 }
 
 TEST(hs_jump)
@@ -132,13 +239,12 @@ TEST(hs_time_signature)
     HostSync hs; hs.setSampleRate(kSr);
     ClockEdge buf[16];
     std::vector<int> steps;
-    long long t = 0;
     double ppq = 0.0;
     for (int b = 0; b < 15; ++b) { // one sixteenth per block; sig 12 until sixteenth 13
         const int sig = (b < 13) ? 12 : 16;
         const int k = hs.process(6000, ht(ppq), sig, kLow, buf, 16);
         for (int j = 0; j < k; ++j) if (buf[j].kind == ClockEdge::Fall) steps.push_back(buf[j].step);
-        ppq += 0.25; t += 6000;
+        ppq += 0.25;
     }
     CHECK(steps.size() == 15, "fifteen falls");
     if (steps.size() == 15) {

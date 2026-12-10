@@ -7,7 +7,7 @@ namespace deeko {
 
 void HostSync::reset()
 {
-    playing_ = cont_ = driving_ = pend_ = haveLast_ = false;
+    playing_ = cont_ = driving_ = pend_ = haveLast_ = repeatOk_ = false;
     expected_ = 0.0;
 }
 
@@ -21,10 +21,12 @@ int HostSync::flushRise(int limit, ClockEdge* out, int k, int maxOut)
     return k;
 }
 
-int HostSync::segment(int n, int base, double p0, double pps, bool allowRepeat, int timeSig, double lowFrac,
+int HostSync::segment(int n, int base, double p0, double pps, int timeSig, double lowFrac,
                       ClockEdge* out, int k, int maxOut)
 {
     if (n <= 0) return k;
+    const bool allowRepeat = repeatOk_; // set by a loop wrap
+    repeatOk_ = false;
     const bool cont = cont_ && std::fabs(p0 - expected_) < 0.125;
     if (!cont) {
         nextN_ = (long long)std::ceil(p0 * 4.0 - 1e-6);
@@ -38,7 +40,7 @@ int HostSync::segment(int n, int base, double p0, double pps, bool allowRepeat, 
         if (s >= n) break;
         const int f = base + s;
         k = flushRise(f + 1, out, k, maxOut); // a Rise at or before this Fall comes first
-        if (k >= maxOut) return k;            // out of room: the Fall waits for the next block
+        if (k >= maxOut) return k;            // out of room: the rest of the block is dropped (see HostSync.h)
         if (!allowRepeat && !cont && haveLast_ && nextN_ == lastN_) { ++nextN_; continue; } // a jump never replays a step
         const int step = (int)(((nextN_ % sig) + sig) % sig);
         out[k++] = { f, ClockEdge::Fall, step };
@@ -58,8 +60,9 @@ int HostSync::process(int n, const HostTime& hIn, int timeSig, double lowFrac, C
 {
     int k = 0;
     HostTime h = hIn;
-    driving_ = h.valid && h.bpm > 0.0;
+    driving_ = h.valid && std::isfinite(h.ppq) && std::isfinite(h.bpm) && h.bpm > 0.0;
     if (driving_) bpm_ = h.bpm;
+    else if (h.valid && !h.playing) h.bpm = bpm_; // a host that says it stopped is believed even without a usable tempo
     else if (playing_ && bpm_ > 0.0) { // position lost mid-play: carry on at the last tempo
         h = { true, true, expected_, bpm_, false, 0.0, 0.0 };
     } else {
@@ -68,23 +71,25 @@ int HostSync::process(int n, const HostTime& hIn, int timeSig, double lowFrac, C
     }
     if (!h.playing) {
         if (playing_ && k < maxOut) out[k++] = { 0, ClockEdge::Stop, -1 };
-        playing_ = cont_ = pend_ = false;
+        playing_ = cont_ = pend_ = haveLast_ = false;
         now_ += n;
         return k;
     }
     if (!playing_) {
         if (k < maxOut) out[k++] = { 0, ClockEdge::Start, -1 };
         playing_ = true;
-        cont_ = false;
+        cont_ = haveLast_ = false;
     }
     const double pps = h.bpm / 60.0 / sr_;
-    if (h.looping && h.loopEnd > h.loopStart && h.ppq < h.loopEnd && h.ppq + n * pps > h.loopEnd) {
+    if (driving_ && h.looping && std::isfinite(h.loopStart) && std::isfinite(h.loopEnd) && h.loopEnd > h.loopStart
+        && h.ppq < h.loopEnd && h.ppq + n * pps >= h.loopEnd - 1e-9) {
         const int wrapAt = std::clamp((int)std::ceil((h.loopEnd - h.ppq) / pps - 1e-6), 0, n);
-        k = segment(wrapAt, 0, h.ppq, pps, false, timeSig, lowFrac, out, k, maxOut);
-        cont_ = false; // the wrap is a jump
-        k = segment(n - wrapAt, wrapAt, h.loopStart, pps, true, timeSig, lowFrac, out, k, maxOut);
+        k = segment(wrapAt, 0, h.ppq, pps, timeSig, lowFrac, out, k, maxOut);
+        cont_ = false;     // the wrap is a jump
+        repeatOk_ = true;  // to the loop start, which may be the sixteenth just played (a one-sixteenth loop)
+        k = segment(n - wrapAt, wrapAt, h.loopStart, pps, timeSig, lowFrac, out, k, maxOut);
     } else {
-        k = segment(n, 0, h.ppq, pps, false, timeSig, lowFrac, out, k, maxOut);
+        k = segment(n, 0, h.ppq, pps, timeSig, lowFrac, out, k, maxOut);
     }
     now_ += n;
     return k;
