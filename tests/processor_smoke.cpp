@@ -6,6 +6,7 @@
 #include <BinaryData.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -759,6 +760,64 @@ static void editorTests()
     }
 }
 
+#ifdef NDEBUG
+// CPU figures through the processor (spec 2026-12-09-app, CPU risks): the engine's busy pattern (all twelve selected and
+// struck every step, 164.21 ms grid, 48 kHz, 512-sample blocks), busy = wall time / audio time, best of three runs
+// (as test_voices_cpu_report); the slowest block is each block's minimum over the runs, then the maximum over blocks.
+// Guarded: four OWN (BASS DRUM, TIMBALE 1, CLAVE, HI-HAT) busy <= 0.9, Main-only slowest block < 10.67 ms. Printed only:
+// twelve OWN. Release only.
+struct CpuRun { double busy, worstMs; };
+static CpuRun cpuRun(int own)   // own = number of OWN voices: 0, 4 or 12
+{
+    static const int fourOwn[4] = { 0, 2, 4, 6 };   // bassdrum, timbale1, clave, hihat
+    juce::AudioProcessor::BusesLayout l;
+    l.outputBuses.add(juce::AudioChannelSet::stereo());
+    for (int v = 0; v < kVoices; ++v) {
+        const bool on = own == 12 || (own == 4 && std::find(fourOwn, fourOwn + 4, v) != fourOwn + 4);
+        l.outputBuses.add(on ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::disabled());
+    }
+    const int block = 512, warm = 94, timed = 281;   // 1 s, then 3 s
+    std::vector<double> best((size_t)timed, 1e300);
+    double busy = 1e300;
+    for (int run = 0; run < 3; ++run) {
+        DeekoProcessor p;
+        CHECK(p.setBusesLayout(l), "CPU layout");
+        p.prepareToPlay(48000, block);
+        setParam(p, "seqmode", 0);
+        for (int v = 0; v < kVoices; ++v) {
+            setParam(p, juce::String("sel_") + kIds[v], 1.0f);
+            if (l.outputBuses[v + 1] != juce::AudioChannelSet::disabled()) setParam(p, juce::String("out_") + kIds[v], 1.0f);
+        }
+        for (int r = 0; r < 6; ++r) for (int s = 0; s < 16; ++s) setCell(p, r, s);
+        start(p);
+        juce::AudioBuffer<float> buf(p.getTotalNumOutputChannels(), block);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < warm; ++b) { buf.clear(); p.processBlock(buf, midi); }
+        double total = 0;
+        for (int b = 0; b < timed; ++b) {
+            buf.clear();
+            const auto t0 = std::chrono::steady_clock::now();
+            p.processBlock(buf, midi);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            total += ms;
+            best[(size_t)b] = std::min(best[(size_t)b], ms);
+        }
+        busy = std::min(busy, total / (timed * block / 48.0));
+    }
+    return { busy, *std::max_element(best.begin(), best.end()) };
+}
+
+static void cpuReport()
+{
+    const CpuRun main = cpuRun(0), four = cpuRun(4), twelve = cpuRun(12);
+    std::printf("CPU at 48 kHz through the processor (busy x real time; slowest 512 block of 10.67 ms):\n"
+                "  Main only  busy %.3f  slowest %.2f ms\n  four OWN   busy %.3f  slowest %.2f ms\n  twelve OWN busy %.3f  slowest %.2f ms\n",
+                main.busy, main.worstMs, four.busy, four.worstMs, twelve.busy, twelve.worstMs);
+    CHECK(four.busy <= 0.9, "four OWN: busy within 0.9 of a core");
+    CHECK(main.worstMs < 10.67, "Main only: the slowest 512-sample block fits its 10.67 ms");
+}
+#endif
+
 int main()
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash keeps what was printed
@@ -961,6 +1020,9 @@ int main()
     stateTests();
 
     editorTests();
+#ifdef NDEBUG
+    cpuReport();
+#endif
 
     if (failures == 0) std::printf("ALL PASS\n");
     return failures == 0 ? 0 : 1;
