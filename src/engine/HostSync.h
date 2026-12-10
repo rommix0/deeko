@@ -30,6 +30,8 @@ private:
     double expected_ = 0.0;    // where the host's ppq should be at the next block
     double bpm_ = 0.0;         // last valid tempo
     long long nextN_ = 0, lastN_ = 0;
+    int lastStep_ = -1;        // the last Fall's step, and its absolute sample time
+    double lastAt_ = 0.0;
     bool haveLast_ = false;
     bool pend_ = false, repeatOk_ = false;
     double riseAt_ = 0.0;      // absolute sample time of the pending Rise

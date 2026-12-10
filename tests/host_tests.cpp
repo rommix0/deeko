@@ -117,6 +117,42 @@ TEST(hs_loop_wrap)
     CHECK(k4 >= 1 && buf[0].kind == ClockEdge::Fall && buf[0].step == 0 && buf[0].offset == 0, "wrapped host position: step 0 at once");
 }
 
+// A DAW that cuts its block at the loop end (so every wrap is on a block boundary, with no wrap for HostSync to see)
+// and gives positions a little off, either way: every pass plays steps 0-15 once each, on time. Before the fix a
+// position a hair past the loop start skipped step 0 (about one pass in four), and a hair before it played it twice.
+TEST(hs_loop_split_position_off)
+{
+    for (const bool pts : { true, false }) {
+        HostSync hs; hs.setSampleRate(kSr);
+        ClockEdge buf[64];
+        uint32_t r = 12345;
+        const auto rnd = [&r] { r = r * 1664525u + 1013904223u; return (double)(r >> 8) / 16777216.0; }; // [0, 1)
+        const double pps = 120.0 / 60.0 / kSr;
+        double ppq = 0.0;
+        long long t = 0;
+        std::vector<long long> passStart { 0 };
+        std::vector<Ev> falls;
+        for (int pass = 0; pass < 40;) {
+            int n = 64 + (int)(rnd() * 960);
+            if (ppq + n * pps > 4.0) n = std::max(1, (int)std::ceil((4.0 - ppq) / pps - 1e-9));
+            const double off = (rnd() * 2.0 - 1.0) * 1e-4;    // a quarter note's ten-thousandth, about 2.4 samples
+            const int k = hs.process(n, { true, true, ppq + off, 120.0, pts, 0.0, 4.0 }, 16, kLow, buf, 64);
+            for (int j = 0; j < k; ++j)
+                if (buf[j].kind == ClockEdge::Fall) falls.push_back({ t + buf[j].offset, ClockEdge::Fall, buf[j].step });
+            t += n;
+            ppq += n * pps;
+            if (ppq >= 4.0 - 1e-12) { ppq -= 4.0; passStart.push_back(t); ++pass; }
+        }
+        const std::string what = pts ? "loop points: " : "no loop points: ";
+        CHECK(falls.size() == 40 * 16, what + "16 falls a pass, got " + std::to_string(falls.size()));
+        for (size_t i = 0; i < falls.size(); ++i) {
+            CHECK(falls[i].step == (int)(i % 16), what + "step order at fall " + std::to_string(i));
+            CHECK(std::llabs(falls[i].t - passStart[i / 16] - (long long)(i % 16) * 6000) <= 4, what + "on time at fall " + std::to_string(i));
+            if (falls[i].step != (int)(i % 16)) break;
+        }
+    }
+}
+
 TEST(hs_loop_not_a_bar)
 {
     HostSync hs; hs.setSampleRate(kSr);
@@ -231,7 +267,7 @@ TEST(hs_jump)
 {
     HostSync hs; hs.setSampleRate(kSr);
     ClockEdge buf[16];
-    hs.process(512, ht(2.0), 16, kLow, buf, 16);
+    hs.process(512, ht(1.75), 16, kLow, buf, 16);   // step 7 (step 8 just played would not replay: hs_loop_split_position_off)
     const int k = hs.process(6000, ht(10.0), 16, kLow, buf, 16);
     int fall = -1;
     for (int i = 0; i < k; ++i) if (buf[i].kind == ClockEdge::Fall && fall < 0) fall = i;

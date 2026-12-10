@@ -5,6 +5,8 @@
 
 namespace deeko {
 
+constexpr double kCatch = 0.125; // of a sixteenth: how late after a jump a sixteenth still plays (15 ms at 120 BPM)
+
 void HostSync::reset()
 {
     playing_ = cont_ = driving_ = pend_ = haveLast_ = repeatOk_ = false;
@@ -30,6 +32,9 @@ int HostSync::segment(int n, int base, double p0, double pps, int timeSig, doubl
     const bool cont = cont_ && std::fabs(p0 - expected_) < 0.125;
     if (!cont) {
         nextN_ = (long long)std::ceil(p0 * 4.0 - 1e-6);
+        // A DAW's position is never exact: a jump that lands just past a sixteenth (a loop's start, reported a hair
+        // late after the DAW cut its block at the loop end) still plays that sixteenth, at once.
+        if (p0 * 4.0 - (double)(nextN_ - 1) < kCatch) --nextN_;
         if (pend_) riseAt_ = std::min(riseAt_, (double)(now_ + base)); // a jump: CK is high before the new fall
     }
     const double len = 0.25 / pps; // samples per sixteenth
@@ -41,9 +46,17 @@ int HostSync::segment(int n, int base, double p0, double pps, int timeSig, doubl
         const int f = base + s;
         k = flushRise(f + 1, out, k, maxOut); // a Rise at or before this Fall comes first
         if (k >= maxOut) return k;            // out of room: the rest of the block is dropped (see HostSync.h)
-        if (!allowRepeat && !cont && haveLast_ && nextN_ == lastN_) { ++nextN_; continue; } // a jump never replays a step
         const int step = (int)(((nextN_ % sig) + sig) % sig);
+        const double at = (double)(now_ + f);
+        // A jump never replays a step: the same sixteenth, or (a loop's end reached a hair early, then its start) the
+        // same step less than kCatch of a sixteenth ago.
+        if (!cont && haveLast_ && ((!allowRepeat && nextN_ == lastN_) || (step == lastStep_ && at - lastAt_ < kCatch * len))) {
+            ++nextN_;
+            continue;
+        }
         out[k++] = { f, ClockEdge::Fall, step };
+        lastStep_ = step;
+        lastAt_ = at;
         lastN_ = nextN_++;
         haveLast_ = true;
         const double lf = std::clamp(lowFrac, 0.0, 0.99);
