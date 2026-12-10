@@ -2,7 +2,7 @@
 
 # Deeko
 
-A 1970s-style rhythm machine for Windows and Linux, as a standalone app and a VST3 instrument. It is inspired by the **Eko ComputeRhythm**, the punched-card drum machine built in Recanati, Italy, in the 1970s. The twelve voices, the noise generator and the clock are circuit simulations built from the original's service-manual schematics, and the step sequencer copies its TTL logic gate for gate. The voices were tuned by ear against recordings of a real unit.
+A 1970s-style rhythm machine for Windows and Linux, as a standalone app and a VST3 instrument. It is inspired by the **Eko ComputerRhythm**, the punched-card drum machine built in Recanati, Italy, in the 1970s. The twelve voices, the noise generator and the clock are circuit simulations built from the original's service-manual schematics, and the step sequencer copies its TTL logic gate for gate. The voices were tuned by ear against recordings of a real unit.
 
 The original is programmed on a grid of lit step buttons or with punched cards. Deeko keeps the grid, gives each of the twelve sounds its own row, and replaces the card reader with sixteen pattern memories. It adds MIDI, DAW sync and separate outputs.
 
@@ -187,4 +187,4 @@ DEFBOX_BUILD=build-linux python3 tools/check_dist.py
 - Panel font: **D-DIN** by Datto, under the SIL Open Font License 1.1 ([licenses/D-DIN-OFL.txt](licenses/D-DIN-OFL.txt)).
 - JUCE compiles in third-party code, including zlib, HarfBuzz, SheenBidi, LunaSVG, PlutoVG, libpng, the IJG JPEG library, libwebp, FLAC, Ogg Vorbis, Opus and the VST3 SDK. Their licences and notices are in [licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt), which `tools/third_party_notices.py` regenerates when the JUCE version changes.
 
-Deeko is an independent project. It is not affiliated with or endorsed by Eko. Eko and ComputeRhythm are trademarks of their respective owners.
+Deeko is an independent project. It is not affiliated with or endorsed by Eko. Eko and ComputerRhythm are trademarks of their respective owners.
