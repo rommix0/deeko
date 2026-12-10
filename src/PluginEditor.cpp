@@ -15,23 +15,26 @@ const char* const kVoiceId[kVoices] = { "bassdrum", "block1", "timbale1", "block
 const char* const kVoiceName[kVoices] = { "BASS DRUM", "BLOCK 1", "TIMBALE 1", "BLOCK 2", "CLAVE", "TRIANGLE",
                                           "HI-HAT", "TIMBALE 2", "SNARE", "CYMBAL 2", "CYMBAL 1", "ROLLING DRUM" };
 
-// Layout (logical pixels; the window is 1100 x 600).
-constexpr int kW = 1100, kH = 600;
-const juce::Rectangle<int> kCase { 8, 4, 1084, 528 }, kGrid { 20, 16, 880, 314 }, kStrip { 20, 342, 880, 104 };
-constexpr int kRowY0 = 66, kRowPitch = 44, kRowH = 26;              // the six rows
-constexpr int kFaderX = 46, kFaderW = 106, kSelX = 156, kSelW = 84;   // a row's fader and its two instrument buttons
-constexpr int kStepX0 = 342, kStepPitch = 31, kStepW = 27;           // 16 step keys, a gap every four
-constexpr int kCancelCx = 878, kRound = 26;
-constexpr int kNumY = 316;                                           // step numbers under the grid
+// Layout (logical pixels; the window is 1100 x 636).
+constexpr int kW = 1100, kH = 636;
+const juce::Rectangle<int> kCase { 8, 4, 1084, 564 }, kGrid { 20, 16, 880, 424 }, kStrip { 20, 452, 880, 104 };
+constexpr int kRowY0 = 58, kRowPitch = 30, kRowH = 24;               // the twelve rows, in Voice order
+constexpr int kSelX = 30, kSelW = 100;                               // a row: its instrument (on/off, named),
+constexpr int kFaderX = 138, kFaderW = 100;                          // its fader,
+constexpr int kOutX = 246, kOutW = 84;                               // its MAIN/OWN,
+constexpr int kStepX0 = 342, kStepPitch = 31, kStepW = 27;           // 16 step keys, a gap every four,
+constexpr int kCancelCx = 878, kRound = 24;                          // its CANCEL
+constexpr int kNumY = 420;                                           // step numbers under the grid
 constexpr int kRightX = 918, kRightW = 158;                          // the cream area right of the grid
 constexpr int kSlotY0 = 136, kSlotPitchX = 40, kSlotPitchY = 34, kSlotW = 34, kSlotH = 28;
-constexpr int kKnobY = 366, kKnobSize = 62, kSpeedX = 36, kVolumeX = 122;
-constexpr int kLampY = 384, kStartX = 222, kStopX = 280, kHoldX = 338, kLampSize = 30;
-constexpr int kOutY = 482, kOutX0 = 122, kOutGroup = 156, kOutW = 74;
+constexpr int kSy = 452;                                             // the bottom strip's top (kStrip)
+constexpr int kKnobY = kSy + 24, kKnobSize = 62, kSpeedX = 36, kVolumeX = 122;
+constexpr int kLampY = kSy + 42, kStartX = 222, kStopX = 280, kHoldX = 338, kLampSize = 30;
+constexpr int kCy = 584;                                             // the credits, under the case
 
 int stepX(int s) { return kStepX0 + s * kStepPitch + (s / 4) * 6; }
 int rowY(int r) { return kRowY0 + r * kRowPitch; }
-const juce::Rectangle<int> kReadout { 16, 430, 120, 14 };            // SPEED's BPM
+const juce::Rectangle<int> kReadout { 16, kSy + 88, 120, 14 };       // SPEED's BPM
 
 // Labels are D-DIN Bold, small print D-DIN Regular: DIN lettering, as on equipment panels.
 juce::Font labelFont(float h, bool bold = true) { return juce::Font(juce::FontOptions(panelTypeface(bold)).withHeight(h)); }
@@ -216,16 +219,16 @@ DeekoEditor::DeekoEditor(DeekoProcessor& p)
         c.setWantsKeyboardFocus(false);
         addAndMakeVisible(c);
     };
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < kVoices; ++r)
         for (int s = 0; s < 16; ++s) {
             auto* b = steps.add(new PadButton(PadButton::Step));
             b->onPress = [this, r, s](bool down) { stepButton(r, s, down); };
             add(*b);
         }
-    for (int r = 0; r <= 6; ++r) {
+    for (int r = 0; r <= kVoices; ++r) {
         auto* b = cancels.add(new PadButton(PadButton::Plain));
         b->onPress = [this, r](bool down) { cancelButton(r, down); };
-        b->setTooltip(r == 6 ? "GENERAL CANCEL: clears every row" : "CANCEL: clears this row");
+        b->setTooltip(r == kVoices ? "GENERAL CANCEL: clears every row" : "CANCEL: clears this row");
         add(*b);
     }
     for (int s = 0; s < 16; ++s) {
@@ -250,26 +253,25 @@ DeekoEditor::DeekoEditor(DeekoProcessor& p)
     }
     speedAtt = std::make_unique<SA>(p.apvts, "speed", speed);
     volumeAtt = std::make_unique<SA>(p.apvts, "volume", volume);
-    for (int r = 0; r < 6; ++r) {
-        levels[r].setSliderStyle(juce::Slider::LinearHorizontal);
-        levels[r].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-        add(levels[r]);
-        // ponytail: until the twelve-row panel (sections Task 4), panel row r's fader is its pair's first voice's level.
-        levelAtt[r] = std::make_unique<SA>(p.apvts, juce::String("level_") + kVoiceId[2 * r], levels[r]);
-    }
     for (int v = 0; v < kVoices; ++v) {
+        const juce::String id = kVoiceId[v];
         selects[v].setButtonText(kVoiceName[v]);
         selects[v].setClickingTogglesState(true);
+        selects[v].setTooltip("Lit: on");
         add(selects[v]);
-        selectAtt[v] = std::make_unique<BA>(p.apvts, juce::String("sel_") + kVoiceId[v], selects[v]);
-        outs[v].setButtonText(kVoiceName[v]);
-        outs[v].setClickingTogglesState(true);
-        outs[v].setColour(juce::TextButton::buttonColourId, kCreamLow);
-        outs[v].setColour(juce::TextButton::buttonOnColourId, kStepSet);
-        outs[v].setColour(juce::TextButton::textColourOffId, kInk);
-        outs[v].setTooltip("Lit: on its own output (when the DAW has it enabled), out of Main");
-        add(outs[v]);
-        outAtt[v] = std::make_unique<BA>(p.apvts, juce::String("out_") + kVoiceId[v], outs[v]);
+        selectAtt[v] = std::make_unique<BA>(p.apvts, "sel_" + id, selects[v]);
+        levels[v].setSliderStyle(juce::Slider::LinearHorizontal);
+        levels[v].setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        add(levels[v]);
+        levelAtt[v] = std::make_unique<SA>(p.apvts, "level_" + id, levels[v]);
+        auto* o = outs.add(new SwitchRow(*p.apvts.getParameter("out_" + id), { "MAIN", "OWN" }));
+        for (auto* c : o->getChildren()) {   // orange where the instrument buttons are red
+            auto* b = static_cast<juce::TextButton*>(c);
+            b->setColour(juce::TextButton::buttonOnColourId, kStepSet);
+            b->setColour(juce::TextButton::textColourOnId, kInk);
+            b->setTooltip("OWN: on its own output when the DAW has it enabled, out of Main");
+        }
+        add(*o);
     }
     add(timesig);
     add(seqmode);
@@ -283,7 +285,7 @@ DeekoEditor::DeekoEditor(DeekoProcessor& p)
 DeekoEditor::~DeekoEditor()
 {
     // Nothing stays held down once the panel is gone.
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < kVoices; ++r)
         for (int s = 0; s < 16; ++s)
             if (held[r] >> s & 1) stepButton(r, s, false);
     setLookAndFeel(nullptr);
@@ -298,15 +300,12 @@ void DeekoEditor::stepButton(int row, int step, bool down)
 {
     const auto bit = uint16_t(1u << step);
     if (down == ((held[row] & bit) != 0)) return;   // a second down, or an up without its down
-    // ponytail: until the twelve-row panel (sections Task 4), a panel row r is both its pair's rows, 2r and 2r + 1.
-    if (send({ { 0, PanelEvent::Step, 2 * row, step, down }, { 0, PanelEvent::Step, 2 * row + 1, step, down } }))
-        held[row] ^= bit;   // refused: the key stays as it was
+    if (send({ { 0, PanelEvent::Step, row, step, down } })) held[row] ^= bit;   // refused: the key stays as it was
 }
 
 void DeekoEditor::cancelButton(int row, bool down)
 {
-    if (row == 6) send({ { 0, PanelEvent::GeneralCancel, row, 0, down } });
-    else send({ { 0, PanelEvent::RowCancel, 2 * row, 0, down }, { 0, PanelEvent::RowCancel, 2 * row + 1, 0, down } });
+    send({ { 0, row == kVoices ? PanelEvent::GeneralCancel : PanelEvent::RowCancel, row, 0, down } });
 }
 
 void DeekoEditor::transportButton(bool isStart, bool down)
@@ -354,9 +353,9 @@ void DeekoEditor::refresh()
 
     // A cell is lit while its step plays (from the step and the stored cells: the real lamp pulses with CK, which a
     // 30 Hz panel would show as flicker) or while its lamp is lit (HOLD); a set cell otherwise dim.
-    for (int r = 0; r < 6; ++r)
+    for (int r = 0; r < kVoices; ++r)
         for (int s = 0; s < 16; ++s) {
-            const bool set = v.stored[2 * r] >> s & 1, lamp = v.lamps[2 * r] >> s & 1;   // the pair's first row
+            const bool set = v.stored[r] >> s & 1, lamp = v.lamps[r] >> s & 1;
             steps[r * 16 + s]->setState(lamp || (set && s == cur) ? 2 : set ? 1 : 0);
         }
     if (cur != shownStep) {
@@ -388,18 +387,15 @@ void DeekoEditor::refresh()
 
 void DeekoEditor::resized()
 {
-    for (int r = 0; r < 6; ++r) {
+    for (int r = 0; r < kVoices; ++r) {
         const int y = rowY(r);
+        selects[r].setBounds(kSelX, y + 1, kSelW, kRowH - 2);
         levels[r].setBounds(kFaderX, y, kFaderW, kRowH);
+        outs[r]->setBounds(kOutX, y + 1, kOutW, kRowH - 2);
         for (int s = 0; s < 16; ++s) steps[r * 16 + s]->setBounds(stepX(s), y, kStepW, kRowH);
         cancels[r]->setBounds(kCancelCx - kRound / 2, y, kRound, kRound);
     }
-    for (int v = 0; v < kVoices; ++v) {
-        const int r = kPairOf[v], lower = kLowerOf[v];
-        selects[v].setBounds(kSelX + lower * (kSelW + 4), rowY(r) + 1, kSelW, kRowH - 2);
-        outs[v].setBounds(kOutX0 + r * kOutGroup + lower * (kOutW + 4), kOutY, kOutW, 24);
-    }
-    cancels[6]->setBounds(kCancelCx - kRound / 2, 26, kRound, kRound);
+    cancels[kVoices]->setBounds(kCancelCx - kRound / 2, 26, kRound, kRound);
     for (int s = 0; s < 16; ++s)
         slots[s]->setBounds(kRightX + (s % 4) * kSlotPitchX, kSlotY0 + (s / 4) * kSlotPitchY, kSlotW, kSlotH);
     copy.setBounds(kRightX, kSlotY0 + 4 * kSlotPitchY + 4, 3 * kSlotPitchX + kSlotW, kSlotH);
@@ -408,9 +404,9 @@ void DeekoEditor::resized()
     start.setBounds(kStartX, kLampY, kLampSize, kLampSize);
     stop.setBounds(kStopX, kLampY, kLampSize, kLampSize);
     hold.setBounds(kHoldX, kLampY, kLampSize, kLampSize);
-    timesig.setBounds(410, 386, 7 * 34, 26);
-    seqmode.setBounds(690, 386, 3 * 62, 26);
-    sourceLink.setBounds(64, 563, 190, 13);
+    timesig.setBounds(410, kSy + 44, 7 * 34, 26);
+    seqmode.setBounds(690, kSy + 44, 3 * 62, 26);
+    sourceLink.setBounds(64, kCy + 15, 190, 13);
 }
 
 void DeekoEditor::paint(juce::Graphics& g)
@@ -431,29 +427,29 @@ void DeekoEditor::paint(juce::Graphics& g)
     };
 
     // The grid: column titles, row letters, step numbers (the playing step's lit), CANCEL and GENERAL CANCEL.
+    text("INSTRUMENT", { kSelX, 34, kSelW, 14 }, 11.0f, kLabel);
     text("LEVEL", { kFaderX, 34, kFaderW, 14 }, 11.0f, kLabel);
-    text("INSTRUMENTS", { kSelX, 34, 2 * kSelW + 4, 14 }, 11.0f, kLabel);
+    text("OUTPUT", { kOutX, 34, kOutW, 14 }, 11.0f, kLabel);
     text("GENERAL CANCEL", { 700, 32, kCancelCx - kRound / 2 - 8 - 700, 14 }, 11.0f, kLabel, true,
          juce::Justification::centredRight);
-    for (int r = 0; r < 6; ++r) text(juce::String::charToString(juce::juce_wchar('A' + r)), { 26, rowY(r), 18, kRowH }, 14.0f, kLabel);
     for (int s = 0; s < 16; ++s)
         text(juce::String(s + 1), { stepX(s), kNumY, kStepW, 12 }, 11.0f, s == shownStep ? kStepLit : kLabelDim);
     text("CANCEL", { kCancelCx - 26, kNumY, 52, 12 }, 10.0f, kLabel);
     g.setColour(juce::Colour(0xff3a3a3a));          // the line joining the row CANCELs, as on the original
-    g.drawVerticalLine(kCancelCx + kRound / 2 + 6, (float)rowY(0) + 6.0f, (float)rowY(5) + kRowH - 6.0f);
+    g.drawVerticalLine(kCancelCx + kRound / 2 + 6, (float)rowY(0) + 6.0f, (float)rowY(kVoices - 1) + kRowH - 6.0f);
 
     // The bottom strip.
-    text("SPEED", { kSpeedX - 10, 350, kKnobSize + 20, 14 }, 11.0f, kLabel);
-    text("VOLUME", { kVolumeX - 10, 350, kKnobSize + 20, 14 }, 11.0f, kLabel);
+    text("SPEED", { kSpeedX - 10, kSy + 8, kKnobSize + 20, 14 }, 11.0f, kLabel);
+    text("VOLUME", { kVolumeX - 10, kSy + 8, kKnobSize + 20, 14 }, 11.0f, kLabel);
     text(bpmText, kReadout, 11.0f, ui.source == ClockSource::External ? kStepLit : kLabel);
     const char* lampNames[3] = { "START", "STOP", "HOLD" };
     const int lampX[3] = { kStartX, kStopX, kHoldX };
     for (int i = 0; i < 3; ++i) text(lampNames[i], { lampX[i] - 12, kLampY + kLampSize + 4, kLampSize + 24, 14 }, 11.0f, kLabel);
-    text("TIME SIGNATURE", { 410, 366, 7 * 34, 14 }, 11.0f, kLabel);
-    text("SEQUENCER", { 690, 366, 3 * 62, 14 }, 11.0f, kLabel);
-    text("SPACE = START    RETURN = STOP", { 196, 352, 196, 12 }, 9.5f, kLabelDim, false);
-    text("STEPS COUNTED PER BAR", { 410, 418, 7 * 34, 12 }, 9.5f, kLabelDim, false);
-    text(juce::String::fromUTF8("INT  \xc2\xb7  HOST (THE DAW'S TEMPO)  \xc2\xb7  OFF"),{ 670, 418, 226, 12 }, 9.5f, kLabelDim, false);
+    text("TIME SIGNATURE", { 410, kSy + 24, 7 * 34, 14 }, 11.0f, kLabel);
+    text("SEQUENCER", { 690, kSy + 24, 3 * 62, 14 }, 11.0f, kLabel);
+    text("SPACE = START    RETURN = STOP", { 196, kSy + 10, 196, 12 }, 9.5f, kLabelDim, false);
+    text("STEPS COUNTED PER BAR", { 410, kSy + 76, 7 * 34, 12 }, 9.5f, kLabelDim, false);
+    text(juce::String::fromUTF8("INT  \xc2\xb7  HOST (THE DAW'S TEMPO)  \xc2\xb7  OFF"),{ 670, kSy + 76, 226, 12 }, 9.5f, kLabelDim, false);
 
     // Right: the logo with a striped DEEKO under it, then the pattern picker in place of the card slot.
     if (logo != nullptr) {
@@ -483,18 +479,19 @@ void DeekoEditor::paint(juce::Graphics& g)
                      juce::Rectangle<int>(kRightX, kSlotY0 + 5 * kSlotPitchY + 2, kRightW, 56),
                      juce::Justification::topLeft, 4);
 
-    // OWN outputs, grouped by row.
-    text("OWN OUTPUTS", { 24, kOutY - 2, 96, 14 }, 11.0f, kInk, true, juce::Justification::centredLeft);
-    text("lit: its own output", { 24, kOutY + 12, 96, 12 }, 9.5f, kInkDim, false, juce::Justification::centredLeft);
-    for (int r = 0; r < 6; ++r)
-        text(juce::String::charToString(juce::juce_wchar('A' + r)), { kOutX0 + r * kOutGroup, kOutY - 18, 2 * kOutW + 4, 14 },
-             11.0f, kInk);
+    // The rows' OUTPUT switches, explained under the picker.
+    const int outY = kSlotY0 + 5 * kSlotPitchY + 70;
+    text("OUTPUT", { kRightX, outY, kRightW, 14 }, 12.0f, kInk);
+    g.setFont(labelFont(10.0f, false));
+    g.setColour(kInkDim);
+    g.drawFittedText("OWN: the sound on its own\noutput, once the DAW enables\nit; until then, in Main.",
+                     juce::Rectangle<int>(kRightX, outY + 21, kRightW, 42), juce::Justification::topLeft, 3);
 
     // Credits, below the case: Myrtle decal, copyright, source link (a component), licence.
     if (decal.isValid())
-        g.drawImage(decal, juce::Rectangle<float>(18.0f, 542.0f, 40.0f, 40.0f), juce::RectanglePlacement::centred);
-    text(juce::String::fromUTF8("\xc2\xa9 2026 Anthony C. Bartman"), { 64, 548, 220, 13 }, 10.5f, kLabel, true,
+        g.drawImage(decal, juce::Rectangle<float>(18.0f, (float)kCy - 6.0f, 40.0f, 40.0f), juce::RectanglePlacement::centred);
+    text(juce::String::fromUTF8("\xc2\xa9 2026 Anthony C. Bartman"), { 64, kCy, 220, 13 }, 10.5f, kLabel, true,
          juce::Justification::centredLeft);
-    text(juce::String::fromUTF8("AGPLv3 \xc2\xb7 provided without warranty"), { 64, 578, 220, 12 }, 10.0f,
+    text(juce::String::fromUTF8("AGPLv3 \xc2\xb7 provided without warranty"), { 64, kCy + 30, 220, 12 }, 10.0f,
          juce::Colour(0xff9a9690), false, juce::Justification::centredLeft);
 }

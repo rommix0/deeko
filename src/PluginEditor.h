@@ -1,13 +1,14 @@
-// The panel: the original's layout (a 6 x 16 grid of lit step buttons, a fader and two instrument buttons a row, a
-// CANCEL a row and GENERAL CANCEL, knobs and switches along the bottom) in our own artwork, with the pattern picker in
-// place of the card slot. It talks to the machine only through pushPanel, readView and the parameter attachments.
+// The panel: the original's look (lit step buttons, faders, lit instrument buttons, a CANCEL a row and GENERAL CANCEL,
+// knobs and switches along the bottom) in our own artwork, with a row per sound where the original paired two sounds
+// on each of six rows, and the pattern picker in place of the card slot. It talks to the machine only through
+// pushPanel, readView and the parameter attachments.
 #pragma once
 #include "PluginProcessor.h"
 
 // The panel font, D-DIN (SIL OFL 1.1), compiled in so the panel looks the same on every OS.
 juce::Typeface::Ptr panelTypeface(bool bold);
 
-// A row of radio buttons bound to one choice parameter (SEQUENCER, the time signature).
+// A row of radio buttons bound to one choice parameter (SEQUENCER, the time signature, a sound's MAIN/OWN).
 class SwitchRow : public juce::Component
 {
 public:
@@ -60,7 +61,7 @@ public:
 
     // The panel's handlers (the buttons call them; so do the tests).
     void stepButton(int row, int step, bool down);     // the cell sets on the up (the machine's reading)
-    void cancelButton(int row, bool down);             // row 6: GENERAL CANCEL
+    void cancelButton(int row, bool down);             // row kVoices: GENERAL CANCEL
     void transportButton(bool start, bool down);
     void slotButton(int slot);                         // after COPY: copies the playing slot there
     void copyButton();
@@ -80,20 +81,21 @@ private:
     UiView ui {};                       // the newest view read
     int shownStep = -1;                 // the step number lit under the grid
     juce::String bpmText;               // SPEED's readout
-    uint16_t held[6] {};                // step buttons down (released when the panel closes)
+    uint16_t held[deeko::kVoices] {};   // step buttons down (released when the panel closes)
     bool copyArmed = false;
 
-    juce::OwnedArray<PadButton> steps, cancels, slots; // steps: row * 16 + step; cancels: six rows, then GENERAL
+    juce::OwnedArray<PadButton> steps, cancels, slots; // steps: row * 16 + step; cancels: twelve rows, then GENERAL
     PadButton start { PadButton::Lamp }, stop { PadButton::Lamp }, hold { PadButton::Lamp };
     PadButton copy { PadButton::Key, "COPY" };
     juce::ParameterAttachment holdAtt;
 
-    juce::Slider speed, volume, levels[6];
+    juce::Slider speed, volume, levels[deeko::kVoices];
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
-    std::unique_ptr<SA> speedAtt, volumeAtt, levelAtt[6];
-    juce::TextButton selects[deeko::kVoices], outs[deeko::kVoices];
+    std::unique_ptr<SA> speedAtt, volumeAtt, levelAtt[deeko::kVoices];
+    juce::TextButton selects[deeko::kVoices];
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    std::unique_ptr<BA> selectAtt[deeko::kVoices], outAtt[deeko::kVoices];
+    std::unique_ptr<BA> selectAtt[deeko::kVoices];
+    juce::OwnedArray<SwitchRow> outs;   // MAIN / OWN, a row each
     SwitchRow timesig, seqmode;
 
     std::unique_ptr<juce::Drawable> logo; // embedded assets/defbox_logo.svg

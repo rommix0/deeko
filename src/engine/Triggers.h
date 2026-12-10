@@ -11,11 +11,9 @@ namespace deeko {
 
 enum Voice { BassDrum, Block1, Timbal1, Block2, Clave, Triangle, Charleston, Timbale2, Snare, Cymbal2, Cymbal1, RollingDrum, kVoices };
 
-// The original's panel pairs: each voice's row pair (0-5: row A-F, E1-E6) and switch (upper SW910-SW915, lower
-// SW916-SW921). In the engine only Output uses kPairOf, to name each voice's pot after its pair's (RDW90<k>_<n>); the
-// six-row panel uses both until it gets twelve rows.
+// The original's panel pairs: each voice's row pair (0-5: row A-F, E1-E6). Only Output uses it, to name each voice's
+// pot after its pair's (RDW90<k>_<n>).
 constexpr int kPairOf[kVoices] = { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5 };
-constexpr bool kLowerOf[kVoices] = { false, true, false, true, false, true, false, true, false, true, false, true };
 
 class Triggers {
 public:

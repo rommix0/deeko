@@ -794,24 +794,50 @@ static void editorTests()
         if (!ed) return;
         ed->stepButton(2, 5, true);
         render(p, 1);
-        // Until the twelve-row panel (sections Task 4), panel row r is the engine's rows 2r and 2r + 1.
-        CHECK(p.engine().storedSteps(4) == 0, "step down: not set yet");
+        CHECK(p.engine().storedSteps(2) == 0, "step down: not set yet");
         ed->stepButton(2, 5, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(4) == 1u << 5 && p.engine().storedSteps(5) == 1u << 5, "step up: set");
+        CHECK(p.engine().storedSteps(2) == 1u << 5 && p.engine().storedSteps(3) == 0, "step up: set, its row only");
         click(*ed, 2, 5);
         render(p, 1);
-        CHECK(p.engine().storedSteps(4) == 1u << 5, "pressed again: still set (no toggle)");
+        CHECK(p.engine().storedSteps(2) == 1u << 5, "pressed again: still set (no toggle)");
         click(*ed, 3, 0);
         ed->cancelButton(2, true);
         ed->cancelButton(2, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(4) == 0 && p.engine().storedSteps(5) == 0 && p.engine().storedSteps(6) == 1,
-              "CANCEL clears its row only");
-        ed->cancelButton(6, true);
-        ed->cancelButton(6, false);
+        CHECK(p.engine().storedSteps(2) == 0 && p.engine().storedSteps(3) == 1, "CANCEL clears its row only");
+        ed->cancelButton(kVoices, true);
+        ed->cancelButton(kVoices, false);
         render(p, 1);
-        CHECK(p.engine().storedSteps(6) == 0, "GENERAL CANCEL clears every row");
+        CHECK(p.engine().storedSteps(3) == 0, "GENERAL CANCEL clears every row");
+    }
+
+    // editor_twelve_rows: a step key in row 11 (ROLLING DRUM) lands in voice 11's row and no other, shown on its row;
+    // its CANCEL clears it
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        click(*ed, RollingDrum, 6);
+        click(*ed, Cymbal1, 2);
+        render(p, 1);
+        ed->refresh();
+        CHECK(p.engine().storedSteps(RollingDrum) == 1u << 6 && p.engine().storedSteps(Cymbal1) == 1u << 2,
+              "row 11's key: voice 11's row; row 10's: voice 10's");
+        int others = 0;
+        for (int r = 0; r < Cymbal1; ++r) others += p.engine().storedSteps(r) != 0;
+        CHECK(others == 0, "no other row");
+        CHECK(ed->cellState(RollingDrum, 6) == 1 && ed->cellState(Cymbal1, 6) == 0 && ed->cellState(RollingDrum, 2) == 0,
+              "shown on its own row");
+        ed->cancelButton(RollingDrum, true);
+        ed->cancelButton(RollingDrum, false);
+        render(p, 1);
+        ed->refresh();
+        CHECK(p.engine().storedSteps(RollingDrum) == 0 && p.engine().storedSteps(Cymbal1) == 1u << 2,
+              "row 11's CANCEL clears row 11 only");
+        CHECK(ed->cellState(RollingDrum, 6) == 0, "and the panel shows it cleared");
     }
 
     // editor_slots: a slot click sends SelectSlot (stopped: lands at once); COPY then a slot sends CopySlot from the
@@ -837,7 +863,7 @@ static void editorTests()
         ed->copyButton();
         ed->slotButton(9);
         render(p, 1);
-        CHECK(p.engine().slotSteps(9, 0) == 1 && p.engine().slotSteps(9, 2) == 2, "COPY copies the playing slot (5)");
+        CHECK(p.engine().slotSteps(9, 0) == 1 && p.engine().slotSteps(9, 1) == 2, "COPY copies the playing slot (5)");
         ed->slotButton(2);
         render(p, 1);
         CHECK(p.engine().playingSlot() == 2, "after a copy, a slot click selects again");
@@ -853,10 +879,10 @@ static void editorTests()
             if (!ed) return;
             ed->stepButton(1, 9, true);
             render(p, 1);
-            CHECK(p.engine().storedSteps(2) == 0, "held: not set");
+            CHECK(p.engine().storedSteps(1) == 0, "held: not set");
         }
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 1u << 9, "the panel closed: the up sent, the cell set");
+        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
     }
 
     // editor_keys: START/STOP buttons; Space = START and Return = STOP while the clock is the panel's (INT), not in OFF
@@ -933,20 +959,20 @@ static void editorTests()
             auto ed = editorOf(p);
             if (!ed) return;
             ed->stepButton(1, 9, true);
-            // the down took two places (rows 2 and 3); row 12: ignored
-            std::vector<PanelEvent> fill(253, PanelEvent { 0, PanelEvent::Step, 12, 0, true });
-            CHECK(p.pushPanel(fill.data(), 253), "the FIFO filled");
+            // the down took one place of 256; row 12: ignored
+            std::vector<PanelEvent> fill(255, PanelEvent { 0, PanelEvent::Step, 12, 0, true });
+            CHECK(p.pushPanel(fill.data(), 255), "the FIFO filled");
             ed->stepButton(1, 9, false);   // refused
             render(p, 1);
-            CHECK(p.engine().storedSteps(2) == 0, "the up refused: not set");
+            CHECK(p.engine().storedSteps(1) == 0, "the up refused: not set");
         }
         render(p, 1);
-        CHECK(p.engine().storedSteps(2) == 1u << 9, "the panel closed: the up sent, the cell set");
+        CHECK(p.engine().storedSteps(1) == 1u << 9, "the panel closed: the up sent, the cell set");
     }
 
     // editor_lamps: the current step's set cells lit, other set cells dim, unset cells off (from the step and the stored
     // cells: steady, where the real lamps pulse with CK); HOST: no step lit between the DAW's start and its first
-    // sixteenth (the step reads 0 there)
+    // sixteenth (the step reads 0 there); every row's cells from its own voice's row (rows 0 and 11 set, 10 empty)
     {
         DeekoProcessor p;
         FakeHead head;
@@ -955,7 +981,7 @@ static void editorTests()
         p.prepareToPlay(48000, 512);
         auto ed = editorOf(p);
         if (!ed) return;
-        for (int s = 0; s < 16; ++s) if (s != 7) click(*ed, 0, s);
+        for (int s = 0; s < 16; ++s) if (s != 7) { click(*ed, 0, s); click(*ed, RollingDrum, s); }
         Run r { p, &head };
         r.block(512);
         ed->refresh();
@@ -965,10 +991,32 @@ static void editorTests()
         ed->refresh();
         CHECK(ed->cellState(0, 1) == 2, "step 2 playing: its cell lit");
         CHECK(ed->cellState(0, 0) == 1 && ed->cellState(0, 2) == 1, "the others dim");
+        CHECK(ed->cellState(RollingDrum, 1) == 2 && ed->cellState(RollingDrum, 0) == 1 && ed->cellState(RollingDrum, 7) == 0,
+              "row 11 the same");
+        CHECK(ed->cellState(Cymbal1, 1) == 0, "row 10, empty: off at the playing step");
         head.playing = false;
         r.block(512);
         ed->refresh();
-        CHECK(ed->cellState(0, 1) == 1, "stopped: dim");
+        CHECK(ed->cellState(0, 1) == 1 && ed->cellState(RollingDrum, 1) == 1, "stopped: dim");
+    }
+
+    // editor_lamps (HOLD): HOLD raises every step line, so each row's lamps are its set cells, row by row
+    {
+        DeekoProcessor p;
+        p.prepareToPlay(48000, 512);
+        setParam(p, "seqmode", 2);
+        auto ed = editorOf(p);
+        if (!ed) return;
+        click(*ed, Charleston, 4);
+        click(*ed, RollingDrum, 9);
+        setParam(p, "hold", 1);
+        render(p, 4);
+        ed->refresh();
+        const UiView v = viewOf(p);
+        CHECK(v.v.lamps[RollingDrum] == 1u << 9 && v.v.lamps[Charleston] == 1u << 4 && v.v.lamps[Cymbal1] == 0,
+              "HOLD: the lamps are each row's set cells");
+        CHECK(ed->cellState(RollingDrum, 9) == 2 && ed->cellState(Charleston, 4) == 2, "both lit on their own rows");
+        CHECK(ed->cellState(Charleston, 9) == 0 && ed->cellState(RollingDrum, 4) == 0, "and not on each other's");
     }
 }
 
