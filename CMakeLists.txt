@@ -50,3 +50,72 @@ set_target_properties(voicesim PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINAR
 add_executable(speedtable tools/speedtable.cpp)
 target_link_libraries(speedtable PRIVATE deeko_engine)
 set_target_properties(speedtable PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+# ---------------------------------------------------------------- The app (standalone + VST3)
+# Copying into C:\Program Files\Common Files\VST3 needs write access there (usually admin).
+# Configure with -DDEFBOX_COPY_VST3=OFF to only build into build/.
+option(DEFBOX_COPY_VST3 "Copy the VST3 into the system VST3 folder after each build" ON)
+
+# -DFETCHCONTENT_SOURCE_DIR_JUCE=<a JUCE 9.0.6 checkout> reuses one instead of cloning.
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 9.0.6
+    GIT_SHALLOW ON)
+FetchContent_MakeAvailable(JUCE)
+
+# Panel artwork compiled into the program (BinaryData::defbox_logo_svg).
+juce_add_binary_data(DeekoAssets SOURCES assets/defbox_logo.svg assets/myrtle_decal.svg
+    assets/fonts/D-DIN.ttf assets/fonts/D-DIN-Bold.ttf) # D-DIN: SIL OFL 1.1, see licenses/D-DIN-OFL.txt
+
+juce_add_plugin(Deeko
+    COMPANY_NAME "rommix0"
+    PRODUCT_NAME "Deeko"
+    PLUGIN_MANUFACTURER_CODE DefB
+    PLUGIN_CODE Deko
+    BUNDLE_ID com.defbox.deeko
+    ICON_BIG assets/icon.svg          # 48 and 256 px
+    ICON_SMALL assets/icon_small.svg  # 16 and 32 px
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE           # the original has no trigger jack
+    VST3_CATEGORIES Instrument Drum
+    COPY_PLUGIN_AFTER_BUILD ${DEFBOX_COPY_VST3}
+    FORMATS Standalone VST3)
+
+# JUCE's copy into the system VST3 folder drops the System flag that makes Explorer read the
+# bundle's desktop.ini, so the installed plugin would show a plain folder. Set it again.
+if(WIN32 AND DEFBOX_COPY_VST3)
+    get_target_property(vst3_copy_dir Deeko_VST3 JUCE_PLUGIN_COPY_DIR)
+    add_custom_command(TARGET Deeko_VST3 POST_BUILD
+        COMMAND attrib +s "$<GENEX_EVAL:${vst3_copy_dir}>/Deeko.vst3/desktop.ini"
+        COMMAND attrib +s "$<GENEX_EVAL:${vst3_copy_dir}>/Deeko.vst3"
+        VERBATIM)
+endif()
+
+set(APP_SOURCES src/PluginProcessor.cpp)
+target_sources(Deeko PRIVATE ${APP_SOURCES})
+target_compile_definitions(Deeko PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(Deeko
+    PRIVATE juce::juce_audio_utils deeko_engine DeekoAssets
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# Smoke test of the real processor without audio hardware (parameters, buses, panel events, OWN routing, headroom).
+juce_add_console_app(processor_smoke PRODUCT_NAME "processor_smoke")
+target_sources(processor_smoke PRIVATE tests/processor_smoke.cpp ${APP_SOURCES})
+target_compile_definitions(processor_smoke PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(processor_smoke PRIVATE juce::juce_audio_utils deeko_engine DeekoAssets
+    PUBLIC juce::juce_recommended_config_flags)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # XInput only adds multitouch on Linux, and its headers (libxi-dev) aren't a given.
+    # JACK is off by default in JUCE; JUCE loads libjack at runtime when it's installed.
+    target_compile_definitions(Deeko PUBLIC JUCE_USE_XINPUT=0 JUCE_JACK=1)
+    target_compile_definitions(processor_smoke PRIVATE JUCE_USE_XINPUT=0)
+    # C++ runtime linked in, so the plugin can't clash with a DAW that bundles an older libstdc++.
+    foreach(t Deeko_Standalone Deeko_VST3)
+        target_link_options(${t} PRIVATE -static-libstdc++ -static-libgcc)
+    endforeach()
+    # ...and kept private: the plugin exports only its VST3 entry points.
+    target_link_options(Deeko_VST3 PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/vst3_exports.map")
+endif()

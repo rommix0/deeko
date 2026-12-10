@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deeko app icon, used at 48 and 256 px; declared 512 px wide: JUCE sizes an icon by its shapes' extent, which must reach 256 px. A placeholder until the real icon is drawn: a dark case with a 4 x 4 grid of step buttons, four lit. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <rect x="4" y="4" width="248" height="248" rx="40" fill="#26272a"/>
+  <rect x="48" y="48" width="32" height="32" rx="6.4" fill="#f0a020"/>
+  <rect x="92" y="48" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="136" y="48" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="180" y="48" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="48" y="92" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="92" y="92" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="136" y="92" width="32" height="32" rx="6.4" fill="#f0a020"/>
+  <rect x="180" y="92" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="48" y="136" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="92" y="136" width="32" height="32" rx="6.4" fill="#f0a020"/>
+  <rect x="136" y="136" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="180" y="136" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="48" y="180" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="92" y="180" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="136" y="180" width="32" height="32" rx="6.4" fill="#5a5c60"/>
+  <rect x="180" y="180" width="32" height="32" rx="6.4" fill="#f0a020"/>
+</svg>
