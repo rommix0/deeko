@@ -1,6 +1,6 @@
 # Deeko, piece 5: the app and plugin (design)
 
-Date: 2026-12-09. Status: approved by the user 2026-12-09.
+Date: 2026-12-09. Status: built on branch `app` (Tasks 1-12), awaiting the user's try-out. Approved by the user 2026-12-09.
 
 Deeko has its engine: the sequencer as drawn (piece 1), twelve circuit-simulated voices accepted by ear (piece 2),
 a 16-slot pattern memory in place of the card reader (piece 3) and the CPU work (piece 4, busy about 0.6 of a core).
@@ -298,3 +298,64 @@ enters `Machine` (as long as the tests above hold).
 - Program change picks pattern slots; slots are not a parameter.
 - Two-click COPY on the pattern picker.
 - Defaults: SPEED at the sale video's grid, levels at 1, VOLUME 0.7, upper selects on, HOST.
+
+## Calls made during the build
+
+Rulings taken while building, by task. Each says why, and what it costs if wrong.
+
+**Tasks 1 to 2 (clock and speed table)**
+- HostSync's low fraction comes from the clock circuit's shape at the DAW's current tempo, worked out by the caller before the block. Why: the tempo is known before the block, so no lag. If wrong: the rise lands at a slightly wrong point for one block after a tempo change. Inaudible, since the trigger starts at the fall.
+
+**Task 3 (MIDI hits)**
+- A released voice stays connected at the line's rest level after a hit's pulse, until it sleeps. Why: the spec says a hit sounds whatever the select is, and the literal reading leaves the input cap charged, so every hit after the first was silent (-79 to -115 dB). If wrong: one extra 50 ms wake per hit on a released voice, and a free-running voice rests at the line's low level.
+- The test "a hit ignores the select" compares by peak and RMS within 0.5 dB, plus a -60 dB null on the ringers' second hit, not a whole-render null. Why: a released input rests at 0 V before its first hit, and noise and TRIANGLE phase follow wake history; exactness would move the golden. If wrong: a first-hit difference under 0.05 dB peak goes unguarded.
+- **The -60 dB MIDI-hit null holds for a pressed voice only.** A released voice's first hit is about -47 dB against the selected case (peak within 0.04 dB). The spec's -60 dB figure was written for the pressed case.
+- The hit's pulse under External uses the clock shape for the DAW's step length, guarded before the host sets it. If wrong: HOST hits use SPEED's pulse length.
+
+**Task 4 (host sync)**
+- No RED run: the code was written before the tests and accepted, with the reviewer asked to judge whether each test would catch a wrong version. If wrong: a test that can't fail guards nothing. The review found three of four named wrong versions passed, and the tests were rewritten.
+- Machine treats a second Start under External as harmless, and HostSync's Stop cancels a pending rise, so Machine releases the CK and step lines on Stop. If wrong: a re-prepare in HOST jumps to step 0.
+- Callers size the edge buffer to at least 2 * ceil(n / len) + 3; edges past it are dropped and the position is re-derived.
+
+**Task 5 (external clock in the engine)**
+- Under External the panel's START and STOP do nothing; a fall while stopped starts the counter; a time-signature change lands at the next fall; prepare() under External releases CK. If wrong: a panel START in HOST is ignored where a user might expect it to start.
+- The roll-follows-tempo test aligns the DAW's start to INT's first step. The roll's count moves by about 2 with its timer's phase, and a wrong ganged half gives 25 against 191. If wrong: a 1-2 hit drift in the roll goes unguarded.
+
+**Task 6 (OWN outputs)**
+- The quiet skip parks a copy within 2^-24 V of its DC point. Why: C640 settles with a time constant near 0.5 s, so exact silence never comes. Nulls were measured with it on (-106 to -153 dB). If wrong: a step under -140 dBFS when a copy parks.
+- Main plus the OWN outputs is not exactly the full mix: each OWN voice gets its own output stage and Tr634 is nonlinear. By design, as the spec says. If wrong: nothing audible; summing OWN buses in a DAW is slightly cleaner than Main.
+
+**Task 8 (processor)**
+- kOutputScale stays at 0.74 though the all-twelve peak measured 1.142 unscaled (Main 0.845, -1.46 dBFS), not piece 2's 1.195. Why: level is the user's ear call at the try-out. If wrong: Main is 0.4 dB quieter than it could be.
+
+**Task 9 (host and state)**
+- External stays sticky once a host has given a position. Why: the spec says carry on mid-play, and "no host = INT" is the standalone case. If wrong: after a host goes silent while stopped, START is inert until the mode changes.
+- Panel handoff: START, STOP and SPEED dim when the machine's clock source is External (a UiView field).
+
+**Task 10 (panel)**
+- The BPM readout shows the DAW's last tempo whenever the source is External, not only while the host drives. Why: it is the step rate HostSync carries on at. If wrong: nothing visible.
+- The panel draws the current step's lit cells from step plus stored cells (steady), because the real lamps (cell AND step line) are lit only while CK is low and a 30 Hz view would flicker. If wrong: the panel doesn't show the real lamp's pulse.
+
+**Task 11 (CPU guards and icon)**
+- check_icon.py's 16 px lit-share threshold went from 10% to 2% (orange keys on a 3x3 grid). The frame-difference test is the real check. If wrong: a washed-out 16 px frame passes.
+- No genuine RED for cpu_report: it measures and passed first run. Accepted for a measurement guard.
+- **Four OWN's slowest 512-sample block (10.8-11.0 ms) exceeds the 10.67 ms budget while its average stays under the 0.9 guard (0.82-0.83).** The spec guards only the busy average for four OWN, not the worst block. A DAW may glitch on that block at 512; larger buffers help.
+
+## Results
+
+Measured on the final code, 2026-12-09. CPU: 48 kHz, 512-sample blocks, all twelve voices struck every step, through the processor.
+
+| Case | Windows busy | Windows slowest 512 | Linux busy | Linux slowest 512 |
+|---|---|---|---|---|
+| Main only | 0.601 | 8.54 ms | 0.585 | 8.33 ms |
+| Four OWN | 0.827 | 10.88 ms (over) | 0.847 | 11.00 ms (over) |
+| Twelve OWN | 1.258 | 15.45 ms (over) | 1.327 | 16.11 ms (over) |
+
+The budget for a 512 block is 10.67 ms. Busy is a multiple of real time on one core.
+
+- Main only meets the guard (worst block under budget). Four OWN passes its busy guard but its slowest block is over budget (see above). Twelve OWN is reported only (user's call: "a few at a time").
+- Engine figures from Task 6 (OWN outputs added): Main-only unchanged, busy 0.579-0.586 against 0.583-0.587 before; idle 0.095 against 0.093-0.094. Four OWN busy 0.802, twelve OWN 1.245, idle twelve OWN 0.098.
+- Tests: `engine_tests` 167 tests, ALL PASS on Windows (Release) and Linux (129 after piece 4). `processor_smoke` ALL PASS on both (it prints no count). Linux ran under xvfb.
+- The golden hashes did not move (`test_machine_golden` ok on both).
+- All twelve struck at once: unscaled peak 1.142; Main with the 0.74 scale 0.845 (-1.46 dBFS). BASS DRUM alone: OWN peak equals Main peak (+0.00 dB). A MIDI note 36 at sample 300 starts at onset 361 (latency 60 samples).
+- Not verified: the GUI by ear and eye in a DAW, FL Studio, the sound of HOST sync and MIDI hits, the panel's look. **Done is the user's try-out** (see "Verification and done"); it has not happened yet.
